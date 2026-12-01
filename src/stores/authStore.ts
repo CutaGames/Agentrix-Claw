@@ -129,8 +129,10 @@ export const useAuthStore = create<AuthState>()(
           ? normalizedUser.openClawInstances?.find((instance) => instance.id === previousActiveId) ?? null
           : null;
         const firstInstance = normalizedUser.openClawInstances?.[0] ?? null;
+        // C-105 #8: the Agent kept from before is only ever this same account's, never the previous account's.
+        const sameAccount = !previousUserId || previousUserId === normalizedUser.id;
         const activeInstance = refreshedActive ?? firstInstance ?? (
-          currentActive
+          currentActive && sameAccount
             ? { ...currentActive, name: resolveAgentDisplayName(currentActive) }
             : null
         );
@@ -146,6 +148,9 @@ export const useAuthStore = create<AuthState>()(
       },
 
       clearAuth: async () => {
+        // C-105 #8: the API client stops sending this account's token at once (as the two server-ended paths below do),
+        // so a page still on screen cannot fetch this account's data again after 退出登录.
+        setApiConfig({ token: undefined });
         try {
           await SecureStore.deleteItemAsync('clawlink_token');
           await SecureStore.deleteItemAsync(TOKEN_ENV_STORE_KEY);

@@ -29,6 +29,7 @@ import { checkAndPromptUpdate, silentBackgroundUpdate } from './src/services/app
 import { migrateFromAsyncStorage } from './src/stores/mmkvStorage';
 import { applyVoiceUiE2EBootstrap, isVoiceUiE2EEnabled } from './src/testing/e2e';
 import { applyPetSoulE2EBootstrap, isPetSoulE2EEnabled } from './src/testing/petSoulE2E';
+import { keepSeededSessionSignedIn } from './src/testing/maestroE2ESession';
 import { resolveMobileWakeWordConfig } from './src/config/wakeWord';
 import { hasLocalWakeWordModel, thresholdFromSensitivity } from './src/services/localWakeWord.service';
 import {
@@ -58,6 +59,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StagingBadge } from './src/components/StagingBadge';
 import { SessionNoticeBanner } from './src/components/SessionNoticeBanner';
 import { onReconnect } from './src/services/connectivity';
+import { forgetPreviousAccount, watchAccountChanges } from './src/services/accountSwitch';
+import { useMobileAgentSelectionStore } from './src/stores/mobileAgentSelectionStore';
 import { resolveLegacyPath } from './src/navigation/legacyRouteTable';
 import {
   isMobileV7RouteCandidate,
@@ -110,6 +113,9 @@ const queryClient = new QueryClient({
 onReconnect(() => {
   void queryClient.refetchQueries({ type: 'active' });
 });
+
+// C-105 #8: signing out or in as someone else forgets every cached answer, so the next account never sees the last one's.
+watchAccountChanges(useAuthStore, () => forgetPreviousAccount({ queryClient, notifications: useNotificationStore, agentSelection: useMobileAgentSelectionStore }));
 
 const isMaestroE2E = process.env.EXPO_PUBLIC_MAESTRO_E2E === '1';
 const isAgentFirstBuild = process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === 'true'
@@ -170,6 +176,9 @@ function seedMaestroE2ESession(): void {
       activeInstance: instance as any,
     } as any);
     setApiConfig({ token: 'e2e-token' });
+    // The server refuses the made-up token, and since M-25 a refused sign-in is ended (back to the sign-in page within
+    // two seconds, build 559). Keep this one (src/testing/maestroE2ESession.ts; no-op without the compile-time flag).
+    keepSeededSessionSignedIn();
     // The SoulBirthHost overlay is mounted UNCONDITIONALLY over the Main
     // (tabs) branch and self-gates on the SEPARATE `soulBirthStore`. A freshly
     // seeded authenticated user has terminated=false → SoulBirthHost computes

@@ -10,7 +10,7 @@
  *   default IA, not deleted).
  */
 import React from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -92,6 +92,7 @@ import { GlobalPushToTalk } from '../../components/GlobalPushToTalk';
 import { tabPageLayout } from '../../components/ScreenShell';
 import { accountOnlyLayout } from '../accountOnly';
 import { TwinPageBack } from './TwinPageBack';
+import { jsBackScreenOptions } from '../JsHeaderBack';
 import { useNeedsYouBadge } from './useNeedsYouBadge';
 import type { TwinBackTo } from './twinBackTo';
 
@@ -170,6 +171,17 @@ function stackOptions(c: ReturnType<typeof useColors>) {
   } as const;
 }
 
+/**
+ * C-103 #3: the pages pushed onto 需要你 and 分身 go back with a JS goBack on iOS, else to `fallback` (jsBack.ts); Android
+ * keeps the native header back. The companion stack has no pushed page, so it keeps stackOptions alone.
+ */
+function jsBackStackOptions(c: ReturnType<typeof useColors>, t: (label: { en: string; zh: string }) => string, fallback: string) {
+  return ({ navigation, route }: { navigation: any; route: { name: string } }) => ({
+    ...stackOptions(c),
+    ...jsBackScreenOptions(Platform.OS, navigation, route.name, { fallback, label: t({ en: 'Back', zh: '返回' }), color: c.textPrimary }),
+  });
+}
+
 function CompanionNavigator() {
   const c = useColors();
   return (
@@ -183,7 +195,7 @@ function MattersNavigator() {
   const c = useColors();
   const { t } = useI18n();
   return (
-    <MattersStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={accountOnlyScreens}>
+    <MattersStack.Navigator id={undefined} screenOptions={jsBackStackOptions(c, t, 'MattersHome')} screenLayout={accountOnlyScreens}>
       {/* M-01: no header, so the shell keeps the page below the status bar. */}
       <MattersStack.Screen name="MattersHome" component={MattersHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
       <MattersStack.Screen
@@ -200,10 +212,11 @@ function TwinNavigator() {
   const c = useColors();
   const { t } = useI18n();
   return (
-    <TwinStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={twinScreens}>
+    <TwinStack.Navigator id={undefined} screenOptions={jsBackStackOptions(c, t, 'TwinHome')} screenLayout={twinScreens}>
       <TwinStack.Screen name="TwinHome" component={TwinHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
       <TwinStack.Screen name="TwinPassport" component={TwinPassportScreen} options={{ title: t({ en: 'Agent passport', zh: 'Agent 护照' }) }} />
       <TwinStack.Screen name="TwinStatus" component={TwinStatusScreen} options={{ title: t({ en: 'Visibility', zh: '公开状态' }) }} />
+      {/* C-96 #1: its own JS back is now the stack's (jsBackStackOptions, C-103 #3), testID twin-income-back kept. */}
       <TwinStack.Screen name="TwinIncome" component={TwinIncomeScreen} options={{ title: t({ en: 'Income', zh: '收入与回执' }) }} />
       {/* A3 (M-12): the one-tap twin's add / review / publish pages. In every build; account only like the rest of this stack. */}
       <TwinStack.Screen name="TwinEveryoneEdit" component={TwinEveryoneEditScreen} options={{ title: t({ en: 'Add to it', zh: '补充' }) }} />

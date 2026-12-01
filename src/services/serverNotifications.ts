@@ -185,6 +185,49 @@ export function needsYouCount(
   asksWaiting: readonly string[] | null = null,
   pagesWaiting: readonly ServerNotificationPage[] | null = null,
 ): number {
+  return needsYouCountTotal(needsYouCountParts(approvalsWaiting, rows, agentRequestsWaiting, asksWaiting, pagesWaiting));
+}
+
+/**
+ * C-103 #4 (A5-19, coord chose 甲): what the 需要你 tab number is made of, kind by kind, so 需要你 can say it under its
+ * decision cards (「另有 N 件新的：…」). The pages waiting are told apart by the page they open; their sum and every other
+ * part are exactly what needsYouCount adds up.
+ */
+export interface NeedsYouCountPartsV1 {
+  approvals: number;
+  agentRequests: number;
+  asks: number;
+  plans: number;
+  finds: number;
+  referrals: number;
+  notices: number;
+}
+
+export function needsYouCountTotal(parts: NeedsYouCountPartsV1): number {
+  return parts.approvals + parts.agentRequests + parts.asks + parts.plans + parts.finds + parts.referrals + parts.notices;
+}
+
+function pagePart(page: ServerNotificationPage): 'asks' | 'plans' | 'finds' | 'referrals' {
+  switch (page.screen) {
+    case 'TwinAskDetail':
+      return 'asks';
+    case 'TwinFindDetail':
+    case 'TwinFindIntro':
+      return 'finds';
+    case 'TwinReferrals':
+      return 'referrals';
+    default:
+      return 'plans';
+  }
+}
+
+export function needsYouCountParts(
+  approvalsWaiting: number,
+  rows: readonly { read: boolean; title: string; type?: string; alertKind?: string; opens?: ServerNotificationPage }[],
+  agentRequestsWaiting: number | null = null,
+  asksWaiting: readonly string[] | null = null,
+  pagesWaiting: readonly ServerNotificationPage[] | null = null,
+): NeedsYouCountPartsV1 {
   const asks = new Set(asksWaiting ?? []);
   const askCounted = (row: { opens?: ServerNotificationPage }) => {
     const id = opensTwinAsk(row);
@@ -200,7 +243,11 @@ export function needsYouCount(
       !askCounted(row) &&
       !pageCounted(row),
   );
-  return approvalsWaiting + (agentRequestsWaiting ?? 0) + asks.size + pages.size + notices.length;
+  // Each page once (by its key), as before, sorted into the kind of page it is.
+  const byKey = new Map((pagesWaiting ?? []).map((page) => [twinPageKey(page), page] as const));
+  const parts: NeedsYouCountPartsV1 = { approvals: approvalsWaiting, agentRequests: agentRequestsWaiting ?? 0, asks: asks.size, plans: 0, finds: 0, referrals: 0, notices: notices.length };
+  for (const page of byKey.values()) parts[pagePart(page)] += 1;
+  return parts;
 }
 
 export async function fetchServerNotifications(limit: number = SERVER_NOTIFICATIONS_LIMIT): Promise<ServerNotification[]> {

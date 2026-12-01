@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, TouchableOpacity } from 'react-native';
+import { Platform, Text, TouchableOpacity } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { MeStackParamList } from './types';
 import { colors } from '../theme/colors';
@@ -63,6 +63,7 @@ import { WantedScreen } from '../screens/four-zone/WantedScreen';
 import { DEVICE_ASSETS_MOBILE_ENABLED } from '../services/deviceAssets';
 import { accountOnlyLayout } from './accountOnly';
 import { TwinPageBack } from './four-zone/TwinPageBack';
+import { jsBackScreenOptions } from './JsHeaderBack';
 import { navZone, type NavLabel } from './navCatalog';
 
 const Stack = createNativeStackNavigator<MeStackParamList>();
@@ -90,14 +91,17 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
     <Stack.Navigator id={undefined}
       initialRouteName={initialRouteName}
       screenLayout={meScreenLayout}
-      screenOptions={{
+      screenOptions={({ navigation, route }) => ({
         headerStyle: { backgroundColor: colors.bgSecondary },
         headerTintColor: colors.textPrimary,
         contentStyle: { backgroundColor: colors.bgPrimary },
         headerShadowVisible: false,
         // C-80 #4 ③: iOS wrote the previous page's route name (「MyHome」) next to the back arrow of a page opened from a page with no title.
         headerBackButtonDisplayMode: 'minimal',
-      }}
+        // C-103 #3: on iOS every pushed page goes back with a JS goBack, else to 我的 (jsBack.ts); Android keeps the native back.
+        // A5-26: the home is the stack's first page (MyHome in the four-zone build, Profile where the stack is mounted bare).
+        ...jsBackScreenOptions(Platform.OS, navigation, route.name, { fallback: initialRouteName ?? 'Profile', label: t({ en: 'Back', zh: '返回' }), color: colors.textPrimary }),
+      })}
     >
       <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t({ en: 'Me', zh: '我的' }) }} />
       {/* M-01: no header, so the shell keeps the page below the status bar. */}
@@ -114,6 +118,7 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
           <Stack.Screen name="Wanted" component={WantedScreen} options={{ title: t({ en: "I'm looking for", zh: '我在找' }) }} />
         </>
       ) : null}
+      {/* C-94 #4 ①: its own JS back is now the stack's (screenOptions, C-103 #3), testID my-import-back kept. */}
       <Stack.Screen name="MyImport" component={MyImportScreen} options={{ title: t(myRowTitle('import')) }} />
       {COMPOSIO_CONNECT_MOBILE_ENABLED ? (
         <Stack.Screen name="MyConnections" component={MyConnectionsScreen} options={{ title: t(myRowTitle('connections')) }} />
@@ -137,29 +142,9 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
       <Stack.Screen name="Subscribe" component={SubscribePlanScreen} options={{ title: t(myRowTitle('plan')) }} />
       <Stack.Screen name="OnchainAuth" component={OnchainAuthScreen} options={{ title: t({ en: 'On-chain Authorization', zh: '链上授权' }) }} />
       {/* C-85 #3 ① / C-89 #6 (iOS): the native back arrow and the swipe popped this page natively while the JS route stayed,
-          so the page came straight back, scrolled to the top; a JS pop (tapping the 我的 tab) worked. Back is a JS goBack here. */}
-      <Stack.Screen
-        name="SovereigntyControlPlane"
-        component={SovereigntyControlPlaneScreen}
-        options={({ navigation }) => ({
-          title: t(myRowTitle('permissions')),
-          headerBackVisible: false,
-          headerLeft: () => (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t({ en: 'Back', zh: '返回' })}
-              testID="permissions-back"
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              onPress={() => {
-                if (navigation.canGoBack()) navigation.goBack();
-                else navigation.navigate('MyHome');
-              }}
-            >
-              <Text style={{ color: colors.textPrimary, fontSize: 28, lineHeight: 30, fontWeight: '400' }}>‹</Text>
-            </TouchableOpacity>
-          ),
-        })}
-      />
+          so the page came straight back, scrolled to the top; a JS pop (tapping the 我的 tab) worked. Its JS back (FIX-5) is now
+          the stack's (screenOptions, C-103 #3), testID permissions-back kept. */}
+      <Stack.Screen name="SovereigntyControlPlane" component={SovereigntyControlPlaneScreen} options={{ title: t(myRowTitle('permissions')) }} />
       <Stack.Screen name="ToyBinding" component={ToyBindingScreen} options={{ title: t({ en: 'Devices', zh: '设备管理' }) }} />
 
       {/* Old directions (AXP points, pet earnings, the digest, the re-homed pet screens from P-9 Q1): not registered in M0 builds (mobileM0.ts). */}

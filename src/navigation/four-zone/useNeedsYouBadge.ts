@@ -26,8 +26,11 @@ import { TWIN_WAITING_ALL_QUERY_KEYS, useMarkTwinNoticesDone, useTwinWaiting } f
 import { REFERRALS_KEY, useReferralsEntry } from '../../screens/four-zone/referralQueries';
 import { INTRODUCTIONS_ENABLED } from '../../services/introductions';
 import { isReferralApprovalNotice, referralPagesWaiting } from '../../services/referralSteps';
+import { useNeedsYouNewStore } from '../../stores/needsYouNewStore';
 import {
   needsYouCount,
+  needsYouCountParts,
+  type NeedsYouCountPartsV1,
   opensAgentRequest,
   opensTwinAsk,
   serverNotificationsQuery,
@@ -107,5 +110,15 @@ export function useNeedsYouBadge(): number {
   // A5: each referral waiting for my approval counts once, from the list; its notice no longer counts as well once it is read.
   const referralPages = referralPagesWaiting(referrals.list);
   const rows = referralPages === null ? notices.data ?? [] : (notices.data ?? []).filter((row) => !isReferralApprovalNotice(row));
+  // C-103 #4 (A5-19 甲): the same count, kind by kind, for the line under 需要你's cards; their sum is the number on the tab.
+  const parts = on ? needsYouCountParts(approvals, rows, requestsWaiting, asksWaiting, [...waiting.pages, ...(referralPages ?? [])]) : null;
+  const partsKey = parts ? JSON.stringify(parts) : '';
+  const setNewParts = useNeedsYouNewStore((state) => state.setParts);
+  // A5-25 (C-105 #8): kept with the account they are for; cleared when the tab bar goes (signing out unmounts it).
+  const userId = useAuthStore((state) => (state.isAuthenticated ? state.user?.id ?? null : null));
+  useEffect(() => {
+    setNewParts(userId, partsKey ? (JSON.parse(partsKey) as NeedsYouCountPartsV1) : null);
+  }, [userId, partsKey, setNewParts]);
+  useEffect(() => () => setNewParts(null, null), [setNewParts]);
   return on ? needsYouCount(approvals, rows, requestsWaiting, asksWaiting, [...waiting.pages, ...(referralPages ?? [])]) : 0;
 }

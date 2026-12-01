@@ -13,6 +13,7 @@ import type { OwnerFollowUpsV1, OwnerGoalsListV0 } from '../../shared/types/owne
 import { decodeSpendApprovalListV0, type SpendApprovalViewV0 } from '../../shared/types/spend-budget';
 import type { HttpTransportV1 } from '../../shared/client/transport';
 import type { MattersPendingItem } from './mattersPending';
+import type { NeedsYouCountPartsV1 } from './serverNotifications';
 
 type Lang = 'zh' | 'en';
 
@@ -158,6 +159,50 @@ export function needsYouCounts(cards: readonly NeedsYouCardV0[]): Partial<Record
   const out: Partial<Record<NeedsYouKindV0, number>> = {};
   for (const card of cards) out[card.kind] = (out[card.kind] ?? 0) + 1;
   return out;
+}
+
+/**
+ * C-98 #2: a lead left without a message has no text, and its card read only its label. The card stays (the lead still
+ * waits for an answer) and says so in the web's words (OwnerGoalsSection: 「有一条线索两天没回」).
+ */
+export const LEAD_NO_REPLY_NO_TEXT = { zh: '有一条线索两天没回', en: 'A lead has waited two days' } as const;
+
+export function leadNoReplyLine(title: string | null | undefined, lang: Lang): string {
+  const text = (title ?? '').trim();
+  return text || LEAD_NO_REPLY_NO_TEXT[lang];
+}
+
+/**
+ * C-103 #4 (A5-19, coord chose 甲): the tab's number counts what is new and goes away once handled (notices not read,
+ * friends' questions, plans and referrals whose turn is mine, computer approvals, requests from other Agents); the line on
+ * top of the page counted only the decision cards. This says the tab's number under that line, kind by kind, so the two
+ * numbers read as two things: 「另有 N 件新的：…」 after the cards, 「有 N 件新的：…」 when there are no cards. N is the
+ * tab's number. Nothing when it is zero or not worked out yet.
+ */
+export function needsYouNewLine(parts: NeedsYouCountPartsV1 | null, lang: Lang, afterCards: boolean): string | null {
+  if (!parts) return null;
+  // The same sum as needsYouCountTotal (serverNotifications.ts), written out so this file stays free of network code.
+  const total = parts.approvals + parts.agentRequests + parts.asks + parts.plans + parts.finds + parts.referrals + parts.notices;
+  if (total <= 0) return null;
+  const list: string[] = [];
+  const add = (count: number, zh: string, one: string, many: string) => {
+    if (count > 0) list.push(lang === 'zh' ? `${count} ${zh}` : `${count} ${count === 1 ? one : many}`);
+  };
+  add(parts.approvals, '件电脑审批', 'computer approval', 'computer approvals');
+  add(parts.agentRequests, '条别人 Agent 的请求', 'request from another Agent', 'requests from other Agents');
+  add(parts.asks, '个朋友的问题等你答', "friend's question to answer", "friends' questions to answer");
+  add(parts.plans, '件约时间的事轮到你', 'plan waiting for you', 'plans waiting for you');
+  add(parts.finds, '件帮忙找人的事等你', 'find waiting for you', 'finds waiting for you');
+  add(parts.referrals, '件转介等你处理', 'referral waiting for you', 'referrals waiting for you');
+  add(parts.notices, '条通知没读', 'unread notice', 'unread notices');
+  if (lang === 'zh') return `${afterCards ? '另有' : '有'} ${total} 件新的：${list.join('，')}。`;
+  return `${afterCards ? 'Also ' : ''}${total} new: ${list.join(', ')}.`;
+}
+
+/** The line on top of 需要你: the decision cards, then what else is new (needsYouNewLine). */
+export function needsYouHeadline(summary: string | null, newLine: string | null, lang: Lang): string | null {
+  if (summary && newLine) return lang === 'zh' ? `${summary}${newLine}` : `${summary} ${newLine}`;
+  return summary ?? newLine;
 }
 
 /** The line on top of the home: how many decisions wait, or that nothing does. */

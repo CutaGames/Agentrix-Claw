@@ -16,6 +16,7 @@ import { useCapableDevices } from '../../hooks/useCapableDevices';
 import type { ExecutionPreference } from '../../services/compute.api';
 import { useI18n } from '../../stores/i18nStore';
 import { themedStyles } from '../../theme/useTheme';
+import { generationProviderInV1, type GenerationProviderEnglishV1 } from '../../../shared/types/generation-provider-text';
 
 type Mode = 'text' | 'image';
 type Tier = 'free' | 'budget' | 'standard' | 'premium';
@@ -25,6 +26,8 @@ interface Provider {
   id: string; name: string; vendor: string; modality: '3d' | 'video';
   status: Status; tier: Tier; pricingLabel: string; strength: string;
   latencyHint?: string; chinaAvailable?: boolean;
+  /** English for the word fields (F-3); older servers send none. */
+  en?: GenerationProviderEnglishV1;
 }
 
 interface PetTask {
@@ -231,6 +234,7 @@ const quotaStyles = themedStyles(() => StyleSheet.create({
 }));
 
 export function PetCreatorScreen() {
+  const { language } = useI18n();
   const [mode, setMode] = useState<Mode>('text');
   const [provider, setProvider] = useState<string>('meshy');
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -299,9 +303,11 @@ export function PetCreatorScreen() {
     setSubmitting(false);
   }, [mode, prompt, imageUrl, provider]);
 
-  const selected = providers.find((p) => p.id === provider);
-  const live = providers.filter((p) => p.status === 'live');
-  const coming = providers.filter((p) => p.status === 'coming_soon');
+  // F-3 (lane-friends FR-24): the catalog's price, strength and other words in the app language.
+  const shown = providers.map((p) => generationProviderInV1(p, language));
+  const selected = shown.find((p) => p.id === provider);
+  const live = shown.filter((p) => p.status === 'live');
+  const coming = shown.filter((p) => p.status === 'coming_soon');
 
   const isResourceErr = task?.error && /resource|insufficient|资源不足/i.test(task.error);
 

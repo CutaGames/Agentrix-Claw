@@ -121,13 +121,14 @@ jobs:
       # Two twins talk first before the owner approves a referral (src/services/twinPrechat.ts); needs EXPO_PUBLIC_INTRODUCTIONS.
       EXPO_PUBLIC_TWIN_PRECHAT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       # L9 package 3 (backlog 3.3): the L9 owner-facing screens whose server switches are on in production.
-      # Only build/mobile-signing-check-* sets them (formal signing, no download-server deploy, no Release);
-      # every other ref, including build/mobile-release-*, leaves them empty. The business export card needs
-      # the full export switch on as well (src/services/businessExport.ts).
-      EXPO_PUBLIC_TWIN_FAST_PATH_V1_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-signing-check-') && '1' || '' }}
-      EXPO_PUBLIC_ACCOUNT_EXPORT: ${{ startsWith(github.ref_name, 'build/mobile-signing-check-') && '1' || '' }}
-      EXPO_PUBLIC_ACCOUNT_EXPORT_BUSINESS_V1: ${{ startsWith(github.ref_name, 'build/mobile-signing-check-') && '1' || '' }}
-      EXPO_PUBLIC_DEVICE_ASSETS_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-signing-check-') && '1' || '' }}
+      # build/mobile-signing-check-* (formal signing, no download-server deploy, no Release) and, since C-113
+      # (12-01), the staging previews build/mobile-four-zone-staging-* set them, so a preview has what the formal
+      # builds have; every other ref, including build/mobile-release-*, leaves them empty. The business export
+      # card needs the full export switch on as well (src/services/businessExport.ts).
+      EXPO_PUBLIC_TWIN_FAST_PATH_V1_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
+      EXPO_PUBLIC_ACCOUNT_EXPORT: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
+      EXPO_PUBLIC_ACCOUNT_EXPORT_BUSINESS_V1: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
+      EXPO_PUBLIC_DEVICE_ASSETS_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       release-apk: ${{ steps.paths.outputs.release }}

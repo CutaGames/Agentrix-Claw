@@ -30,6 +30,9 @@ import { SPEND_APPROVAL_CARD_ENABLED } from '../services/spendApproval';
 import {
   NEEDS_YOU_QUERY_KEY,
   buildNeedsYou,
+  leadNoReplyLine,
+  needsYouHeadline,
+  needsYouNewLine,
   needsYouSummary,
   readPendingSpendApprovals,
   undecidedAgentRequests,
@@ -43,6 +46,7 @@ import { SpendApprovalCard } from './SpendApprovalCard';
 import { useAgentRequestsStore } from '../stores/agentRequestsStore';
 import { useAuthStore } from '../stores/authStore';
 import { useI18n } from '../stores/i18nStore';
+import { needsYouNewPartsFor, useNeedsYouNewStore } from '../stores/needsYouNewStore';
 import { useThemedStyles, type Palette } from '../theme/useTheme';
 
 const base = () => getApiConfig().baseUrl || 'https://api.agentrix.top/api';
@@ -127,14 +131,18 @@ export function NeedsYouSection(props: { onRequestsLayout?: (y: number) => void 
   // list's own empty line. Now an empty answer shows nothing here (the list below says it once), loading is a quiet
   // line, and a real count is a calm card.
   const summary = query.isLoading ? null : cards.length > 0 ? needsYouSummary(cards, lang) : null;
+  // C-103 #4 (A5-19 甲): then what the tab's number counts, kind by kind (「另有 N 件新的：…」), so the two numbers agree.
+  const userId = useAuthStore((state) => (state.isAuthenticated ? state.user?.id ?? null : null));
+  const newParts = useNeedsYouNewStore((state) => needsYouNewPartsFor(state, userId));
+  const shown = query.isLoading ? null : needsYouHeadline(summary, needsYouNewLine(newParts, lang, summary !== null), lang);
   return (
     <View style={styles.wrap} testID="needs-you">
       {query.isLoading ? (
         <Text style={styles.checking} testID="needs-you-checking">{lang === 'zh' ? '正在看有什么要你管…' : 'Checking what needs you…'}</Text>
       ) : null}
-      {summary ? (
+      {shown ? (
         <View style={styles.summary} testID="needs-you-summary">
-          <Text style={styles.summaryText}>{summary}</Text>
+          <Text style={styles.summaryText}>{shown}</Text>
         </View>
       ) : null}
       {cards.map((card) => {
@@ -184,8 +192,20 @@ export function NeedsYouSection(props: { onRequestsLayout?: (y: number) => void 
             ) : (
               <>
                 <Text style={styles.title} selectable>
-                  {card.kind === 'lead_no_reply' ? card.title : followUpLine(card, lang)}
+                  {card.kind === 'lead_no_reply' ? leadNoReplyLine(card.title, lang) : followUpLine(card, lang)}
                 </Text>
+                {card.kind === 'lead_no_reply' ? (
+                  // C-98 #2: like the web's 「去线索」, the lead itself is one tap away; back comes to 需要你.
+                  <View style={styles.actions}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinLeads', params: { back: TWIN_BACK_TO_NEEDS_YOU }, initial: false } })}
+                      testID={`needs-you-leads-${card.id}`}
+                    >
+                      <Text style={styles.primary}>{lang === 'zh' ? '去线索' : 'Open leads'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
                 {INTRODUCTIONS_ENABLED && (card.kind === 'b_no_reply' || card.kind === 'client_no_booking') ? (
                   // A5: the referral follow-ups open 转介, where the result is recorded.
                   <View style={styles.actions}>

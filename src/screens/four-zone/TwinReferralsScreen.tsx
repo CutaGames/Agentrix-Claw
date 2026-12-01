@@ -20,9 +20,10 @@ import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { AGENT_PASS_TIER_PRESETS_V1, type AgentPassTierPresetV1 } from '../../../shared/types/agent-pass';
 import { INTRODUCTION_RESULTS_V1, type IntroductionLedgerV1, type IntroductionResultV1 } from '../../../shared/types/introduction-ledger';
 import { l9CohortShowsIntroductionsV1, type IntroductionApproveResultV1, type IntroductionCfViewV1, type IntroductionContactViewV1 } from '../../../shared/types/introduction';
-import { IntroductionsError, type IntroductionCardV1 } from '../../services/introductions';
+import { IntroductionsError, type IntroductionBuildCardLinkV1, type IntroductionCardV1 } from '../../services/introductions';
 import { mobileIntroductionsClient } from '../../services/introductionsSession';
 import {
+  BUILD_CARD_WORDS,
   CF_STATUS_LABELS,
   INTRODUCTION_PRESET_LABELS,
   INTRODUCTION_RESULT_LABELS,
@@ -31,6 +32,7 @@ import {
   NEED_REGION_LABELS,
   NEED_WINDOW_LABELS,
   approvalPeerWords,
+  buildCardQuestionWords,
   customerFirstTitle,
   introductionFollowUpWords,
   introductionPartyWords,
@@ -51,6 +53,7 @@ import { TwinEveryoneButton, makeTwinEveryoneStyles, type TwinEveryoneStyles } f
 import { REFERRALS_KEY, referralBlockHidden, referralKeys, useCustomerFirstReferrals, useReferralCohort, useSignedInUserId } from './referralQueries';
 import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { TwinPrechatApprovalBlock, TwinPrechatResponderBlock } from './TwinPrechatApprovalBlock';
+import { ReferralMoneyBlock } from './TwinReferralMoney';
 
 type T = (words: Words) => string;
 
@@ -132,9 +135,34 @@ function ApprovalCard({
   );
 }
 
+/**
+ * A5-23: after I accepted, the server's offer to make a card of my own (the web's IntroductionBuildCardPrompt). C-111 #3 ①:
+ * drawn inside the row I accepted, since the foot of the page (where it was) is out of sight on a long list.
+ */
+function BuildCardOffer({ id, offer, styles, t }: { id: string; offer: IntroductionBuildCardLinkV1; styles: TwinEveryoneStyles; t: T }) {
+  return (
+    <View style={styles.item} testID={`referral-build-card-${id}`}>
+      <Text style={styles.cardTitle}>{t(BUILD_CARD_WORDS.title)}</Text>
+      <Text style={styles.body}>{t(BUILD_CARD_WORDS.why)}</Text>
+      <Text style={styles.body} testID={`referral-build-card-question-${id}`}>
+        {t(buildCardQuestionWords(offer.seedCategory))}
+      </Text>
+      <TwinEveryoneButton
+        styles={styles}
+        kind="primary"
+        label={t(BUILD_CARD_WORDS.go)}
+        onPress={() => void Linking.openURL(offer.url).catch(() => undefined)}
+        testID={`referral-build-card-open-${id}`}
+      />
+      <Text style={styles.muted}>{t({ zh: '网页那边可能要重新登录。', en: 'You may need to sign in again on the web.' })}</Text>
+      <Text style={styles.muted}>{t(BUILD_CARD_WORDS.noRush)}</Text>
+    </View>
+  );
+}
+
 /** After a peer accepted: the client's contact and the first message to send, as the web shows them. */
 function ReferralContact({ item, view, styles, t, onCopied }: { item: IntroductionCfViewV1; view: IntroductionContactViewV1; styles: TwinEveryoneStyles; t: T; onCopied: () => void }) {
-  const message = t(referralFirstMessage(item.needCard.category, view.noticeUrl));
+  const message = t(referralFirstMessage(item.needCard.category, view.noticeUrl, view.introducerName));
   const href = referralContactHref(view.contact, message, t({ zh: '关于你的需求', en: 'About your request' }));
   return (
     <View style={styles.item} testID={`referral-cf-contact-view-${item.id}`}>
@@ -216,6 +244,12 @@ export function TwinReferralsScreen() {
   const [preset, setPreset] = useState<AgentPassTierPresetV1>('client');
   // The client's contact, kept on this page only after the owner asked for it (never cached with the lists).
   const [contacts, setContacts] = useState<Record<string, IntroductionContactViewV1>>({});
+  // A5-23: after I accept, the server may offer "make a card of your own" (the web's IntroductionBuildCardPrompt).
+  const [buildCards, setBuildCards] = useState<Record<string, IntroductionBuildCardLinkV1>>({});
+  const offerAfterAccept = async (id: string) => {
+    const offer = await mobileIntroductionsClient().buildCardOffer(id);
+    if (offer) setBuildCards((current) => ({ ...current, [id]: offer }));
+  };
 
   const cfKey = [...referralKeys.customerFirst, userId];
   const ledgerKey = [...referralKeys.ledger, userId];
@@ -299,6 +333,7 @@ export function TwinReferralsScreen() {
       try {
         putRow(await mobileIntroductionsClient().respond(item.id, decision));
         setNote({ zh: '好了。', en: 'Done' });
+        if (decision === 'accept') await offerAfterAccept(item.id);
       } catch {
         setNote({ zh: '没成功。', en: 'Did not work.' });
       }
@@ -458,6 +493,10 @@ export function TwinReferralsScreen() {
                         <TwinEveryoneButton styles={styles} label={t({ zh: '看客户的联系方式', en: 'Show the client’s contact' })} disabled={busy} onPress={() => void revealContact(item)} testID={`referral-cf-contact-${item.id}`} />
                       )
                     ) : null}
+                    {/* C-111 #3 ①: right under the row just accepted, not at the foot of a long page. */}
+                    {!introducer && buildCards[item.id] ? <BuildCardOffer id={item.id} offer={buildCards[item.id]} styles={styles} t={t} /> : null}
+                    {/* A-5 (T-17, T-18): once it started, the receipt, 「我要分成」 and the linked orders, both sides, test mode. */}
+                    {item.status === 'active' || item.status === 'closed' ? <ReferralMoneyBlock introductionId={item.id} active={item.status === 'active'} styles={styles} t={t} /> : null}
                   </View>
                 );
               })}
@@ -590,7 +629,12 @@ export function TwinReferralsScreen() {
                           kind="primary"
                           label={t({ zh: '接受', en: 'Accept' })}
                           disabled={busy}
-                          onPress={() => void olderStep(() => mobileIntroductionsClient().decide(item.id, 'accept', preset))}
+                          onPress={() =>
+                            void olderStep(async () => {
+                              await mobileIntroductionsClient().decide(item.id, 'accept', preset);
+                              await offerAfterAccept(item.id);
+                            })
+                          }
                           testID={`referral-older-accept-${item.id}`}
                         />
                         <TwinEveryoneButton
@@ -612,6 +656,11 @@ export function TwinReferralsScreen() {
                       onPress={() => void olderStep(() => mobileIntroductionsClient().confirmAccount(item.id))}
                       testID={`referral-older-confirm-${item.id}`}
                     />
+                  ) : null}
+                  {buildCards[item.id] ? <BuildCardOffer id={item.id} offer={buildCards[item.id]} styles={styles} t={t} /> : null}
+                  {/* A-5: as the web's L9OrdersPanel, for the introducer and the introduced once it started. */}
+                  {item.role !== 'invited' && (item.status === 'active' || item.status === 'closed') ? (
+                    <ReferralMoneyBlock introductionId={item.id} active={item.status === 'active'} styles={styles} t={t} />
                   ) : null}
                   {item.role !== 'invited' && item.status === 'active' ? (
                     <TwinEveryoneButton

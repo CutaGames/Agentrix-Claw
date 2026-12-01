@@ -63,7 +63,8 @@ describe('A5-12 a peer answers in the App', () => {
     const view = { schemaVersion: 1, introductionId: ID, contact: { kind: 'email', value: 'client@example.com' }, noticeUrl: NOTICE };
     const { api, requests } = client(() => ok(view));
     await expect(api.contact(ID)).resolves.toMatchObject({ contact: { kind: 'email' }, noticeUrl: NOTICE });
-    expect(requests[0]).toMatchObject({ method: 'GET', path: `https://api.example/api/introductions/${ID}/contact` });
+    // A5-35: the App asks for the introducer's name too (`?with=introducerName`, the shared path).
+    expect(requests[0]).toMatchObject({ method: 'GET', path: `https://api.example/api/introductions/${ID}/contact?with=introducerName` });
     const other = client(() => ok({ ...view, introductionId: '1a2b3c4d-5e6f-4a1b-9c2d-aabbccddeeff' }));
     await expect(other.api.contact(ID)).rejects.toMatchObject({ failure: 'unreadable' });
   });
@@ -76,6 +77,24 @@ describe('A5-12 a peer answers in the App', () => {
     for (const contact of [{ kind: 'email' as const, value: 'a?cc=x@example.com' }, { kind: 'phone' as const, value: '+6591234567' }]) {
       expect(referralContactHref(contact, message.zh, '关于你的需求')).toBe(webLink.contactMessageHref(contact, message.zh, '关于你的需求'));
     }
+  });
+
+  it('A5-35 (C-111 #3 ②): with the introducer name in the contact answer, the message names them, word for word as the web', () => {
+    const web = read('frontend/components/directory/CustomerFirstIntroductions.tsx');
+    expect(web).toContain('zh: `你好，我是${zhNameV1(introducerName)}转介来联系你的，关于你的需求（${t(category)}）。这条消息的来源，以及随时撤回、删除你留下信息的方式，在这里：${noticeUrl} 。如果这不是你本人提交的，请在那个页面点「删除我留下的信息」。`');
+    expect(web).toContain('en: `Hello, ${introducerName} referred me to you about your request (${t(category)}).');
+    expect(referralFirstMessage('education', NOTICE, 'Spark').zh.startsWith('你好，我是 Spark 转介来联系你的，关于你的需求（教育辅导）。')).toBe(true);
+    expect(referralFirstMessage('education', NOTICE, '阿澜').zh.startsWith('你好，我是阿澜转介来联系你的，')).toBe(true);
+    expect(referralFirstMessage('education', NOTICE, 'Spark').en.startsWith('Hello, Spark referred me to you about your request (Education and tutoring).')).toBe(true);
+    expect(referralFirstMessage('education', NOTICE, null)).toEqual(referralFirstMessage('education', NOTICE));
+    expect(read('src/screens/four-zone/TwinReferralsScreen.tsx')).toContain('referralFirstMessage(item.needCard.category, view.noticeUrl, view.introducerName)');
+  });
+
+  it('A5-35: the phone client reads a contact answer with or without the introducer name', async () => {
+    const base = { schemaVersion: 1, introductionId: ID, contact: { kind: 'phone', value: '+6591234567' }, noticeUrl: NOTICE };
+    await expect(client(() => ok({ ...base, introducerName: 'Spark' })).api.contact(ID)).resolves.toMatchObject({ introducerName: 'Spark' });
+    const without = await client(() => ok(base)).api.contact(ID);
+    expect(without.introducerName).toBeUndefined();
   });
 
   it('a referral waiting for my answer is on 需要你 and counts on the tab; its notice then does not count twice', () => {

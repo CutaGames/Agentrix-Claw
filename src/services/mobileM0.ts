@@ -13,12 +13,15 @@ export const MOBILE_M0_ENABLED = mobileM0Enabled(process.env.EXPO_PUBLIC_MOBILE_
 
 export const MOBILE_M0_NEEDS_YOU_LABEL = { zh: '需要你', en: 'Needs you' } as const;
 
-/** M-13: the 需要你 tab as a screen reader says it. The number on it is only drawn, so it is said here. */
+/**
+ * M-13: the 需要你 tab as a screen reader says it. The number on it is only drawn, so it is said here. C-103 #4 (A5-19 甲):
+ * it counts what is new, as the line on 需要你 says (「另有 N 件新的」), so it says 「有 N 件新的」.
+ */
 export function mobileM0NeedsYouTabLabel(count: number): { zh: string; en: string } {
   if (count <= 0) return MOBILE_M0_NEEDS_YOU_LABEL;
   return {
-    zh: `${MOBILE_M0_NEEDS_YOU_LABEL.zh}，有 ${count} 件事`,
-    en: `${MOBILE_M0_NEEDS_YOU_LABEL.en}, ${count} ${count === 1 ? 'thing' : 'things'}`,
+    zh: `${MOBILE_M0_NEEDS_YOU_LABEL.zh}，有 ${count} 件新的`,
+    en: `${MOBILE_M0_NEEDS_YOU_LABEL.en}, ${count} new`,
   };
 }
 

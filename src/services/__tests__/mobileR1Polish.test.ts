@@ -35,7 +35,8 @@ describe('需要你 says "nothing" once, without a dark banner', () => {
 
   it('the summary shows only when there is something to decide, as a calm card', () => {
     expect(section).toContain('const summary = query.isLoading ? null : cards.length > 0 ? needsYouSummary(cards, lang) : null;');
-    expect(section).toMatch(/\{summary \? \(\s*<View style=\{styles\.summary\}/);
+    // C-103 #4: the card also says what else is new (needsYouNew.test.ts); with nothing at all it is not drawn.
+    expect(section).toMatch(/\{shown \? \(\s*<View style=\{styles\.summary\}/);
     expect(section).not.toMatch(/summary: \{ backgroundColor: p\.text/);
   });
 

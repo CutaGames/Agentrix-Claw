@@ -71,8 +71,9 @@ describe('the number on 需要你 (M-13)', () => {
 
   it('says the number to a screen reader', () => {
     expect(mobileM0NeedsYouTabLabel(0)).toEqual({ zh: '需要你', en: 'Needs you' });
-    expect(mobileM0NeedsYouTabLabel(1)).toEqual({ zh: '需要你，有 1 件事', en: 'Needs you, 1 thing' });
-    expect(mobileM0NeedsYouTabLabel(3)).toEqual({ zh: '需要你，有 3 件事', en: 'Needs you, 3 things' });
+    // C-103 #4 (A5-19 甲): the number counts what is new, as the line on 需要你 says.
+    expect(mobileM0NeedsYouTabLabel(1)).toEqual({ zh: '需要你，有 1 件新的', en: 'Needs you, 1 new' });
+    expect(mobileM0NeedsYouTabLabel(3)).toEqual({ zh: '需要你，有 3 件新的', en: 'Needs you, 3 new' });
   });
 
   it('M0 builds put it on 需要你 and none on 我的; other builds keep the old numbers', () => {

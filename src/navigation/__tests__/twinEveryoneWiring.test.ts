@@ -37,7 +37,7 @@ describe('the three pages in the 分身 stack', () => {
 
   it('needs an account like every page in the stack and is not behind a build switch', () => {
     expect(navigator).toContain('accountOnlyScreens({ route, children: <TwinPageBack>{children}</TwinPageBack> });');
-    expect(twinStack).toContain('<TwinStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={twinScreens}>');
+    expect(twinStack).toContain("<TwinStack.Navigator id={undefined} screenOptions={jsBackStackOptions(c, t, 'TwinHome')} screenLayout={twinScreens}>");
     const block = twinStack.slice(twinStack.indexOf('name="TwinEveryoneEdit"') - 300, twinStack.indexOf('name="TwinEveryonePublish"') + 200);
     expect(block).not.toMatch(/_ENABLED/);
     expect(block).not.toContain('layout={tabPageLayout}');

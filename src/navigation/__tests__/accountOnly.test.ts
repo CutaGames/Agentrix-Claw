@@ -52,10 +52,10 @@ describe('which stacks use it', () => {
   it('需要你 and 分身: everything except the home pages', () => {
     const tabs = read('src/navigation/four-zone/FourZoneTabNavigator.tsx');
     expect(tabs).toContain('const accountOnlyScreens = accountOnlyLayout([]);');
-    expect(tabs).toContain('<MattersStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={accountOnlyScreens}>');
+    expect(tabs).toContain("<MattersStack.Navigator id={undefined} screenOptions={jsBackStackOptions(c, t, 'MattersHome')} screenLayout={accountOnlyScreens}>");
     // M-21: a 分身 page also goes back to where it was opened from, inside the account check.
     expect(tabs).toContain('accountOnlyScreens({ route, children: <TwinPageBack>{children}</TwinPageBack> });');
-    expect(tabs).toContain('<TwinStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={twinScreens}>');
+    expect(tabs).toContain("<TwinStack.Navigator id={undefined} screenOptions={jsBackStackOptions(c, t, 'TwinHome')} screenLayout={twinScreens}>");
     const ownLayouts = tabs.split('\n').filter((line) => /\blayout=\{/.test(line));
     expect(ownLayouts).toHaveLength(2);
     expect(ownLayouts[0]).toContain('name="MattersHome"');

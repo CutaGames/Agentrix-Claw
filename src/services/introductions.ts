@@ -24,6 +24,7 @@ import {
   INTRODUCTION_PAGE_PATHS_V1,
   INTRODUCTION_SCHEMA_VERSION_V1,
   L9_COHORT_ROUTE_V1,
+  introductionContactPathV1,
   decodeIntroductionApproveResultV1,
   decodeIntroductionCfListV1,
   decodeIntroductionCfProposeResultV1,
@@ -79,6 +80,22 @@ import {
   type TwinReferralLanguageV1,
 } from '../../shared/types/twin-referral';
 import type { IntroductionNeedCategoryV1, IntroductionNeedRegionV1 } from '../../shared/types/introduction';
+import { INTRODUCTION_BUILD_CARD_ROUTES_V1, decodeIntroductionBuildCardOfferV1, introductionBuildCardHrefV1 } from '../../shared/types/introduction-build-card';
+import { decodeIntroductionReceiptViewV1, introductionReceiptViewPathV1, type IntroductionReceiptViewV1 } from '../../shared/types/introduction-receipt-view';
+import {
+  decodeIntroductionLinkedOrdersResponseV1,
+  decodeIntroductionShareOptinRequestV1,
+  decodeIntroductionShareOptinStatusV1,
+  type IntroductionLinkedOrdersResponseV1,
+  type IntroductionShareCategoryV1,
+  type IntroductionShareOptinStatusV1,
+} from '../../shared/types/l9-orders';
+
+/** A5-23: right after I accept, the web page where I make my own card, and the category its first sample question is for. */
+export interface IntroductionBuildCardLinkV1 {
+  url: string;
+  seedCategory: IntroductionNeedCategoryV1 | null;
+}
 
 export function isIntroductionsMobileEnabled(value: string | undefined): boolean {
   return value === '1';
@@ -223,6 +240,19 @@ export interface MobileIntroductionsClient {
   respond(id: string, decision: 'accept' | 'decline'): Promise<IntroductionCfViewV1>;
   /** After accepting: the contact the client chose, and the client's progress page for the first message. */
   contact(id: string): Promise<IntroductionContactViewV1>;
+  /**
+   * A5-23 (L9 P1-7, the web's IntroductionBuildCardPrompt): right after I accept, whether to offer "make a card of your
+   * own". The server decides (404 while its switch is off); anything but an offer it makes is `null`, never an error.
+   */
+  buildCardOffer(id: string): Promise<IntroductionBuildCardLinkV1 | null>;
+  /** A-5 (T-17): the platform-signed receipt of an introduction that started, as the web's /introductions/receipt page. */
+  receiptView(id: string): Promise<IntroductionReceiptViewV1>;
+  /** A-5 (T-18, test mode): where the two 「我要分成」 clicks stand; click; withdraw (the web's L9OrdersPanel ShareBlock). */
+  shareStatus(id: string): Promise<IntroductionShareOptinStatusV1>;
+  shareWant(id: string, bps: number, category: IntroductionShareCategoryV1): Promise<IntroductionShareOptinStatusV1>;
+  shareWithdraw(id: string): Promise<IntroductionShareOptinStatusV1>;
+  /** A-5 (T-18): the orders attributed to the introduction and the share each one recorded (the web's LinkedOrdersBlock). */
+  linkedOrders(id: string): Promise<IntroductionLinkedOrdersResponseV1>;
   ledger(): Promise<IntroductionLedgerV1>;
   /** A peer outside the L9 list: the referrals they accepted and their own result, nothing about the other side (no ledger). */
   recipientRows(): Promise<IntroductionRecipientRowV1[]>;
@@ -308,6 +338,12 @@ export function createMobileIntroductionsClient(deps: {
     const hash = /#.+$/.exec(consentUrl)?.[0];
     return hash ? `${web}${INTRODUCTION_PAGE_PATHS_V1.consent}${hash}` : null;
   };
+  /** A share answer about another introduction, or one that cannot be read, is a failure (the web's loadReceiptShareChoice). */
+  const shareRead = (introductionId: string, value: unknown): IntroductionShareOptinStatusV1 => {
+    const status = decodeIntroductionShareOptinStatusV1(value);
+    if (!status || status.introductionId !== introductionId) throw new IntroductionsError('unreadable');
+    return status;
+  };
   const invite = (value: unknown): PeerInviteLinkV1 => {
     if (!isRecord(value)) throw new IntroductionsError('unreadable');
     const { token, path, expiresAt } = value;
@@ -387,9 +423,44 @@ export function createMobileIntroductionsClient(deps: {
       return read(decodeIntroductionCfViewV1(await call('POST', INTRODUCTION_CUSTOMER_FIRST_ROUTES_V1.respond, body)));
     },
     async contact(introductionId) {
-      const view = read(decodeIntroductionContactViewV1(await call('GET', `/introductions/${id(introductionId)}/contact`)));
+      id(introductionId);
+      // A5-35: asks for the introducer's name too (only clients that read the key ask; an older server ignores it).
+      const view = read(decodeIntroductionContactViewV1(await call('GET', introductionContactPathV1(introductionId))));
       if (view.introductionId !== introductionId) throw new IntroductionsError('unreadable');
       return view;
+    },
+    async buildCardOffer(introductionId) {
+      try {
+        id(introductionId);
+        const decoded = decodeIntroductionBuildCardOfferV1(await call('GET', INTRODUCTION_BUILD_CARD_ROUTES_V1.offer(introductionId)));
+        if (decoded.ok === false) return null;
+        const href = introductionBuildCardHrefV1(decoded.value);
+        return href ? { url: `${web}${href}`, seedCategory: decoded.value.seedCategory } : null;
+      } catch {
+        return null;
+      }
+    },
+    async receiptView(introductionId) {
+      id(introductionId);
+      const view = decodeIntroductionReceiptViewV1(await call('GET', introductionReceiptViewPathV1(introductionId)));
+      if (!view || view.introductionId !== introductionId) throw new IntroductionsError('unreadable');
+      return view;
+    },
+    async shareStatus(introductionId) {
+      return shareRead(introductionId, await call('GET', `/introductions/${id(introductionId)}/share-optin`));
+    },
+    async shareWant(introductionId, bps, category) {
+      const body = decodeIntroductionShareOptinRequestV1({ schemaVersion: 1, bps, category });
+      if (body.ok === false) throw new IntroductionsError('invalid', 400, null, body.reasonCode);
+      return shareRead(introductionId, await call('POST', `/introductions/${id(introductionId)}/share-optin`, body.value));
+    },
+    async shareWithdraw(introductionId) {
+      return shareRead(introductionId, await call('POST', `/introductions/${id(introductionId)}/share-optin/withdraw`, {}));
+    },
+    async linkedOrders(introductionId) {
+      const orders = decodeIntroductionLinkedOrdersResponseV1(await call('GET', `/introductions/${id(introductionId)}/orders`));
+      if (!orders) throw new IntroductionsError('unreadable');
+      return orders;
     },
     async ledger() {
       return read(decodeIntroductionLedgerV1(await call('GET', INTRODUCTION_LEDGER_ROUTES_V1.ledger)));

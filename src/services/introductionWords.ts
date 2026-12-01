@@ -334,8 +334,15 @@ export function referralsWaitingWords(count: number): Words | null {
 }
 
 /** A peer's first message to the client, in the page language (the web's `firstMessage` in CustomerFirstIntroductions). */
-export function referralFirstMessage(category: IntroductionNeedCategoryV1, noticeUrl: string): Words {
+export function referralFirstMessage(category: IntroductionNeedCategoryV1, noticeUrl: string, introducerName?: string | null): Words {
   const kind = NEED_CATEGORY_LABELS[category];
+  // A5-35 (C-111 #3 ②): as the web, the introducer is named when the contact answer gives the name.
+  if (introducerName) {
+    return {
+      zh: `你好，我是${zhNameV1(introducerName)}转介来联系你的，关于你的需求（${kind.zh}）。这条消息的来源，以及随时撤回、删除你留下信息的方式，在这里：${noticeUrl} 。如果这不是你本人提交的，请在那个页面点「删除我留下的信息」。`,
+      en: `Hello, ${introducerName} referred me to you about your request (${kind.en}). Where this message comes from, and how to take back or delete what you left at any time, is here: ${noticeUrl} . If it was not you who submitted it, please press "Delete what I left" on that page.`,
+    };
+  }
   return {
     zh: `你好，有人转介我来联系你，关于你的需求（${kind.zh}）。这条消息的来源，以及随时撤回、删除你留下信息的方式，在这里：${noticeUrl} 。如果这不是你本人提交的，请在那个页面点「删除我留下的信息」。`,
     en: `Hello, someone referred me to you about your request (${kind.en}). Where this message comes from, and how to take back or delete what you left at any time, is here: ${noticeUrl} . If it was not you who submitted it, please press "Delete what I left" on that page.`,
@@ -392,4 +399,38 @@ export function referralsAnswerWords(count: number): Words | null {
 
 export function referralsWaitingForMe(items: readonly Pick<IntroductionCfViewV1, 'role' | 'status'>[]): number {
   return items.filter((item) => item.role === 'introducer' && item.status === 'c_consented').length;
+}
+
+/**
+ * A5-23: the card after I accept a referral, in the web's words (`components/introductions/IntroductionBuildCardPrompt.tsx`):
+ * make a card of my own, its first sample question already chosen by the category of the need I accepted. Never who
+ * referred me, nothing the client wrote.
+ */
+export const BUILD_CARD_WORDS = {
+  title: { zh: '接下来，给自己也做一张名片', en: 'Next, make a card of your own' },
+  why: { zh: '做好以后，你自己的客户也可以先问你的分身。', en: 'Once it is up, your own clients can ask your twin first.' },
+  go: { zh: '去做我的名片', en: 'Make my card' },
+  noRush: { zh: '现在不做也可以，这不影响你已经接受的转介。', en: 'No rush. This does not change the referral you accepted.' },
+} as const;
+
+/** The web's fixed first question per category (`lib/introductions/build-card-seed.ts`): no price, no promise, none of the client's words. */
+export const BUILD_CARD_SEED_QUESTIONS: Record<IntroductionNeedCategoryV1, Words> = {
+  education: { zh: '你教哪些科目和年级？', en: 'Which subjects and levels do you teach?' },
+  events: { zh: '你能承接多大规模的活动？', en: 'What size of event can you take on?' },
+  photo_video: { zh: '你的拍摄服务包含哪些内容？', en: 'What does your shoot include?' },
+  design: { zh: '你做过哪些类型的设计？', en: 'What kinds of design have you done?' },
+  home_services: { zh: '你服务哪些区域？', en: 'Which areas do you cover?' },
+  beauty: { zh: '你提供哪些服务项目？', en: 'Which services do you offer?' },
+  fitness: { zh: '你的课程适合哪些人？', en: 'Who are your sessions suited to?' },
+  food: { zh: '你的菜单有哪些选择？', en: 'What is on your menu?' },
+  tech: { zh: '你能帮忙解决哪类技术问题？', en: 'What kinds of tech problems can you help with?' },
+  business: { zh: '你能在哪方面帮到小生意？', en: 'How can you help a small business?' },
+  moving: { zh: '你的搬运服务怎么安排？', en: 'How do you arrange a move?' },
+  property: { zh: '你主要做哪些区域和房型？', en: 'Which areas and property types do you cover?' },
+  other: { zh: '你主要帮客户解决什么问题？', en: 'What problems do you mainly help clients with?' },
+};
+
+export function buildCardQuestionWords(category: IntroductionNeedCategoryV1 | null): Words {
+  const question = (category && BUILD_CARD_SEED_QUESTIONS[category]) || BUILD_CARD_SEED_QUESTIONS.other;
+  return { zh: `第一个示例问题已经替你备好：“${question.zh}”`, en: `A first sample question is ready: “${question.en}”` };
 }

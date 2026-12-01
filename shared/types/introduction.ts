@@ -921,6 +921,13 @@ export interface IntroductionContactViewV1 {
   contact: IntroductionContactV1;
   /** 同 `IntroductionReceivePageV1.noticeUrl`：B 的第一条消息要带的客户状态页链接。 */
   noticeUrl: string;
+  /**
+   * A5-35（C-111 第 3 条 ②）：转介人对外的名字，给 B 的第一条消息用，取法同接收页的 `introducerName`（没起名的 Agent 不算）。
+   * 可选：服务端还没给、或者没有名字，都当没有，第一条消息照旧写「有人转介我来联系你」。
+   * 这个键加进来以前编的客户端（安卓 559 及更早）见到它会整条读不出（未知字段），所以服务端只在请求带了
+   * `?with=introducerName`（`introductionContactPathV1`）时才给；旧客户端不带，回答和以前一样（lane-a5 A5-35）。
+   */
+  introducerName?: string | null;
 }
 
 function decodeIsoOrNull(value: unknown, field: string): IntroductionCfDecodeResultV1<string | null> {
@@ -1182,15 +1189,41 @@ export function decodeIntroductionApproveResultV1(value: unknown): IntroductionC
 }
 
 export function decodeIntroductionContactViewV1(value: unknown): IntroductionCfDecodeResultV1<IntroductionContactViewV1> {
-  const rec = strictRecord(value, ['introductionId', 'contact', 'noticeUrl']);
-  if (rec.ok === false) return rec;
-  if (typeof rec.value.introductionId !== 'string') return failCf('invalid_type', 'introductionId');
-  if (!UUID.test(rec.value.introductionId)) return failCf('invalid_value', 'introductionId');
-  const contact = decodeIntroductionContactV1(rec.value.contact);
+  if (!isRecord(value)) return failCf('invalid_type', '$');
+  // A5-35: `introducerName` may be there or not; every other key is as before.
+  const bad = checkEnvelope(value, ['schemaVersion', 'introductionId', 'contact', 'noticeUrl', 'introducerName'], ['introductionId', 'contact', 'noticeUrl']);
+  if (bad) return bad;
+  if (typeof value.introductionId !== 'string') return failCf('invalid_type', 'introductionId');
+  if (!UUID.test(value.introductionId)) return failCf('invalid_value', 'introductionId');
+  const contact = decodeIntroductionContactV1(value.contact);
   if (contact.ok === false) return contact;
-  if (typeof rec.value.noticeUrl !== 'string') return failCf('invalid_type', 'noticeUrl');
-  if (!/^https?:\/\//.test(rec.value.noticeUrl)) return failCf('invalid_value', 'noticeUrl');
-  return { ok: true, value: { schemaVersion: INTRODUCTION_SCHEMA_VERSION_V1, introductionId: rec.value.introductionId, contact: contact.value, noticeUrl: rec.value.noticeUrl } };
+  if (typeof value.noticeUrl !== 'string') return failCf('invalid_type', 'noticeUrl');
+  if (!/^https?:\/\//.test(value.noticeUrl)) return failCf('invalid_value', 'noticeUrl');
+  let introducerName: string | null = null;
+  if (value.introducerName !== undefined) {
+    const name = decodeNameOrNull(value.introducerName, 'introducerName');
+    if (name.ok === false) return name;
+    introducerName = name.value;
+  }
+  return {
+    ok: true,
+    value: {
+      schemaVersion: INTRODUCTION_SCHEMA_VERSION_V1,
+      introductionId: value.introductionId,
+      contact: contact.value,
+      noticeUrl: value.noticeUrl,
+      ...(value.introducerName !== undefined ? { introducerName } : {}),
+    },
+  };
+}
+
+/**
+ * A5-35：能读 `introducerName` 的客户端（网页、App）问联系方式时带上 `?with=introducerName`，服务端只在这时给这个键。
+ * 旧客户端不带这个参数，回答和以前逐字节一样，所以不会读不出。旧服务端不认这个参数，照旧回答（预发布 12-01 只读核过）。
+ */
+export const INTRODUCTION_CONTACT_WITH_NAME_V1 = 'introducerName';
+export function introductionContactPathV1(id: string): string {
+  return `/introductions/${encodeURIComponent(id)}/contact?with=${INTRODUCTION_CONTACT_WITH_NAME_V1}`;
 }
 
 // ── 路由、页面路径、令牌链接 ─────────────────────────────────────────────────────────────

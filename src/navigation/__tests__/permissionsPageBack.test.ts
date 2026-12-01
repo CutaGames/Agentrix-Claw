@@ -9,6 +9,7 @@
 import { describe, expect, it } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
+import { jsBackHeader, jsBackTestId } from '../jsBack';
 
 const read = (relative: string) =>
   fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
@@ -17,13 +18,12 @@ const screen = read('src/screens/me/SovereigntyControlPlaneScreen.tsx');
 const stack = read('src/navigation/MeStackNavigator.tsx');
 
 describe('权限与急停 lets back through on iOS', () => {
-  const block = stack.slice(stack.indexOf('        name="SovereigntyControlPlane"'), stack.indexOf('<Stack.Screen name="ToyBinding"'));
-
-  it('back is a JS goBack in the header, with MyHome when there is nothing to go back to', () => {
-    expect(block).toContain('headerBackVisible: false,');
-    expect(block).toContain('testID="permissions-back"');
-    expect(block).toContain('if (navigation.canGoBack()) navigation.goBack();');
-    expect(block).toContain("else navigation.navigate('MyHome');");
+  it('back is the 我的 stack\'s JS goBack on iOS (C-103 #3, iosJsBack.test.ts), with MyHome when there is nothing to go back to', () => {
+    expect(stack).toContain("<Stack.Screen name=\"SovereigntyControlPlane\" component={SovereigntyControlPlaneScreen} options={{ title: t(myRowTitle('permissions')) }} />");
+    expect(stack).toContain("...jsBackScreenOptions(Platform.OS, navigation, route.name, { fallback: initialRouteName ?? 'Profile',");
+    expect(read('src/navigation/four-zone/FourZoneTabNavigator.tsx')).toContain('<MeStackNavigator initialRouteName="MyHome" />');
+    expect(jsBackTestId('SovereigntyControlPlane')).toBe('permissions-back');
+    expect(jsBackHeader('ios', true)).toBe('js');
   });
 
   it('the page has no pull-to-refresh and reads again on every opening', () => {
