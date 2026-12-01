@@ -21,16 +21,20 @@ import { fetchMyQuota, type TierQuota } from '../../services/subscription.api';
 import { fetchQuotaStatus, type QuotaStatus } from '../../services/token-quota.service';
 import { themedStyles } from '../../theme/useTheme';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useAuthStore } from '../../stores/authStore';
 import { llmBudgetBarVisible } from '../../services/chatChrome';
 
 export function LlmBudgetBar() {
   const { t } = useI18n();
   const uiComplexity = useSettingsStore((s) => s.uiComplexity);
   const navigation = useNavigation<any>();
+  // A guest holds a token too, but GET /v1/me/quota answers 500 for a guest id (D-6, C-14); the bar needs both reads.
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
 
   const quotaQ = useQuery({
     queryKey: ['me-quota'],
     queryFn: fetchMyQuota,
+    enabled: signedIn,
     staleTime: 60_000,
     retry: 1,
   });
@@ -38,6 +42,7 @@ export function LlmBudgetBar() {
   const usageQ = useQuery({
     queryKey: ['token-quota-me'],
     queryFn: fetchQuotaStatus,
+    enabled: signedIn,
     staleTime: 30_000,
     retry: 1,
   });

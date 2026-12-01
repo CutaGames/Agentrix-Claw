@@ -25,7 +25,7 @@
  * 手机 `EXPO_PUBLIC_TWIN_HUDDLE`。
  * 本文件只有常量、类型和纯函数：不读环境变量、不碰数据库、不调模型。
  */
-import { AGENT_PASS_TIER_PRESETS_V1, type AgentPassTierPresetV1 } from './agent-pass';
+import { isTwinContactTierV1, twinContactTierHasPassV1, type TwinContactTierV1 } from './twin-friends';
 import type { CalendarWindowForChatV1 } from './calendar-event-window';
 import { INTRODUCTION_NEED_REGIONS_V1, type IntroductionNeedRegionV1 } from './introduction';
 import { twinPrechatTextViolationsV0, type TwinPrechatSlotV0 } from './twin-prechat';
@@ -166,9 +166,9 @@ export interface TwinHuddleFriendStateV0 {
   /** 平台能在站内找到他：有账号，而且这个功能对他开放。找不到就走链接。 */
   inApp: boolean;
   /** 发起人给这位朋友定的档；没定是 null。 */
-  tierFromInitiator: AgentPassTierPresetV1 | null;
+  tierFromInitiator: TwinContactTierV1 | null;
   /** 这位朋友给发起人定的档；没定是 null。 */
-  tierToInitiator: AgentPassTierPresetV1 | null;
+  tierToInitiator: TwinContactTierV1 | null;
   /** 朋友开了「让分身替我商量」。 */
   optedIn: boolean;
   hasTwin: boolean;
@@ -187,13 +187,18 @@ export interface TwinHuddleStartInputV0 {
   guestCount?: number;
 }
 
+/** C-77 #2 ②: why `none_available`, when it is knowable and the initiator's own doing: everyone picked was already asked 5 times this week. */
+export type TwinHuddleRefusalWhyV0 = 'pair_weekly_limit';
 export type TwinHuddleStartResultV0 =
   | { ok: true; routes: { ref: string; route: TwinHuddleFriendRouteV0 }[] }
-  | { ok: false; code: TwinHuddleRefusalCodeV0 };
+  | { ok: false; code: TwinHuddleRefusalCodeV0; why?: TwinHuddleRefusalWhyV0 };
 
 // ── 固定句和标签 ────────────────────────────────────────────────────────────────
 
-/** 分身说的话和发给本人的通知只用这些，每一句都得能过 `twinPrechatTextViolationsV0`。 */
+/**
+ * 分身说的话和发给本人的通知只用这些，每一句都得能过 `twinPrechatTextViolationsV0`。通知可以换成
+ * `TWIN_HUDDLE_NAMED_PHRASES_V0` 里带名字的那句，经 `twinNamedNoticeV0`，整句同样要过这个检查。
+ */
 export const TWIN_HUDDLE_FIXED_PHRASES_V0 = {
   askTimes: { zh: '朋友在约时间，这几个时间哪个行？', en: 'A friend is making plans. Which of these times work?' },
   yes: { zh: '这个时间可以。', en: 'This time works.' },
@@ -209,6 +214,11 @@ export const TWIN_HUDDLE_FIXED_PHRASES_V0 = {
   pickTime: { zh: '时间收齐了，来选吧。', en: 'The answers are in. Pick a time.' },
   cancelled: { zh: '发起人取消了这次商量。', en: 'The organizer cancelled this plan.' },
   ended: { zh: '这次没定下来，已经结束了。', en: 'This plan ended without a time.' },
+} as const;
+
+/** 知道发起人叫什么时（M-36），请朋友选时间的那条通知带上名字。 */
+export const TWIN_HUDDLE_NAMED_PHRASES_V0 = {
+  askTimes: (name: string) => ({ zh: `${name}在约时间，这几个时间哪个行？`, en: `${name} is making plans. Which of these times work?` }),
 } as const;
 
 export const TWIN_HUDDLE_KIND_LABELS_V0: Readonly<Record<TwinHuddleKindV0, { zh: string; en: string }>> = {
@@ -487,7 +497,8 @@ function friendRoute(friend: TwinHuddleFriendStateV0): TwinHuddleFriendRouteV0 {
   if (!friend.known) return 'unavailable';
   if (friend.pairThisWeek >= L.perPairPerWeek) return 'pair_weekly_limit';
   if (!friend.inApp || twinHuddleFriendPrivateReasonV0(friend) !== null) return 'link';
-  return friend.hasTwin && friend.optedIn ? 'twin' : 'owner';
+  // FR-6: the friend tier (invite link) has no pass preset, so the twin never answers for it: the person is asked in person.
+  return friend.hasTwin && friend.optedIn && twinContactTierHasPassV1(friend.tierToInitiator) ? 'twin' : 'owner';
 }
 
 /** 先查发起人自己，再逐个查朋友。朋友约不到不挡整张单；没有链接名额、朋友又一个都约不到才拒。 */
@@ -499,7 +510,10 @@ export function twinHuddleCanStartV0(input: TwinHuddleStartInputV0): TwinHuddleS
   if (!Number.isInteger(guests) || guests < 0 || people === 0 || people > L.friendsMax) return { ok: false, code: 'friend_count' };
   if (new Set(input.friends.map((friend) => friend.ref)).size !== input.friends.length) return { ok: false, code: 'duplicate_friend' };
   const routes = input.friends.map((friend) => ({ ref: friend.ref, route: friendRoute(friend) }));
-  if (guests === 0 && !routes.some((r) => r.route === 'twin' || r.route === 'owner' || r.route === 'link')) return { ok: false, code: 'none_available' };
+  if (guests === 0 && !routes.some((r) => r.route === 'twin' || r.route === 'owner' || r.route === 'link')) {
+    // The count is the initiator's own (asks they started), so saying so tells them nothing about the other side.
+    return routes.every((r) => r.route === 'pair_weekly_limit') ? { ok: false, code: 'none_available', why: 'pair_weekly_limit' } : { ok: false, code: 'none_available' };
+  }
   return { ok: true, routes };
 }
 
@@ -711,12 +725,17 @@ export interface TwinHuddleChosenV0 {
   slot: TwinPrechatSlotV0;
 }
 
-/** 发起人那边的一个被约的人。不带对方的作答，也不带回没回。 */
+/** 发起人那边的一个被约的人。带回没回，不带答的是什么（哪个时间行、哪个不行）。 */
 export interface TwinHuddlePersonV0 {
   ref: string;
   /** 发起人自己那边的称呼：关系里的身份，或者链接名额的称呼。 */
   label: string;
   route: 'twin' | 'owner' | 'link';
+  /**
+   * 时间都答了（分身替他答的也算）。分身留给本人、本人还没选的，和没答一样是 false；走链接的人删了自己的回答又回到 false。
+   * 确认那一步不算进来：确认要来的人在 `confirmed` 里，不来的不另外说。旧服务器不给。
+   */
+  replied?: boolean;
 }
 
 export interface TwinHuddleInitiatorViewV0 {
@@ -784,12 +803,14 @@ export interface TwinHuddleListItemV0 {
   createdAt: string;
   /** 轮到我了：被约的人要作答或确认，发起人要选方案。 */
   needsMe: boolean;
+  /** 只在被约的人这一行：谁约的，同详情页的 `initiatorName`（没有是空串，拼进句子先经过 `twinPersonNameV0`）。旧服务器不给。 */
+  initiatorName?: string;
 }
 
 /** 发起的结果。`links` 只在这一次给：服务器只存哈希，丢了只能重新生成。 */
 export type TwinHuddleStartOutcomeV0 =
   | { started: true; huddleId: string; routes: { ref: string; route: TwinHuddleFriendRouteV0 }[]; links: { ref: string; code: string }[] }
-  | { started: false; code: TwinHuddleRefusalCodeV0 };
+  | { started: false; code: TwinHuddleRefusalCodeV0; why?: TwinHuddleRefusalWhyV0 };
 
 // ── 回执 ───────────────────────────────────────────────────────────────
 
@@ -825,7 +846,8 @@ export const TWIN_HUDDLE_ID_PATTERN_V0 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[
 export interface TwinHuddleFriendOptionV0 {
   friendRef: string;
   label: string;
-  tier: AgentPassTierPresetV1;
+  /** 协作关系里的四档，或者邀请链接加的「朋友」（FR-2）。 */
+  tier: TwinContactTierV1;
 }
 
 /*
@@ -908,8 +930,10 @@ const PERSON_ROUTES = ['twin', 'owner', 'link'] as const;
 
 function readPerson(value: unknown): TwinHuddlePersonV0 | null {
   if (!isRecord(value)) return null;
-  const { ref, label, route } = value;
-  return typeof ref === 'string' && typeof label === 'string' && isOneOf(PERSON_ROUTES, route) ? { ref, label, route } : null;
+  const { ref, label, route, replied } = value;
+  if (typeof ref !== 'string' || typeof label !== 'string' || !isOneOf(PERSON_ROUTES, route)) return null;
+  if (replied === undefined) return { ref, label, route };
+  return typeof replied === 'boolean' ? { ref, label, route, replied } : null;
 }
 
 function readSlotAnswer(value: unknown, count: number): TwinHuddleSlotAnswerV0 | null {
@@ -1014,13 +1038,17 @@ const VIEW_ROLES = ['initiator', 'invited'] as const;
 
 function readListItem(value: unknown): TwinHuddleListItemV0 | null {
   if (!isRecord(value)) return null;
-  const { id, role, kind, status, stageEndsAt, createdAt, needsMe } = value;
+  const { id, role, kind, status, stageEndsAt, createdAt, needsMe, initiatorName } = value;
   if (typeof id !== 'string' || !TWIN_HUDDLE_ID_PATTERN_V0.test(id) || !isOneOf(VIEW_ROLES, role)) return null;
   if (!isOneOf(TWIN_HUDDLE_KINDS_V0, kind) || !isOneOf(TWIN_HUDDLE_STATUSES_V0, status) || !isTime(createdAt) || typeof needsMe !== 'boolean') return null;
   const item: TwinHuddleListItemV0 = { id, role, kind, status, stageEndsAt: null, createdAt, needsMe };
   if (stageEndsAt !== null) {
     if (!isTime(stageEndsAt)) return null;
     item.stageEndsAt = stageEndsAt;
+  }
+  if (initiatorName !== undefined) {
+    if (typeof initiatorName !== 'string') return null;
+    if (role === 'invited') item.initiatorName = initiatorName;
   }
   return item;
 }
@@ -1057,7 +1085,7 @@ export function decodeTwinHuddleFriendOptionsV0(body: unknown): TwinHuddleFriend
     if (!isRecord(item)) return null;
     const { friendRef, label, tier } = item;
     if (typeof friendRef !== 'string' || !REF.test(friendRef) || friendRef.startsWith(GUEST_REF_PREFIX)) return null;
-    return typeof label === 'string' && isOneOf(AGENT_PASS_TIER_PRESETS_V1, tier) ? { friendRef, label, tier } : null;
+    return typeof label === 'string' && isTwinContactTierV1(tier) ? { friendRef, label, tier } : null;
   });
 }
 
@@ -1072,7 +1100,11 @@ export function decodeTwinHuddleStartOutcomeV0(body: unknown): TwinHuddleStartOu
   const value = unwrapData(body, 'started');
   if (!isRecord(value)) return null;
   const { started, code, huddleId } = value;
-  if (started === false) return isOneOf(TWIN_HUDDLE_REFUSAL_CODES_V0, code) ? { started: false, code } : null;
+  if (started === false) {
+    if (!isOneOf(TWIN_HUDDLE_REFUSAL_CODES_V0, code)) return null;
+    // An unknown `why` (a newer server) is left out: the code alone still says what happened.
+    return value.why === 'pair_weekly_limit' ? { started: false, code, why: 'pair_weekly_limit' } : { started: false, code };
+  }
   if (started !== true || typeof huddleId !== 'string' || !TWIN_HUDDLE_ID_PATTERN_V0.test(huddleId)) return null;
   const routes = readList(value.routes, (item): { ref: string; route: TwinHuddleFriendRouteV0 } | null => {
     if (!isRecord(item)) return null;

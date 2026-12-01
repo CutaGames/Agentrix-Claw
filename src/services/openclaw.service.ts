@@ -1,5 +1,6 @@
 // OpenClaw Connection Service
 import { apiFetch } from './api';
+import { withRequestDeadline } from './connectivity';
 import * as SecureStore from 'expo-secure-store';
 // world-growth-mobile-experience · task 8.2 —— 会话式创作结果的**跨端单一来源解析**
 // （structured meta 事件 / 非流式 toolCalls / 直挂字段）。openclaw.service 与
@@ -100,6 +101,21 @@ export async function provisionCloudAgent(opts: {
 // Get all user's instances
 export async function getMyInstances(): Promise<OpenClawInstanceInfo[]> {
   return apiFetch<OpenClawInstanceInfo[]>('/openclaw/instances');
+}
+
+/**
+ * The caller's cloud instance that stops a new one, if any (F-6, three-end-1121 C-15). A provision request can reach the
+ * server and lose only its answer; the server keeps one active or provisioning cloud instance per person, so the next try
+ * is refused, and the instance already there is the one that was asked for. Null when there is none or no list in time.
+ */
+export async function findOwnCloudInstance(ms?: number): Promise<OpenClawInstanceInfo | null> {
+  try {
+    const list = await withRequestDeadline(() => getMyInstances(), ms);
+    if (!Array.isArray(list)) return null;
+    return list.find((item) => item?.instanceType === 'cloud' && (item.status === 'active' || String(item.status) === 'provisioning')) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // Get a single instance by ID (used to poll for async SSH provisioning)

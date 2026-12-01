@@ -4,6 +4,12 @@
  * the server's message as before. An app with no handler registered (an older build, a screen under test) is unaffected.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+// Same stub as appInstallHeaders.test.ts. Every real apiFetch call reads the platform through a lazy require('react-native')
+// in appInstallHeaders.ts, and jest remembers for the whole worker process how that require resolved the first time. Without
+// the stub this file settles it as "the real package", and appInstallHeaders.test.ts fails whenever it runs later in the same worker.
+jest.mock('react-native', () => ({ Platform: { OS: 'android' } }), { virtual: true });
+
 import { apiFetch, setApiConfig, setSessionRevokedHandler } from '../api';
 
 function respond(status: number, body: unknown, raw?: string) {

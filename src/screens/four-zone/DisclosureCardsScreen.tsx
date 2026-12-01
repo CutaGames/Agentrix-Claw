@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   DEVICE_ASSETS_CARDS_COPY,
   DEVICE_ASSETS_CARD_FIELD_COPY,
@@ -147,7 +148,7 @@ export function DisclosureCardsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 12, paddingBottom: 40 },
+    content: { padding: 20, gap: 12, paddingBottom: 40 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800', marginBottom: 6 },
     muted: { color: c.textMuted, fontSize: 12, lineHeight: 18 },
     body: { color: c.textPrimary, fontSize: 14, lineHeight: 20 },

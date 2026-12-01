@@ -13,9 +13,9 @@
  * has them (DT-G2); nothing is invented here.
  */
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ActivityIndicator, AppState, Linking, RefreshControl, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'react-native-qrcode-svg';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -38,13 +38,21 @@ import { AGENT_AUTOMATIONS_ENABLED } from '../../services/agentAutomations';
 import { AGENT_MAILBOX_ENABLED } from '../../services/agentMailbox';
 import { RELATIONSHIP_BOOK_ENABLED } from '../../services/relationshipBook';
 import { CARD_EXCHANGE_ENABLED } from '../../services/cardExchange';
-import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
-import { TWIN_ASK_ENABLED } from '../../services/twinAsk';
-import { TWIN_FIND_ENABLED } from '../../services/twinFind';
 import { TWIN_VOICE_ENABLED } from '../../services/twinVoice';
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
+import { useTwinSocialEntries } from './useTwinSocialEntries';
+import { useReferralsEntry } from './referralQueries';
+import { referralsAnswerWords, referralsWaitingWords } from '../../services/introductionWords';
+import { twinAskListQuery } from './twinAskListQuery';
+import { twinAsksWaitingForMe, twinAsksWaitingWords } from '../../services/twinAskView';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { createTwinEveryone, fetchTwinEveryoneHome, getTwinEveryoneWebUrl } from '../../services/twinEveryone';
+import { TWIN_EVERYONE_ROUTES } from '../../services/twinEveryonePages';
+import { twinEveryoneNothingAdded } from '../../services/twinEveryoneEdit';
+import { TWIN_EVERYONE_PUBLISH_ON_PHONE } from './TwinEveryonePublishScreen';
+import { twinLeadsLine } from '../../services/twinLeads';
+import { useTwinLeads } from './useTwinLeads';
+import { useOpenSignIn } from '../../components/SignInRequired';
 
 /** E116 「它懂你多少」 levels (same words as the Web home). */
 const KNOWLEDGE_LEVEL: Record<0 | 1 | 2 | 3, { zh: string; en: string }> = {
@@ -68,8 +76,8 @@ function visibilityLabel(visibility: TwinVisibility, lang: Lang): string {
 
 function visitorSeesLine(card: MobileTwinPublicCard, lang: Lang): string {
   if (card.state === 'available') return lang === 'zh' ? '访客现在能打开你的分身名片并提问。' : 'Visitors can open your twin card and ask it now.';
-  if (card.state === 'paused') return lang === 'zh' ? '访客打开链接会看到"已暂停"。' : 'Visitors opening the link see "paused".';
-  return lang === 'zh' ? '还没公开。访客打开链接会看到"暂不可用"。' : 'Not public yet. Visitors opening the link see "unavailable".';
+  if (card.state === 'paused') return lang === 'zh' ? '访客打开链接会看到「已暂停」。' : 'Visitors opening the link see "paused".';
+  return lang === 'zh' ? '还没公开。访客打开链接会看到「暂不可用」。' : 'Not public yet. Visitors opening the link see "unavailable".';
 }
 
 export function TwinHomeScreen() {
@@ -77,7 +85,9 @@ export function TwinHomeScreen() {
   const lang: Lang = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<any>();
-  const signedIn = useAuthStore((state) => !!state.token);
+  // A guest (「先逛逛」) holds a token too, but the twin reads need an account (Q-6, D-6).
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
+  const openSignIn = useOpenSignIn();
   const activeInstance = useAuthStore((state) => state.activeInstance);
   const agentAccountId: string = activeInstance?.agentAccountId ?? activeInstance?.metadata?.agentAccountId ?? '';
   const canRead = signedIn && isSafeTwinAgentId(agentAccountId);
@@ -121,6 +131,7 @@ export function TwinHomeScreen() {
     staleTime: 30_000,
   });
   const everyoneHome = everyone.data?.kind === 'ready' ? everyone.data.home : null;
+  const twinLeads = useTwinLeads();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [createFailed, setCreateFailed] = useState(false);
@@ -152,7 +163,48 @@ export function TwinHomeScreen() {
     void Linking.openURL(getTwinWebUrl(agentAccountId || null)).catch(() => undefined);
   }, [agentAccountId]);
   const everyoneTwin = everyoneHome?.status === 'ready' ? everyoneHome.twin ?? null : null;
+  // Once the card is public its entry is the card itself, as the card page calls it, not the act of publishing.
+  const everyoneCardLabel = everyoneTwin?.publicCard.state === 'published' ? t({ en: 'Your card', zh: '你的名片' }) : t({ en: 'Public card', zh: '公开名片' });
+  // What visitors ask arrives without this phone doing anything: the counts here are read again each time the 分身 tab
+  // comes into view and each time the app comes back to the front while it shows. A read already on its way is not
+  // started twice.
+  const readCountsAgain = useCallback(() => {
+    if (!signedIn) return;
+    void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-everyone'] }, { cancelRefetch: false });
+    void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-leads'] }, { cancelRefetch: false });
+    if (canRead) void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-review', agentAccountId] }, { cancelRefetch: false });
+  }, [agentAccountId, canRead, queryClient, signedIn]);
+  useFocusEffect(
+    useCallback(() => {
+      readCountsAgain();
+      const front = AppState.addEventListener('change', (state) => {
+        if (state === 'active') readCountsAgain();
+      });
+      return () => front.remove();
+    }, [readCountsAgain]),
+  );
+  // A pull reads the whole page again; the spinner shows for a pull only, not for the reads above.
+  const [pulling, setPulling] = useState(false);
+  const pullAgain = async () => {
+    setPulling(true);
+    try {
+      await Promise.all([
+        everyone.refetch(),
+        ...(isSafeTwinAgentId(twinLeads.agentId) ? [twinLeads.read.refetch()] : []),
+        ...(canRead ? [overview.refetch()] : []),
+        ...(canRead && hasTwin ? [status.refetch(), review.refetch(), publicCard.refetch()] : []),
+      ]);
+    } finally {
+      setPulling(false);
+    }
+  };
+  const refresh = signedIn ? <RefreshControl refreshing={pulling} onRefresh={() => void pullAgain()} /> : undefined;
   const [showMore, setShowMore] = useState(false);
+  const social = useTwinSocialEntries();
+  const referrals = useReferralsEntry();
+  // M-30: the 问遍身边人 row says when friends' questions wait for my answer, from the list that page reads.
+  const asks = useInfiniteQuery({ ...twinAskListQuery, enabled: social.ask });
+  const asksWaiting = twinAsksWaitingWords(asks.data ? twinAsksWaitingForMe(asks.data.pages.flat(), Date.now()).length : 0);
   // Room under the last row for the floating mic (GLOBAL_PTT_SCROLL_INSET, T7 r1).
   const scrollContent = [styles.content, { paddingBottom: 24 + GLOBAL_PTT_SCROLL_INSET }];
 
@@ -260,42 +312,6 @@ export function TwinHomeScreen() {
           <Text style={styles.rowHint}>{t({ en: 'Meet in person · both confirm · each book gets one entry', zh: '当面互扫 · 双方确认 · 各记一条' })}</Text>
         </TouchableOpacity>
       ) : null}
-      {TWIN_HUDDLE_ENABLED ? (
-        <TouchableOpacity
-          style={styles.row}
-          onPress={() => navigation.navigate('TwinHuddles')}
-          accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Plan a time together', zh: '约个时间' })}
-          testID="twin-open-huddles"
-        >
-          <Text style={styles.rowLabel}>{t({ en: 'Plan a time together', zh: '约个时间' })}</Text>
-          <Text style={styles.rowHint}>{t({ en: 'Your twin works it out with theirs · you have the final say', zh: '分身替你商量 · 最后你点头' })}</Text>
-        </TouchableOpacity>
-      ) : null}
-      {TWIN_ASK_ENABLED ? (
-        <TouchableOpacity
-          style={styles.row}
-          onPress={() => navigation.navigate('TwinAsks')}
-          accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Ask around', zh: '问遍身边人' })}
-          testID="twin-open-asks"
-        >
-          <Text style={styles.rowLabel}>{t({ en: 'Ask around', zh: '问遍身边人' })}</Text>
-          <Text style={styles.rowHint}>{t({ en: 'Your twin asks your friends · theirs answer only from what they wrote', zh: '分身替你问朋友 · 对方分身只照他写好的答' })}</Text>
-        </TouchableOpacity>
-      ) : null}
-      {TWIN_FIND_ENABLED ? (
-        <TouchableOpacity
-          style={styles.row}
-          onPress={() => navigation.navigate('TwinFinds')}
-          accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Find someone through friends', zh: '帮我找人' })}
-          testID="twin-open-finds"
-        >
-          <Text style={styles.rowLabel}>{t({ en: 'Find someone through friends', zh: '帮我找人' })}</Text>
-          <Text style={styles.rowHint}>{t({ en: 'Friends ask someone they know · all three agree first', zh: '朋友帮你问他认识的人 · 三方都点头才算' })}</Text>
-        </TouchableOpacity>
-      ) : null}
       {AGENT_MAILBOX_ENABLED ? (
         <TouchableOpacity
           style={styles.row}
@@ -323,28 +339,139 @@ export function TwinHomeScreen() {
     </>
   );
 
+  // M-07: the friend entries come first, each once the server has answered for it (useTwinSocialEntries).
+  const socialCards =
+    social.huddle || social.ask || social.find ? (
+      <>
+        <Text style={styles.section}>{t({ en: 'With friends', zh: '和朋友' })}</Text>
+        {social.huddle ? (
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('TwinHuddles')}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Plan a time together', zh: '约个时间' })}
+            testID="twin-open-huddles"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Plan a time together', zh: '约个时间' })}</Text>
+            <Text style={styles.rowHint}>{t({ en: 'Your twin works it out with theirs · you have the final say', zh: '分身替你商量 · 最后你点头' })}</Text>
+          </TouchableOpacity>
+        ) : null}
+        {social.ask ? (
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('TwinAsks')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              asksWaiting ? `${t({ en: 'Ask around', zh: '问遍身边人' })} · ${t(asksWaiting)}` : t({ en: 'Ask around', zh: '问遍身边人' })
+            }
+            testID="twin-open-asks"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Ask around', zh: '问遍身边人' })}</Text>
+            {asksWaiting ? (
+              <Text style={styles.rowAlert} testID="twin-asks-waiting">
+                {t(asksWaiting)}
+              </Text>
+            ) : (
+              <Text style={styles.rowHint}>{t({ en: 'Your twin asks your friends · theirs answer only from what they wrote', zh: '分身替你问朋友 · 对方分身只照他写好的答' })}</Text>
+            )}
+          </TouchableOpacity>
+        ) : null}
+        {social.find ? (
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('TwinFinds')}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Find someone through friends', zh: '帮我找人' })}
+            testID="twin-open-finds"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Find someone through friends', zh: '帮我找人' })}</Text>
+            <Text style={styles.rowHint}>{t({ en: 'Friends ask someone they know · all three agree first', zh: '朋友帮你问他认识的人 · 三方都点头才算' })}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </>
+    ) : null;
+
+  // A5: 转介, once the L9 list said the owner is on it or something waits for them (useReferralsEntry).
+  const referralsWaiting = referralsWaitingWords(referrals.waiting) ?? referralsAnswerWords(referrals.answers);
+  const referralCards = referrals.shown ? (
+    <>
+      <Text style={styles.section}>{t({ en: 'Referrals', zh: '转介' })}</Text>
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('TwinReferrals')}
+        accessibilityRole="button"
+        accessibilityLabel={referralsWaiting ? `${t({ en: 'Referrals', zh: '转介' })} · ${t(referralsWaiting)}` : t({ en: 'Referrals', zh: '转介' })}
+        testID="twin-open-referrals"
+      >
+        <Text style={styles.rowLabel}>{t({ en: 'Referrals', zh: '转介' })}</Text>
+        {referralsWaiting ? (
+          <Text style={styles.rowAlert} testID="twin-referrals-waiting">
+            {t(referralsWaiting)}
+          </Text>
+        ) : (
+          <Text style={styles.rowHint}>{t({ en: 'Pass a client you cannot take to a peer you trust · the client agrees first', zh: '接不了的客户转给信得过的同行 · 客户先同意' })}</Text>
+        )}
+      </TouchableOpacity>
+    </>
+  ) : null;
+
   if (hasTwin) {
     const visibility = status.data?.kind === 'ready' ? status.data.data.visibility : null;
-    const openReviews = review.data?.kind === 'ready' ? review.data.data.open.length : null;
+    // M-16: publishing is also reached from the card block while it is not public, and from the tag next to the title.
+    const openPublish = everyoneTwin ? () => navigation.navigate(TWIN_EVERYONE_ROUTES.publish) : openWeb;
+    const publishLabel = everyoneTwin ? everyoneCardLabel : t({ en: 'Publish on the web', zh: '到网页上公开' });
+    const openVisibility = everyoneTwin ? openPublish : () => navigation.navigate('TwinStatus', { tab: 'status' });
+    const visibilityPage = everyoneTwin ? everyoneCardLabel : t({ en: 'Visibility and stop', zh: '公开状态与急停' });
+    // A one-tap twin counts its own open questions: a line added there does not close the professional review item.
+    const openReviews = everyoneTwin
+      ? everyoneTwin.pendingQuestions.length
+      : review.data?.kind === 'ready'
+        ? review.data.data.open.length
+        : null;
     return (
-      <ScrollView style={styles.screen} contentContainerStyle={scrollContent} testID="twin-home-screen">
+      <ScrollView style={styles.screen} contentContainerStyle={scrollContent} refreshControl={refresh} testID="twin-home-screen">
         <View style={styles.headerRow}>
           <Text style={styles.title} accessibilityRole="header">
             {t({ en: 'Your twin', zh: '分身' })}
           </Text>
           {visibility ? (
-            <Text style={styles.badge} testID={`twin-home-visibility-${visibility}`}>
-              {visibilityLabel(visibility, lang)}
-            </Text>
+            <TouchableOpacity
+              onPress={openVisibility}
+              accessibilityRole="button"
+              accessibilityLabel={visibilityLabel(visibility, lang)}
+              accessibilityHint={lang === 'zh' ? `打开「${visibilityPage}」` : `Opens ${visibilityPage}`}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              testID="twin-home-visibility"
+            >
+              <Text style={styles.badge} testID={`twin-home-visibility-${visibility}`}>
+                {visibilityLabel(visibility, lang)}
+              </Text>
+            </TouchableOpacity>
           ) : null}
         </View>
+        {everyoneTwin && twinEveryoneNothingAdded(everyoneTwin) ? (
+          // C-29 item 7: right after the one tap, the page first says it is made and what to do next.
+          <View style={styles.startCard} testID="twin-home-just-made">
+            <Text style={styles.startTitle}>{t({ en: 'Your twin is ready: tell it a few things first', zh: '分身做好了，先告诉它几句' })}</Text>
+            <TouchableOpacity
+              style={styles.primary}
+              onPress={() => navigation.navigate(TWIN_EVERYONE_ROUTES.edit)}
+              accessibilityRole="button"
+              testID="twin-home-just-made-add"
+            >
+              <Text style={styles.primaryText}>{t({ en: 'Add to your twin', zh: '给分身补充' })}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {socialCards}
+        {referralCards}
         {everyoneTwin ? (
           // E116: no nine steps to finish; the twin works now and grows with what the owner adds.
           <TouchableOpacity
             style={styles.row}
-            onPress={openEveryoneWeb}
+            onPress={() => navigation.navigate(TWIN_EVERYONE_ROUTES.edit)}
             accessibilityRole="button"
-            accessibilityLabel={t({ en: 'Add to your twin on the web', zh: '到网页上给分身补充' })}
+            accessibilityLabel={t({ en: 'Add to your twin', zh: '给分身补充' })}
             testID="twin-home-everyone-knowledge"
           >
             <Text style={styles.rowLabel}>
@@ -352,7 +479,7 @@ export function TwinHomeScreen() {
               {KNOWLEDGE_LEVEL[everyoneTwin.knowledge.level][lang]}
             </Text>
             <Text style={styles.rowHint}>
-              {t({ en: 'Add an intro, answer a question, tell it one thing · on the web', zh: '介绍一句、答一道题、告诉它一件事 · 在网页上' })}
+              {t({ en: 'Add an intro, answer a question, tell it one thing', zh: '介绍一句、答一道题、告诉它一件事' })}
             </Text>
           </TouchableOpacity>
         ) : (
@@ -362,18 +489,32 @@ export function TwinHomeScreen() {
         <Text style={styles.section}>{t({ en: 'This week', zh: '本周' })}</Text>
         <TouchableOpacity
           style={styles.row}
-          onPress={openWeb}
+          onPress={everyoneTwin ? () => navigation.navigate(TWIN_EVERYONE_ROUTES.review) : openWeb}
           accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Open review items on the web', zh: '到网页上处理待复核' })}
+          accessibilityLabel={everyoneTwin ? t({ en: 'Open review items', zh: '处理待复核' }) : t({ en: 'Open review items on the web', zh: '到网页上处理待复核' })}
           testID="twin-home-review"
         >
           <Text style={styles.rowLabel}>
             {t({ en: 'To review', zh: '待复核' })} {openReviews === null ? '—' : openReviews}
           </Text>
           <Text style={styles.rowHint}>
-            {t({ en: 'Unanswered questions and inferences to confirm · on the web', zh: '未答问题与待确认的推断 · 在网页上处理' })}
+            {everyoneTwin
+              ? t({ en: 'Questions visitors asked that it could not answer', zh: '访客问了、它答不上来的问题' })
+              : t({ en: 'Unanswered questions and inferences to confirm · on the web', zh: '未答问题与待确认的推断 · 在网页上处理' })}
           </Text>
         </TouchableOpacity>
+        {twinLeads.leads.length > 0 ? (
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('TwinLeads')}
+            accessibilityRole="button"
+            accessibilityLabel={t(twinLeadsLine(twinLeads.leads))}
+            testID="twin-home-leads"
+          >
+            <Text style={styles.rowLabel}>{t(twinLeadsLine(twinLeads.leads))}</Text>
+            <Text style={styles.rowHint}>{t({ en: 'Contacts visitors left for you · see them, accept or decline', zh: '访客留给你本人的联系方式 · 去看、接受或不接受' })}</Text>
+          </TouchableOpacity>
+        ) : null}
         <Text style={styles.section}>{t({ en: 'Twin card (what visitors see)', zh: '分身名片（访客看到的）' })}</Text>
         <View style={styles.card} testID="twin-card-preview">
           {publicCard.isLoading ? <ActivityIndicator /> : null}
@@ -425,17 +566,33 @@ export function TwinHomeScreen() {
                   </TouchableOpacity>
                 </>
               ) : null}
+              {card.state !== 'available' && card.state !== 'paused' ? (
+                <TouchableOpacity style={styles.primary} onPress={openPublish} accessibilityRole="button" testID="twin-card-publish">
+                  <Text style={styles.primaryText}>{publishLabel}</Text>
+                </TouchableOpacity>
+              ) : null}
             </>
           ) : null}
         </View>
         {entryRows}
-        <TouchableOpacity style={styles.secondary} onPress={everyoneTwin ? openEveryoneWeb : openWeb} accessibilityRole="button" testID="twin-home-open-web">
+        <TouchableOpacity
+          style={styles.secondary}
+          onPress={everyoneTwin ? () => navigation.navigate(TWIN_EVERYONE_ROUTES.publish) : openWeb}
+          accessibilityRole="button"
+          testID="twin-home-open-web"
+        >
           <Text style={styles.secondaryText}>
-            {MOBILE_M0_ENABLED ? t({ en: 'Publish or more on the web', zh: '到网页上公开或做更多' }) : t({ en: 'Edit or publish on the web', zh: '到网页上整理或公开' })}
+            {everyoneTwin
+              ? everyoneCardLabel
+              : MOBILE_M0_ENABLED
+                ? t({ en: 'Publish or more on the web', zh: '到网页上公开或做更多' })
+                : t({ en: 'Edit or publish on the web', zh: '到网页上整理或公开' })}
           </Text>
         </TouchableOpacity>
         <Text style={styles.helper}>
-          {MOBILE_M0_ENABLED
+          {everyoneTwin
+            ? t({ en: 'Visitors, bookings and income show up here once they exist.', zh: '来访、预约和收入有了数据才会显示在这里。' })
+            : MOBILE_M0_ENABLED
             ? t({
                 en: 'Visitors, bookings and income show up here once they exist. Change answers and services in "Answers and services" above; publishing still happens on the web.',
                 zh: '来访、预约和收入有了数据才会显示在这里。问答和服务在上面的「问答与服务」里改；公开还在网页上完成。',
@@ -473,12 +630,14 @@ export function TwinHomeScreen() {
     );
   }
 
-  // E116 人人都有分身: one tap makes the twin here; adding to it and publishing happen on the Web home.
+  // E116 人人都有分身: one tap makes the twin here. A twin already made shows here when the current Agent is not it (no
+  // chat Agent yet, or another one is current); it still grows, is reviewed and is published on the phone (TwinEveryoneEdit
+  // / Review / Publish), and where the phone key is off the publish page sends its card to the web.
   if (everyoneHome && everyoneHome.status !== 'unavailable') {
     const made = everyoneHome.status === 'ready';
     const choose = everyoneHome.status === 'needs_agent_choice';
     return (
-      <ScrollView style={styles.screen} contentContainerStyle={scrollContent} testID="twin-home-screen">
+      <ScrollView style={styles.screen} contentContainerStyle={scrollContent} refreshControl={refresh} testID="twin-home-screen">
         <Text style={styles.title} accessibilityRole="header">
           {t({ en: 'Your twin', zh: '分身' })}
         </Text>
@@ -496,7 +655,7 @@ export function TwinHomeScreen() {
           </Text>
           <TouchableOpacity
             style={styles.primary}
-            onPress={made || choose ? openEveryoneWeb : () => void createTwin()}
+            onPress={made ? () => navigation.navigate(TWIN_EVERYONE_ROUTES.edit) : choose ? openEveryoneWeb : () => void createTwin()}
             disabled={creating}
             accessibilityRole="button"
             accessibilityState={{ busy: creating }}
@@ -504,7 +663,7 @@ export function TwinHomeScreen() {
           >
             <Text style={styles.primaryText}>
               {made
-                ? t({ en: 'Open my twin', zh: '打开我的分身' })
+                ? t({ en: 'Add to your twin', zh: '给分身补充' })
                 : choose
                   ? t({ en: 'Pick the Agent for my twin', zh: '选一个 Agent 做分身' })
                   : creating
@@ -513,7 +672,13 @@ export function TwinHomeScreen() {
             </Text>
           </TouchableOpacity>
           <Text style={styles.helper}>
-            {t({ en: 'Adding to it and publishing its card happen on the web.', zh: '补充内容和公开名片在网页上完成。' })}
+            {made
+              ? TWIN_EVERYONE_PUBLISH_ON_PHONE
+                ? t({ en: 'You add to it and publish its card right here.', zh: '补充内容和公开名片都在这里。' })
+                : t({ en: 'You add to it here; publishing its card happens on the web.', zh: '补充内容在这里；公开名片在网页上完成。' })
+              : TWIN_EVERYONE_PUBLISH_ON_PHONE
+                ? t({ en: 'Once it is made, you add to it and publish its card right here.', zh: '做好以后，补充内容和公开名片都在这里。' })
+                : t({ en: 'Once it is made, you add to it here; publishing its card happens on the web.', zh: '做好以后在这里补充内容；公开名片在网页上完成。' })}
           </Text>
           {createFailed ? (
             <Text style={styles.muted} testID="twin-everyone-create-failed">
@@ -521,12 +686,44 @@ export function TwinHomeScreen() {
             </Text>
           ) : null}
         </View>
+        {made && everyoneTwin ? (
+          <>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => navigation.navigate(TWIN_EVERYONE_ROUTES.review)}
+              accessibilityRole="button"
+              accessibilityLabel={t({ en: 'Open review items', zh: '处理待复核' })}
+              testID="twin-everyone-start-review"
+            >
+              <Text style={styles.rowLabel}>
+                {t({ en: 'To review', zh: '待复核' })} {everyoneTwin.pendingQuestions.length}
+              </Text>
+              <Text style={styles.rowHint}>{t({ en: 'Questions visitors asked that it could not answer', zh: '访客问了、它答不上来的问题' })}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => navigation.navigate(TWIN_EVERYONE_ROUTES.publish)}
+              accessibilityRole="button"
+              accessibilityLabel={everyoneCardLabel}
+              testID="twin-everyone-start-publish"
+            >
+              <Text style={styles.rowLabel}>{everyoneCardLabel}</Text>
+              <Text style={styles.rowHint}>
+                {everyoneTwin.publicCard.state === 'published'
+                  ? t({ en: 'Public: visitors can open it', zh: '已公开，访客能打开' })
+                  : t({ en: 'Not public yet: only you can use it', zh: '还没公开，只有你能用' })}
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
         <Text style={styles.rules} testID="twin-start-rules">
           {t({
             en: 'Only you can see it until you publish. Every answer says it is an AI twin; it only says what you told it and hands anything else to you.',
             zh: '公开以前只有你能用。回答都标明是 AI 分身；它只说你告诉过它的，别的都转给你。',
           })}
         </Text>
+        {socialCards}
+        {referralCards}
         <TouchableOpacity
           style={styles.moreToggle}
           onPress={() => setShowMore((open) => !open)}
@@ -544,7 +741,7 @@ export function TwinHomeScreen() {
   // No twin yet (T7 r1, 10-16; same calm shape as the web 分身 page, 6bb7b7c6): one card with one button, the rules
   // in one line, and the other twin and Agent pages folded under 其他功能 instead of seven cards before anything exists.
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={scrollContent} testID="twin-home-screen">
+    <ScrollView style={styles.screen} contentContainerStyle={scrollContent} refreshControl={refresh} testID="twin-home-screen">
       <Text style={styles.title} accessibilityRole="header">
         {t({ en: 'Your twin', zh: '分身' })}
       </Text>
@@ -561,7 +758,7 @@ export function TwinHomeScreen() {
         </Text>
         <TouchableOpacity
           style={styles.primary}
-          onPress={openWeb}
+          onPress={signedIn ? openWeb : openSignIn}
           accessibilityRole="button"
           accessibilityLabel={t({ en: 'Start creating', zh: '开始创建' })}
           testID="twin-start-button"
@@ -569,10 +766,12 @@ export function TwinHomeScreen() {
           <Text style={styles.primaryText}>{t({ en: 'Start creating', zh: '开始创建' })}</Text>
         </TouchableOpacity>
         <Text style={styles.helper}>
-          {t({
-            en: 'Opens the web for now. The same draft continues on any device.',
-            zh: '会打开网页继续，同一份草稿在任何设备上都能接着做。',
-          })}
+          {signedIn
+            ? t({
+                en: 'Opens the web for now. The same draft continues on any device.',
+                zh: '会打开网页继续，同一份草稿在任何设备上都能接着做。',
+              })
+            : t({ en: 'Sign in first; you come back here to make it.', zh: '先登录，登录后回到这里接着做。' })}
         </Text>
       </View>
       <Text style={styles.rules} testID="twin-start-rules">
@@ -581,6 +780,8 @@ export function TwinHomeScreen() {
           zh: '只对你自己可见，回答都标明是 AI 分身，不替你承诺价格、合同或退款。',
         })}
       </Text>
+      {socialCards}
+      {referralCards}
       {overview.data && overview.data.kind !== 'ready' && overview.data.kind !== 'unavailable' ? (
         <Text style={styles.muted} testID="twin-home-read-error">
           {t({ en: 'Could not check whether you already have a twin.', zh: '读不到你是否已经有分身。' })}
@@ -658,4 +859,5 @@ const makeStyles = (c: Palette) =>
     },
     rowLabel: { color: c.textPrimary, fontSize: 15, fontWeight: '700' },
     rowHint: { color: c.textMuted, fontSize: 12 },
+    rowAlert: { color: c.accent, fontSize: 12, fontWeight: '700' },
   });

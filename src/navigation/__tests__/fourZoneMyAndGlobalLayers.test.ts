@@ -15,10 +15,13 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('我的 home', () => {
-  it('starts with 带入与备份 / 设备 / 钱包 and lists every other my tab once', () => {
+  it('starts with the featured tabs (带入与备份 / 设备 / 钱包) the phone has and lists every other built my tab once', () => {
     const order = myHomeTabOrder().map((tab) => tab.id);
-    expect(order.slice(0, 3)).toEqual([...MY_HOME_FEATURED_TABS]);
-    const expected = NAV_CATALOG.my.tabs.map((tab) => tab.id).filter((id) => id !== NAV_CATALOG.my.defaultTab);
+    // M-08: a tab with no phone screen is not listed.
+    const built = (id: string) => fourZoneTarget('my', id) !== 'unavailable';
+    const featured = MY_HOME_FEATURED_TABS.filter(built);
+    expect(order.slice(0, featured.length)).toEqual(featured);
+    const expected = NAV_CATALOG.my.tabs.map((tab) => tab.id).filter((id) => id !== NAV_CATALOG.my.defaultTab && built(id));
     expect([...order].sort()).toEqual([...expected].sort());
   });
 

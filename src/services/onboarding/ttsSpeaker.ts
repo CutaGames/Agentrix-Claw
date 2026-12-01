@@ -10,8 +10,9 @@
  *     已合成音频(本地文件),**不重复发起合成调用**。
  *   - **限频(R9.8 / C6)**:同会话内对**合成请求**做最小间隔 + 并发上限;超限则丢弃并
  *     降级文字(命中缓存的复用不计入限频,因为不产生合成成本)。
- *   - **降级(R3.4)**:合成或播放失败 → 通过 `onDegrade` 回调让 UI 以文字气泡展示原文;
- *     **永不向调用方抛错、永不卡住主线**(Correctness Property 1)。
+ *   - **降级(R3.4)**:合成失败/超时 → 有 `speakOnDevice` 时改用手机自带朗读(M-23:服务器
+ *     朗读坏了也要有声音);没有或它也失败、以及限频 → 通过 `onDegrade` 回调让 UI 以文字气泡
+ *     展示原文;**永不向调用方抛错、永不卡住主线**(Correctness Property 1)。
  *
  * 可测试性(P.6:缓存命中不重复请求 / 限频丢弃降级):所有 IO(合成 / 播放 / 时钟)经
  * `TtsSpeakerDeps` 注入;`TtsSpeaker`、`SynthRateLimiter`、`ttsCacheKey` 均导出供单测构造。
@@ -80,6 +81,7 @@ export class SynthRateLimiter {
 export type SpeakOutcome =
   | 'played' // 合成成功并已入播放队列
   | 'cached' // 命中缓存,复用音频入队(未合成)
+  | 'device' // 合成失败/超时,已改用手机自带朗读入队
   | 'throttled' // 被限频丢弃,已降级文字
   | 'degraded'; // 合成/播放失败或超时,已降级文字
 
@@ -88,7 +90,7 @@ export interface SpeakOptions {
   lang?: string;
   /** 指定音色(可空,后端按语言自动选)。 */
   voice?: string;
-  /** 降级回调:合成失败/超时/限频时,以文字气泡展示原文(R3.4)。 */
+  /** 降级回调:限频,或合成失败/超时且手机朗读也用不了时,以文字气泡展示原文(R3.4)。 */
   onDegrade?: (text: string) => void;
 }
 
@@ -98,6 +100,8 @@ export interface TtsSpeakerDeps {
   synthesize: (text: string, voice: string | undefined, lang: string) => Promise<string>;
   /** 把音频 uri(带降级文字 + 语言)入播放队列。 */
   enqueue: (uri: string, fallbackText: string, deviceLanguage: string) => void;
+  /** 合成失败/超时时把原文交给手机自带朗读(同一播放队列,播完同样 drain);不传则只降级文字。 */
+  speakOnDevice?: (text: string, deviceLanguage: string) => void;
   /** 停止并清空播放。 */
   stopPlayback: () => void;
   /** 注册「队列播完(drain)」回调。 */
@@ -174,7 +178,7 @@ export class TtsSpeaker {
    * 顺序(Design §3.4):
    *   1) 命中缓存 → 直接复用音频入队(不合成、不限频)。
    *   2) 限频被拒 → 降级文字(R9.8 / C6)。
-   *   3) 合成(带超时)→ 成功入缓存并入队;失败/超时 → 降级文字(R3.4)。
+   *   3) 合成(带超时)→ 成功入缓存并入队;失败/超时 → 手机自带朗读,用不了再降级文字(R3.4)。
    */
   async speak(text: string, opts: SpeakOptions = {}): Promise<SpeakOutcome> {
     const lang = opts.lang ?? 'zh';
@@ -210,6 +214,7 @@ export class TtsSpeaker {
       this.deps.enqueue(uri, trimmed, deviceLanguage(lang));
       return 'played';
     } catch {
+      if (this.speakOnDevice(trimmed, lang)) return 'device';
       this.degrade(opts, trimmed);
       return 'degraded';
     } finally {
@@ -250,6 +255,19 @@ export class TtsSpeaker {
   /** 清空缓存(主要供测试隔离)。 */
   clearCache(): void {
     this.cache.clear();
+  }
+
+  private speakOnDevice(text: string, lang: string): boolean {
+    if (!this.deps.speakOnDevice) return false;
+    const wasPlaying = this.playing;
+    this.playing = true;
+    try {
+      this.deps.speakOnDevice(text, deviceLanguage(lang));
+      return true;
+    } catch {
+      this.playing = wasPlaying;
+      return false;
+    }
   }
 
   private degrade(opts: SpeakOptions, text: string): void {
@@ -355,6 +373,7 @@ export function getOnboardingTtsSpeaker(): TtsSpeaker {
   singleton = new TtsSpeaker({
     synthesize: defaultSynthesize,
     enqueue: (uri, fallbackText, deviceLang) => player.enqueue(uri, fallbackText, deviceLang),
+    speakOnDevice: (text, deviceLang) => player.enqueueLocal(text, deviceLang),
     stopPlayback: () => {
       void player.stopAll();
     },

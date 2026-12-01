@@ -6,7 +6,7 @@
  * also show the limit row at the bottom (TwinHuddleMoneyCapRow).
  */
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -20,15 +20,17 @@ import {
 } from '../../../shared/types/twin-huddle-money';
 import { TwinHuddleError } from '../../services/twinHuddle';
 import {
-  TWIN_HUDDLE_BILL_STATUS_COPY,
+  TWIN_HUDDLE_BILL_CANCEL_ASK,
   TWIN_HUDDLE_MONEY_CAP_COPY,
   TWIN_HUDDLE_MONEY_CAP_ENABLED,
   TWIN_HUDDLE_MONEY_CONFLICT_COPY,
   TWIN_HUDDLE_MONEY_KIND_COPY,
   TWIN_HUDDLE_MONEY_TEST_BADGE,
-  TWIN_HUDDLE_SHARE_STATUS_COPY,
+  twinHuddleBillDecideWords,
   twinHuddleBillMineWords,
   twinHuddleBillProgressWords,
+  twinHuddleBillReopenWords,
+  twinHuddleBillStatusWords,
   twinHuddleBillTitleWords,
   twinHuddleMoneyFailureWords,
   twinHuddleMoneyFormProblem,
@@ -36,6 +38,7 @@ import {
   twinHuddleMoneyHintWords,
   twinHuddleMoneyPreviewWords,
   twinHuddleMoneyRefsToggled,
+  twinHuddleShareStatusWords,
   twinHuddleShareWhoWords,
 } from '../../services/twinHuddleMoney';
 import { mobileTwinHuddleMoneyClient } from '../../services/twinHuddleMoneySession';
@@ -59,11 +62,14 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
   // Everyone who can be on the next sheet is on it until the organizer taps their name.
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [problem, setProblem] = useState<{ en: string; zh: string } | null>(null);
+  /** M-40: the answer picked for my part, waiting for 「确定」. */
+  const [deciding, setDeciding] = useState<{ billId: string; decision: 'confirmed' | 'declined' } | null>(null);
 
   const change = useMutation({
     mutationFn: (run: () => Promise<TwinHuddleMoneyViewV0>) => run(),
     onSuccess: (view) => {
       setProblem(null);
+      setDeciding(null);
       queryClient.setQueryData(key, view);
     },
     onError: (error) => {
@@ -132,9 +138,14 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
         return (
           <View key={bill.id} style={[styles.bill, bill.status === 'held' && styles.billHeld]} testID={`twin-huddle-bill-${bill.id}`}>
             <Text style={styles.label}>{t(twinHuddleBillTitleWords(bill))}</Text>
-            <Text style={styles.hint}>
-              {t(TWIN_HUDDLE_BILL_STATUS_COPY[bill.status])} · {t(twinHuddleBillProgressWords(bill))}
+            <Text style={styles.hint} testID={`twin-huddle-bill-status-${bill.id}`}>
+              {t(twinHuddleBillStatusWords(bill))} · {t(twinHuddleBillProgressWords(bill))}
             </Text>
+            {twinHuddleBillReopenWords(bill) ? (
+              <Text style={styles.hint} testID={`twin-huddle-bill-reopen-${bill.id}`}>
+                {t(twinHuddleBillReopenWords(bill)!)}
+              </Text>
+            ) : null}
             {mine ? (
               <Text style={styles.hint} testID={`twin-huddle-bill-mine-${bill.id}`}>
                 {t(mine)}
@@ -166,16 +177,38 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
             {bill.shares
               ? bill.shares.map((share, index) => (
                   <Text key={`${bill.id}-${index}`} style={styles.hint}>
-                    {t(twinHuddleShareWhoWords(share, people))} · {twinHuddleMoneyFormatV0(share.amountMinor, bill.total.currency)} · {t(TWIN_HUDDLE_SHARE_STATUS_COPY[share.status])}
+                    {t(twinHuddleShareWhoWords(share, people))} · {twinHuddleMoneyFormatV0(share.amountMinor, bill.total.currency)} · {t(twinHuddleShareStatusWords(share.status, bill.status))}
                   </Text>
                 ))
               : null}
-            {bill.canDecide ? (
+            {bill.canDecide && deciding?.billId === bill.id ? (
+              // M-40: the answer picked is confirmed with the amount on the button, or put back.
+              <View style={styles.inline} testID={`twin-huddle-bill-deciding-${bill.id}`}>
+                <TouchableOpacity
+                  style={[deciding.decision === 'confirmed' ? styles.on : styles.danger, busy && styles.dim]}
+                  disabled={busy}
+                  onPress={() => change.mutate(() => mobileTwinHuddleMoneyClient().decide(huddleId, bill.id, deciding.decision))}
+                  accessibilityRole="button"
+                  testID={`twin-huddle-bill-decide-${bill.id}`}
+                >
+                  <Text style={deciding.decision === 'confirmed' ? styles.onText : styles.dangerText}>{t(twinHuddleBillDecideWords(bill, deciding.decision))}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.smallButton, busy && styles.dim]}
+                  disabled={busy}
+                  onPress={() => setDeciding(null)}
+                  accessibilityRole="button"
+                  testID={`twin-huddle-bill-decide-back-${bill.id}`}
+                >
+                  <Text style={styles.smallButtonText}>{t({ en: 'Back', zh: '取消' })}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : bill.canDecide ? (
               <View style={styles.inline}>
                 <TouchableOpacity
                   style={[styles.on, busy && styles.dim]}
                   disabled={busy}
-                  onPress={() => change.mutate(() => mobileTwinHuddleMoneyClient().decide(huddleId, bill.id, 'confirmed'))}
+                  onPress={() => setDeciding({ billId: bill.id, decision: 'confirmed' })}
                   accessibilityRole="button"
                   testID={`twin-huddle-bill-agree-${bill.id}`}
                 >
@@ -184,7 +217,7 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
                 <TouchableOpacity
                   style={[styles.smallButton, busy && styles.dim]}
                   disabled={busy}
-                  onPress={() => change.mutate(() => mobileTwinHuddleMoneyClient().decide(huddleId, bill.id, 'declined'))}
+                  onPress={() => setDeciding({ billId: bill.id, decision: 'declined' })}
                   accessibilityRole="button"
                   testID={`twin-huddle-bill-decline-${bill.id}`}
                 >
@@ -196,7 +229,13 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
               <TouchableOpacity
                 style={[styles.remove, busy && styles.dim]}
                 disabled={busy}
-                onPress={() => change.mutate(() => mobileTwinHuddleMoneyClient().cancel(huddleId, bill.id))}
+                onPress={() =>
+                  // M-45 ①: asked first, like ending a fill or a weekly plan.
+                  Alert.alert(t(TWIN_HUDDLE_BILL_CANCEL_ASK.title), t(TWIN_HUDDLE_BILL_CANCEL_ASK.message), [
+                    { text: t(TWIN_HUDDLE_BILL_CANCEL_ASK.keep), style: 'cancel' },
+                    { text: t(TWIN_HUDDLE_BILL_CANCEL_ASK.cancel), style: 'destructive', onPress: () => change.mutate(() => mobileTwinHuddleMoneyClient().cancel(huddleId, bill.id)) },
+                  ])
+                }
                 accessibilityRole="button"
                 testID={`twin-huddle-bill-cancel-${bill.id}`}
               >
@@ -308,11 +347,14 @@ const makeStyles = (c: Palette) =>
     inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, color: c.textPrimary, backgroundColor: c.bgPrimary },
-    smallButton: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+    // M-40: every button on a sheet is at least 44 high (they were 36, 8 apart).
+    smallButton: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     smallButtonText: { color: c.accent, fontSize: 13, fontWeight: '700' },
-    on: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+    on: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     onText: { color: c.onAccent, fontSize: 13, fontWeight: '700' },
-    remove: { minHeight: 36, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
+    danger: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.error, alignItems: 'center', justifyContent: 'center' },
+    dangerText: { color: c.error, fontSize: 13, fontWeight: '700' },
+    remove: { minHeight: 44, minWidth: 44, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
     removeText: { color: c.error, fontSize: 13, fontWeight: '600' },
     problem: { color: c.error, fontSize: 14, lineHeight: 20, fontWeight: '600' },
     dim: { opacity: 0.45 },

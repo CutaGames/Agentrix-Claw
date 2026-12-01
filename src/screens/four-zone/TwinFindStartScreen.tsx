@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { TWIN_FIND_LIMITS_V0, twinFindIsDatingV0, type TwinFindRequestV0, type TwinFindTopicV0 } from '../../../shared/types/twin-find';
 import { TWIN_FIND_DATING_ENABLED, TWIN_FIND_REFUSAL_COPY } from '../../services/twinFind';
 import { mobileTwinFindClient } from '../../services/twinFindSession';
@@ -28,7 +29,11 @@ import {
   twinFindTopicWords,
   type TwinFindWords,
 } from '../../services/twinFindView';
+import { TWIN_NO_ONE_TO_PICK_LEAD, twinFriendPickLabels } from '../../services/twinPickablePeople';
 import { TwinAskChip as Chip } from './TwinAskChip';
+import { TwinFormFrame } from './TwinFormFrame';
+import { TwinNoOneToPick } from './TwinNoOneToPick';
+import { TwinInviteFriendButton } from './TwinInviteFriendButton';
 
 const LIMITS = TWIN_FIND_LIMITS_V0;
 
@@ -47,7 +52,7 @@ export function TwinFindStartScreen() {
   const [friendRefs, setFriendRefs] = useState<string[]>([]);
   const [adult, setAdult] = useState(false);
   const [problem, setProblem] = useState<TwinFindWords | null>(null);
-  const friends = useQuery({ queryKey: ['twin-find', 'friends'], queryFn: () => mobileTwinFindClient().friends() });
+  const friends = useQuery({ queryKey: ['twin-find', 'friends'], queryFn: () => mobileTwinFindClient().friends(), select: (list) => twinFriendPickLabels(list, t) });
   const profile = useQuery({ queryKey: ['twin-find', 'profile'], queryFn: () => mobileTwinFindClient().profile(), enabled: TWIN_FIND_DATING_ENABLED });
   const topics = twinFindTopicChoices(twinFindDatingEntries({ dating: TWIN_FIND_DATING_ENABLED, card: false }, profile.data).topic);
   const start = useMutation({
@@ -60,15 +65,21 @@ export function TwinFindStartScreen() {
   const full = friendRefs.length >= LIMITS.friendsMax;
   const outcome = start.data;
   const dating = topic !== null && twinFindIsDatingV0(topic);
+  // 帮我找人 has no names to type in: with no one to pick, nothing can be sent, so say it on entry and before anything else.
+  const nobody = friends.data !== undefined && friends.data.length === 0;
 
   const pickFriend = (ref: string): void => {
     if (friendRefs.includes(ref)) setFriendRefs(friendRefs.filter((item) => item !== ref));
     else if (!full) setFriendRefs([...friendRefs, ref]);
   };
   const submit = (): void => {
+    if (nobody) {
+      setProblem(TWIN_NO_ONE_TO_PICK_LEAD.find);
+      return;
+    }
     const request = twinFindRequestFromForm({ topic, question, friendRefs, adult });
     if (request.ok === false) {
-      setProblem(twinFindProblemWords(request.reasonCode, request.field));
+      setProblem(twinFindProblemWords(request.reasonCode, request.field, { question }));
       return;
     }
     setProblem(null);
@@ -106,9 +117,11 @@ export function TwinFindStartScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-find-start-screen" keyboardShouldPersistTaps="handled">
+    <TwinFormFrame style={styles.screen} contentContainerStyle={styles.content} testID="twin-find-start-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Ask who knows someone', zh: '问问谁认识' })}</Text>
       <Text style={styles.muted}>{t(TWIN_FIND_HOW_WORDS)}</Text>
+      {nobody ? <TwinNoOneToPick verb="find" friendsKey={['twin-find', 'friends']} testID="twin-find-no-friends" /> : null}
+      {friends.data ? <TwinInviteFriendButton testID="twin-find-invite-friend" /> : null}
 
       <Text style={styles.label}>{t({ en: 'Topic', zh: '话题' })}</Text>
       <View style={styles.chips}>
@@ -146,11 +159,6 @@ export function TwinFindStartScreen() {
       <Text style={styles.label}>{t({ en: `Ask whom (${friendRefs.length}/${LIMITS.friendsMax})`, zh: `问哪几位朋友（${friendRefs.length}/${LIMITS.friendsMax}）` })}</Text>
       {friends.isPending ? <ActivityIndicator /> : null}
       {friends.isError ? <Text style={styles.muted}>{t(twinFindFailureWords(friends.error))}</Text> : null}
-      {friends.data && friends.data.length === 0 ? (
-        <Text style={styles.muted} testID="twin-find-no-friends">
-          {t({ en: 'No one in your relationship book to ask yet.', zh: '关系簿里还没有能问的朋友。' })}
-        </Text>
-      ) : null}
       <View style={styles.chips}>
         {(friends.data ?? []).map((friend) => (
           <Chip
@@ -191,14 +199,14 @@ export function TwinFindStartScreen() {
       <TouchableOpacity style={[styles.button, start.isPending && styles.dim]} onPress={submit} disabled={start.isPending} accessibilityRole="button" testID="twin-find-send">
         {start.isPending ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t({ en: 'Ask them', zh: '去问' })}</Text>}
       </TouchableOpacity>
-    </ScrollView>
+    </TwinFormFrame>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     body: { color: c.textPrimary, fontSize: 14, lineHeight: 20 },

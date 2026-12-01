@@ -14,11 +14,13 @@ describe('M0 of the phone redesign', () => {
 
   it('every M0 change sits behind the switch: 需要你 first and leading with the decision cards, the QR screen and its button', () => {
     const nav = read('navigation/four-zone/FourZoneTabNavigator.tsx');
-    expect(nav).toMatch(/initialRouteName=\{MOBILE_M0_ENABLED \? 'Matters' : 'Companion'\}/);
+    expect(nav).toContain("const firstTab = MOBILE_M0_ENABLED && signedIn ? 'Matters' : 'Companion';");
+    expect(nav).toContain('initialRouteName={firstTab}');
     expect(nav).toMatch(/title: MOBILE_M0_ENABLED \? t\(MOBILE_M0_NEEDS_YOU_LABEL\) : t\(NAV_CATALOG\.matters\.label\)/);
     expect(nav).toMatch(/\{MOBILE_M0_ENABLED(?: \|\| CARD_EXCHANGE_ENABLED)? \? <TwinStack\.Screen name="TwinQr"/);
     const matters = read('screens/four-zone/MattersHomeScreen.tsx');
-    expect(matters).toMatch(/\{MOBILE_M0_ENABLED \? <NeedsYouSection \/> : null\}/);
+    // Q-10: a guest gets a sign-in card instead (accountOnly.test.ts).
+    expect(matters).toMatch(/\{MOBILE_M0_ENABLED && signedIn \? \(\n\s+<View\n[\s\S]*?<NeedsYouSection\n[\s\S]*?\n\s+\) : null\}/);
     const twin = read('screens/four-zone/TwinHomeScreen.tsx');
     expect(twin).toMatch(/\{MOBILE_M0_ENABLED \? \(\s*<TouchableOpacity[\s\S]*?navigate\('TwinQr'/);
   });

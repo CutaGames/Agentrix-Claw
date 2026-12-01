@@ -5,22 +5,25 @@ import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { View, ActivityIndicator, Text, AppState, AppStateStatus, Platform } from 'react-native';
+import { View, ActivityIndicator, Text, AppState, AppStateStatus, Platform, Alert } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
-import { useAuthStore } from './src/stores/authStore';
+import { endExpiredSession, renewSessionIfDue, useAuthStore } from './src/stores/authStore';
 import { useSoulBirthStore } from './src/stores/soulBirthStore';
-import { setApiConfig, loadTokenFromStorage, apiFetch } from './src/services/api';
+import { getApiConfig, setApiConfig, loadTokenFromStorage, apiFetch } from './src/services/api';
+import { guestTokenUsable } from './src/services/guestSession';
 import { buildPushRegistrationBody } from './src/services/pushRegistration';
 import { getCurrentLanguage } from './src/stores/i18nStore';
-import { fetchCurrentUser } from './src/services/auth';
+import { authUserFromMe } from './src/services/auth';
+import { SESSION_PROBE_STARTUP_WAIT_MS, startSessionProbe, startupSessionAction } from './src/services/sessionGuard';
+import { setSessionNotice } from './src/services/sessionNotice';
 import { getMyInstances } from './src/services/openclaw.service';
 import { resolveAgentDisplayName } from './src/utils/agentDisplayName';
 import { colors } from './src/theme/colors';
 import { useThemeMode } from './src/theme/useTheme';
 import { useSettingsStore } from './src/stores/settingsStore';
+import { NOTIFICATIONS_DENIED_TEXT } from './src/services/notificationPrompt';
 import { useNotificationStore } from './src/stores/notificationStore';
-import { startNotificationPolling, stopNotificationPolling } from './src/services/realtime.service';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import { checkAndPromptUpdate, silentBackgroundUpdate } from './src/services/appUpdate.service';
 import { migrateFromAsyncStorage } from './src/stores/mmkvStorage';
@@ -53,6 +56,8 @@ import { CompanionLayer } from './src/components/companion/CompanionLayer';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StagingBadge } from './src/components/StagingBadge';
+import { SessionNoticeBanner } from './src/components/SessionNoticeBanner';
+import { onReconnect } from './src/services/connectivity';
 import { resolveLegacyPath } from './src/navigation/legacyRouteTable';
 import {
   isMobileV7RouteCandidate,
@@ -69,6 +74,7 @@ import { ownWalletMobileEnabledV1, WALLET_VERIFIED_PATH_V1 } from './src/service
 import { syncAppearanceNow } from './src/services/appearanceSyncRuntime';
 import { globalLayerPolicy } from './src/navigation/four-zone/globalLayerPolicy';
 import { bootSystemAppearance } from './src/theme/systemAppearance';
+import { installLocalizedAlertDefault } from './src/utils/localizedAlertDefault';
 
 // Register llama.rn bridge for on-device LLM inference
 initLlamaBridge();
@@ -85,6 +91,7 @@ initCrashReport();
 // Initialize mobile analytics (no-op if user has not opted in)
 initAnalytics();
 trackEvent('mobile_launch', { platform: Platform.OS });
+installLocalizedAlertDefault(Alert, getCurrentLanguage);
 
 // Singleton ref so the system-assistant intent handlers + the P-9 companion
 // layer (ball / sheets / capsules) can navigate the React Navigation root
@@ -97,6 +104,11 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 5 * 60 * 1000, retry: 2 },
   },
+});
+
+// M-26: once the server answers again after being unreachable, refresh what is on screen.
+onReconnect(() => {
+  void queryClient.refetchQueries({ type: 'active' });
 });
 
 const isMaestroE2E = process.env.EXPO_PUBLIC_MAESTRO_E2E === '1';
@@ -208,6 +220,21 @@ function AuthenticatedFloatingBall() {
   return null;
 }
 
+/**
+ * F-9 (three-end-1121 C-15): the system said no. The app switch goes back off, so the next start does not ask again,
+ * and the 需要你 card stays away; once the system allows notifications, the settings row turns them on.
+ */
+function afterPushPermissionDenied(): void {
+  const settings = useSettingsStore.getState();
+  settings.toggleNotifications(false);
+  settings.dismissNotificationPrompt();
+  const say = (text: { en: string; zh: string }) => (getCurrentLanguage() === 'en' ? text.en : text.zh);
+  Alert.alert(say(NOTIFICATIONS_DENIED_TEXT.title), say(NOTIFICATIONS_DENIED_TEXT.body), [
+    { text: say(NOTIFICATIONS_DENIED_TEXT.ok), style: 'cancel' },
+    { text: say(NOTIFICATIONS_DENIED_TEXT.openSettings), onPress: () => void Linking.openSettings().catch(() => undefined) },
+  ]);
+}
+
 async function registerForPushNotifications(): Promise<string | null> {
   try {
     // M0 push types: Android channels must exist before the permission prompt
@@ -221,6 +248,7 @@ async function registerForPushNotifications(): Promise<string | null> {
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
     }
+    if (finalStatus === 'denied') afterPushPermissionDenied();
     if (finalStatus !== 'granted') return null;
     const tokenData = await Notifications.getExpoPushTokenAsync({
       projectId: '96a641e0-ce03-45ff-9de7-2cd89c488236',
@@ -386,26 +414,41 @@ function AppNavigator() {
           // No stored token �?check if Zustand persist says user is authenticated
           // (edge case: SecureStore was cleared but AsyncStorage persist wasn't)
           const cachedStore = useAuthStore.getState();
+          // Q-2: a guest's token is kept only in the saved store, never in SecureStore (setGuest).
+          if (cachedStore.isGuest) {
+            if (guestTokenUsable(cachedStore.token)) {
+              setApiConfig({ token: cachedStore.token });
+            } else {
+              useAuthStore.setState({ isGuest: false, token: null });
+            }
+            setInitialized(true);
+            return;
+          }
           if (!cachedStore.isAuthenticated) {
             setInitialized(true);
             return;
           }
           // isAuthenticated persisted but token gone �?force re-login
+          // C-81 #4: say why the sign-in page is showing instead of opening on it with no word.
+          setSessionNotice('expired');
           await clearAuth();
           setInitialized(true);
           return;
         }
         setApiConfig({ token });
         const cachedState = useAuthStore.getState();
+        const hasSavedUser = !!cachedState.user;
         if (cachedState.user && !cachedState.isAuthenticated) {
           cachedState.setAuth(cachedState.user, token);
         } else if (!cachedState.user) {
           useAuthStore.setState({ token, isAuthenticated: true });
         }
-        try {
-          const user = await fetchCurrentUser();
-          if (user) {
-            await setAuth(user, token);
+        // M-25: only the server refusing the token signs this device out. No network, a timeout or a server error keep
+        // the saved sign-in. Signing out also deletes the wallet shard and the recovery code kept on the phone, and the
+        // old code did that whenever this one request failed.
+        const useFreshUser = async (me: any) => {
+          try {
+            await setAuth(authUserFromMe(me), token);
 
             // Restore OpenClaw instances (session restore path – mirrors handleLoginResult)
             try {
@@ -433,21 +476,34 @@ function AppNavigator() {
               console.warn('Failed to restore instances during session restore:', instanceErr);
             }
 
-          } else {
-            await clearAuth();
-            stopNotificationPolling();
-            useNotificationStore.getState().setPushToken(null);
+          } catch (e) {
+            console.warn('Session restore: could not apply the profile:', e);
           }
-        } catch (e: any) {
-          const msg = e?.message || '';
-          if (msg.includes('401') || msg.includes('Unauthorized')) {
-            // Token expired or revoked �?force re-login
-            await clearAuth();
-            stopNotificationPolling();
-            useNotificationStore.getState().setPushToken(null);
-          } else {
-            // Network error or 5xx �?keep user logged in with last cached session
-            console.warn('Session validation network error (using cached session):', msg);
+        };
+        const probe = startSessionProbe(SESSION_PROBE_STARTUP_WAIT_MS);
+        const answer = await probe.first;
+        const action = startupSessionAction(answer, hasSavedUser);
+        if (answer.kind === 'signed-in') {
+          await useFreshUser(answer.me);
+          // D-121: the server just accepted the sign-in; renew it if less than half of its lifetime is left.
+          void renewSessionIfDue();
+        } else if (action === 'sign-out') {
+          await endExpiredSession(token);
+          useNotificationStore.getState().setPushToken(null);
+        } else {
+          setSessionNotice('offline');
+          if (action === 'sign-in-page') {
+            // A token but no saved profile to show: wait on the sign-in page. The token stays for the next start.
+            useAuthStore.setState({ isAuthenticated: false });
+          }
+          console.warn('Session check got no answer; keeping the saved sign-in:', answer.kind === 'unknown' ? answer.reason : answer.kind);
+          if (answer.kind === 'unknown' && answer.reason === 'timeout') {
+            // The answer may still come: use it then, unless the app has moved on to another sign-in.
+            void probe.settled.then(async (late) => {
+              if (getApiConfig().token !== token) return;
+              if (late.kind === 'signed-in') await useFreshUser(late.me);
+              else if (late.kind === 'signed-out') await endExpiredSession(token);
+            });
           }
         }
       } catch (e) {
@@ -466,11 +522,12 @@ function AppNavigator() {
       if (!skipStartupIntegrations && state === 'active') {
         silentBackgroundUpdate().catch(() => {});
       }
+      // D-121: back in the foreground; renew the sign-in if less than half of its lifetime is left (never signs out).
+      if (state === 'active') void renewSessionIfDue();
     };
     const appStateSub = AppState.addEventListener('change', handleAppStateChange);
 
     return () => {
-      stopNotificationPolling();
       appStateSub.remove();
     };
   }, [clearAuth, isVoiceUiE2E, setAuth, setInitialized, skipStartupIntegrations]);
@@ -674,12 +731,9 @@ function AppNavigator() {
 
   useEffect(() => {
     if (skipStartupIntegrations || !isInitialized || !isAuthenticated || !token || !notificationsEnabled) {
-      stopNotificationPolling();
       useNotificationStore.getState().setPushToken(null);
       return;
     }
-
-    startNotificationPolling(token, 30_000, { immediate: false });
 
     let cancelled = false;
     void registerForPushNotifications().then(async (pushToken) => {
@@ -709,7 +763,6 @@ function AppNavigator() {
 
     return () => {
       cancelled = true;
-      stopNotificationPolling();
     };
   }, [isAuthenticated, isInitialized, skipStartupIntegrations, notificationsEnabled, token]);
 
@@ -1008,6 +1061,9 @@ export default function App() {
           </QueryClientProvider>
           {/* Preview build connected to staging only (I-046): renders nothing otherwise. */}
           <StagingBadge />
+          {/* One line when the app opened offline and runs on the last sign-in (M-25), or while the server cannot be
+              reached (M-26): renders nothing otherwise. */}
+          <SessionNoticeBanner />
         </AppErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>

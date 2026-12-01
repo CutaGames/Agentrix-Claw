@@ -58,6 +58,15 @@ export const TWIN_HUDDLE_REFUSAL_COPY: Record<TwinHuddleRefusalCodeV0, { en: str
   none_available: { en: 'None of the people you picked can be asked this time.', zh: '这次选的人都约不到。' },
 };
 
+/** C-77 #2 ②: everyone picked was already asked 5 times this week; the count is the initiator's own, so it can be said. */
+export const TWIN_HUDDLE_PAIR_LIMIT_COPY = { en: 'You have asked each of them 5 times this week, the most allowed. Try again in a few days.', zh: '这周你约他们每个人都已经 5 次了，是一周的上限，过几天再约。' };
+/** C-86 #5: with just one person picked 「他们每个人」 read oddly, so that case says 「约他」. */
+export const TWIN_HUDDLE_PAIR_LIMIT_ONE_COPY = { en: 'You have already asked this person 5 times this week, the most allowed. Try again in a few days.', zh: '这周你已经约他 5 次了，是一周的上限，过几天再约。' };
+/** `people`: how many friends the plan was started with; one gives the line about one person. */
+export function twinHuddleRefusalWords(outcome: { code: TwinHuddleRefusalCodeV0; why?: 'pair_weekly_limit' }, people?: number): { en: string; zh: string } {
+  if (outcome.code === 'none_available' && outcome.why === 'pair_weekly_limit') return people === 1 ? TWIN_HUDDLE_PAIR_LIMIT_ONE_COPY : TWIN_HUDDLE_PAIR_LIMIT_COPY;
+  return TWIN_HUDDLE_REFUSAL_COPY[outcome.code];
+}
 export class TwinHuddleError extends Error {
   readonly failure: TwinHuddleFailure;
   /** Only for `invalid`: the rule the server applied and the field it applied to, so the form can point at it. */
@@ -74,7 +83,7 @@ export class TwinHuddleError extends Error {
 
 export type MobileTwinHuddleStartOutcome =
   | { started: true; huddleId: string; routes: { ref: string; route: TwinHuddleFriendRouteV0 }[]; links: { ref: string; url: string }[] }
-  | { started: false; code: TwinHuddleRefusalCodeV0 };
+  | { started: false; code: TwinHuddleRefusalCodeV0; why?: 'pair_weekly_limit' };
 
 export interface MobileTwinHuddleClient {
   profile(): Promise<TwinHuddleProfileV0>;

@@ -15,6 +15,7 @@ import {
   decodeTwinAskRequestV0,
   decodeTwinFriendFactInputV0,
   twinAskGuestRefV0,
+  twinAskTextViolationWordsV0,
   type TwinAskCloseReasonV0,
   type TwinAskDecodeResultV0,
   type TwinAskFactSourceV0,
@@ -28,6 +29,7 @@ import {
   type TwinAskReplyV0,
   type TwinAskRequestV0,
   type TwinAskSharingTierV0,
+  type TwinAskSharingV0,
   type TwinAskStatusV0,
   type TwinAskTopicV0,
   type TwinAskTwinTopicV0,
@@ -106,15 +108,28 @@ export const TWIN_ASK_OWNER_ONLY_WORDS: TwinAskWords = {
 const BLOCKED_TEXT = "contact details, links, addresses or children's names";
 const BLOCKED_TEXT_ZH = '联系方式、链接、地址或孩子的名字';
 
+/** The text a start-form problem is about (the question, or the name typed for someone not on Agentrix). */
+export function twinAskFormText(form: TwinAskStartForm, field: string | null): string | undefined {
+  if (field === null) return undefined;
+  if (field.endsWith('question')) return form.question;
+  const label = /guestLabels\[(\d+)\]$/.exec(field);
+  if (label === null) return undefined;
+  return form.guestLabels.map((item) => item.trim()).filter((item) => item.length > 0)[Number(label[1])];
+}
+
 /**
  * What to tell the user when a form, or the server applying the same rules, says no. Answers are checked as `reply.*`
- * on the phone and `body.*` on the server.
+ * on the phone and `body.*` on the server. Given the `text` that was turned down, a question, an answer or a name says
+ * which word set the filter off (M-26), in the same sentence as the page friends answer on.
  */
-export function twinAskProblemWords(reasonCode: TwinAskReasonCodeV0 | null, field: string | null): TwinAskWords {
+export function twinAskProblemWords(reasonCode: TwinAskReasonCodeV0 | null, field: string | null, text?: string): TwinAskWords {
   const at = field === null ? '' : field;
+  const named = reasonCode === 'text_violation' && text !== undefined ? twinAskTextViolationWordsV0(text) : null;
   if (at.endsWith('question')) {
     if (reasonCode === 'too_long') return { en: `The question can be at most ${L.questionMax} characters.`, zh: `问题最多 ${L.questionMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `The question can't include ${BLOCKED_TEXT}. Please change it.`, zh: `问题里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    if (reasonCode === 'text_violation') {
+      return named ?? { en: `The question can't include ${BLOCKED_TEXT}. Please change it.`, zh: `问题里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    }
     return { en: 'Please write your question first.', zh: '请先写下要问的问题。' };
   }
   if (at.endsWith('saveAsFact')) {
@@ -125,7 +140,9 @@ export function twinAskProblemWords(reasonCode: TwinAskReasonCodeV0 | null, fiel
   }
   if (at === 'reply.text' || at === 'body.text') {
     if (reasonCode === 'too_long') return { en: `An answer can be at most ${L.replyMax} characters.`, zh: `回答最多 ${L.replyMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `An answer can't include ${BLOCKED_TEXT}. Please change it.`, zh: `回答里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    if (reasonCode === 'text_violation') {
+      return named ?? { en: `An answer can't include ${BLOCKED_TEXT}. Please change it.`, zh: `回答里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    }
     return { en: 'Please write your answer first.', zh: '请先写下回答。' };
   }
   if (at.startsWith('fact')) {
@@ -135,7 +152,7 @@ export function twinAskProblemWords(reasonCode: TwinAskReasonCodeV0 | null, fiel
     return { en: 'Please write the entry first.', zh: '请先写下要告诉朋友的话。' };
   }
   if (at.includes('guestLabels') && reasonCode === 'text_violation') {
-    return { en: `A name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
+    return named ?? { en: `A name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
   }
   if (at.includes('friendRefs') || at.includes('guestLabels')) {
     return {
@@ -181,16 +198,23 @@ export function twinAskRefLabel(
   return seat >= 0 ? guestLabels[seat] : ref;
 }
 
-/** Everyone the question went to, in the server's order, each with how they were asked and the link to forward if any. */
+/**
+ * Everyone the question went to, each with how they were asked and the link to forward if any: the friends in the server's
+ * order, then the people asked by a name typed in. The server lists those only under `links`, not under `routes` (M-22).
+ */
 export function twinAskStartedPeople(
   outcome: Extract<MobileTwinAskStartOutcome, { started: true }>,
   friends: readonly Pick<TwinAskFriendOptionV0, 'friendRef' | 'label'>[],
   guestLabels: readonly string[],
 ): TwinAskStartedPerson[] {
-  return outcome.routes.map((item) => {
+  const friendsAsked = outcome.routes.map((item): TwinAskStartedPerson => {
     const link = outcome.links.find((entry) => entry.ref === item.ref);
     return { ref: item.ref, label: twinAskRefLabel(item.ref, friends, guestLabels), route: item.route, url: link ? link.url : null };
   });
+  const byName = outcome.links
+    .filter((link) => !outcome.routes.some((item) => item.ref === link.ref))
+    .map((link): TwinAskStartedPerson => ({ ref: link.ref, label: twinAskRefLabel(link.ref, friends, guestLabels), route: 'link', url: link.url }));
+  return [...friendsAsked, ...byName];
 }
 
 /** The message that goes out with a forwarded link. */
@@ -214,6 +238,31 @@ export function twinAskStatusWords(item: Pick<TwinAskListItemV0, 'role' | 'statu
   }
   if (item.status === 'closed') return { en: 'Ended', zh: '结束了' };
   return item.needsMe ? { en: 'Waiting for your answer', zh: '等你回答' } : { en: 'Open', zh: '进行中' };
+}
+
+/**
+ * M-30: the questions friends asked me that wait for my own answer, the one ending soonest first. One whose time is up
+ * no longer waits, even when the list was read before it ended.
+ */
+export function twinAsksWaitingForMe(items: readonly TwinAskListItemV0[], nowMs: number): TwinAskListItemV0[] {
+  return items
+    .filter((item) => item.role === 'invited' && item.needsMe && item.status === 'open' && Date.parse(item.endsAt) > nowMs)
+    .sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt));
+}
+
+/** M-30: the list with the questions waiting for my answer on top; the rest stay newest first, as the server sends them. */
+export function twinAskListInOrder(items: readonly TwinAskListItemV0[], nowMs: number): TwinAskListItemV0[] {
+  const waiting = twinAsksWaitingForMe(items, nowMs);
+  const onTop = new Set(waiting.map((item) => item.id));
+  return [...waiting, ...items.filter((item) => !onTop.has(item.id))];
+}
+
+/** M-30: what the 问遍身边人 row on the twin home says while friends' questions wait for my answer; null when none do. */
+export function twinAsksWaitingWords(count: number): TwinAskWords | null {
+  if (count <= 0) return null;
+  return count === 1
+    ? { en: "A friend's question is waiting for your answer", zh: '有 1 个朋友的问题等你回答' }
+    : { en: `${count} questions from friends are waiting for your answer`, zh: `有 ${count} 个朋友的问题等你回答` };
 }
 
 // ── The summary card (asker) ──
@@ -360,6 +409,19 @@ export function twinAskSharingChange(saved: Pick<TwinAskSharingTierV0, 'topics'>
   const removed = TWIN_ASK_TWIN_TOPICS_V0.filter((topic) => !picked.includes(topic) && saved.topics.includes(topic));
   return added.length > 0 || removed.length > 0 ? { added, removed } : null;
 }
+
+/**
+ * M-31: true once the tiers are read and none of them has a topic open. Then the twin answers no one, however the switch
+ * and the entries are set, and the tiers are at the bottom of the page where nobody looks.
+ */
+export function twinAskNoTierOpen(sharing: TwinAskSharingV0 | undefined): boolean {
+  return sharing !== undefined && !sharing.tiers.some((tier) => tier.available && tier.topics.length > 0);
+}
+
+export const TWIN_ASK_NO_TIER_OPEN_WORDS: TwinAskWords = {
+  en: 'No tier of friends may ask about any topic yet, so your twin answers no one. Open a topic for at least one tier in "Which topics each tier may ask about".',
+  zh: '还没有哪一档朋友能问你话题，所以分身谁也不替你答。到「每一档朋友能问哪些话题」里给至少一档开个话题。',
+};
 
 /** Asked before a tier is widened: which topics its friends may now get your entries on. */
 export function twinAskWidenWords(tier: TwinAskWords, added: readonly TwinAskTwinTopicV0[]): TwinAskWords {

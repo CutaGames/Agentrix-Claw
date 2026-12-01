@@ -1,0 +1,71 @@
+/**
+ * MyImportScreen — 我的 → 带入与备份 (A6, IOS-5; catalog `my/import`, web `/agents/:id/portability` through `/go/my/import`).
+ * The way in for "bring your memory over": what it is, what will and will not happen, and a button to the web page that does
+ * it. Uploading, the preview and the confirmation stay on the web (the web page is about 3000 lines of rules, decoders and
+ * receipts; a second copy on the phone would drift from it). What is already in memory is on the 记忆 page, one tap away.
+ * No request is made from this screen.
+ */
+import React from 'react';
+import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { useI18n } from '../../stores/i18nStore';
+import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { getZoneWebUrl } from '../../services/webHandoff';
+import { MY_IMPORT_STEPS, MY_IMPORT_PROMISES } from '../../services/myImportWords';
+
+export function MyImportScreen() {
+  const { t } = useI18n();
+  const styles = useThemedStyles(makeStyles);
+  const navigation = useNavigation<any>();
+  const webUrl = getZoneWebUrl('my', 'import');
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="my-import-screen">
+      <Text style={styles.title} accessibilityRole="header">{t({ en: 'Bring your memory over', zh: '把记忆带过来' })}</Text>
+      <Text style={styles.muted}>
+        {t({
+          en: 'Bring what other AI apps already know about you to your Agent, so you do not start from nothing.',
+          zh: '把你在别的 AI 里已经说过的偏好和记忆带到你的 Agent 身上，不用从头再说一遍。',
+        })}
+      </Text>
+      <View style={styles.card} testID="my-import-steps">
+        {MY_IMPORT_STEPS.map((step, index) => (
+          <Text key={step.zh} style={styles.step}>
+            {`${index + 1}. ${t(step)}`}
+          </Text>
+        ))}
+      </View>
+      <View style={styles.card} testID="my-import-promises">
+        {MY_IMPORT_PROMISES.map((line) => (
+          <Text key={line.zh} style={styles.detail}>
+            {t(line)}
+          </Text>
+        ))}
+      </View>
+      {webUrl ? (
+        <TouchableOpacity style={styles.primary} onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" testID="my-import-web">
+          <Text style={styles.primaryText}>{t({ en: 'Bring it over on the web', zh: '到网页上带入' })}</Text>
+        </TouchableOpacity>
+      ) : null}
+      <Text style={styles.muted}>{t({ en: 'You may need to sign in again on the web.', zh: '网页那边可能要重新登录。' })}</Text>
+      <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('MemoryManagement')} accessibilityRole="button" testID="my-import-memory">
+        <Text style={styles.buttonText}>{t({ en: 'See what is in memory', zh: '看已经记住的' })}</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}
+
+const makeStyles = (c: Palette) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: c.bgPrimary },
+    content: { padding: 20, gap: 12, paddingBottom: 20 + GLOBAL_PTT_SCROLL_INSET },
+    title: { color: c.textPrimary, fontSize: 24, fontWeight: '800' },
+    muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
+    card: { backgroundColor: c.bgCard, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 },
+    step: { color: c.textPrimary, fontSize: 14, lineHeight: 20 },
+    detail: { color: c.textSecondary, fontSize: 13, lineHeight: 19 },
+    primary: { minHeight: 48, paddingHorizontal: 18, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+    primaryText: { color: c.onAccent, fontSize: 15, fontWeight: '800' },
+    button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
+    buttonText: { color: c.textPrimary, fontSize: 14, fontWeight: '700' },
+  });

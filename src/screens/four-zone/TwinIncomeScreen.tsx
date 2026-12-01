@@ -28,9 +28,11 @@ import {
 import { getBuyerOrderWebUrl, getSellerOrderWebUrl, getTwinWebUrl, isOrderRef } from '../../services/webHandoff';
 import { doneStepIds, newlyDoneSteps, orderEscrowTimeline, type TimelineStepId } from '../../services/twinOrderTimeline';
 import { TwinOrderProgress, TwinOrderTimeline } from './TwinOrderTimeline';
+import { TwinIncomeLedger } from './TwinIncomeLedger';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { formatDuration, formatMoney, type OrderSellerView } from '../../../shared/types/order-escrow-view';
 import type { OrderKindV1, OrderStatusV1 } from '../../../shared/types/order-escrow';
 
@@ -198,6 +200,7 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
           ) : null}
         </View>
       ) : null}
+      <TwinIncomeLedger agentRef={sellerAgentRef} agentAccountId={agentAccountId} />
       {state.kind === 'ready' && orders.length === 0 ? (
         <Text style={styles.muted} testID="twin-income-empty">
           {t({ en: 'Your twin has not taken an order yet.', zh: '分身还没有接过单。' })}
@@ -336,7 +339,7 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 18, paddingBottom: 48, gap: 14 },
+    content: { padding: 18, paddingBottom: 48 + GLOBAL_PTT_SCROLL_INSET, gap: 14 },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800' },
     notice: { backgroundColor: c.bgCard, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: c.warning, gap: 4 },
     noticeText: { color: c.textSecondary, fontSize: 13, lineHeight: 19 },

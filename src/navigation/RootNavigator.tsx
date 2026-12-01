@@ -10,6 +10,7 @@
  * here; it will be removed in Sprint D.
  */
 import React from 'react';
+import { Pressable, Text } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../stores/authStore';
 import { AuthStackParamList, RootStackParamList } from './types';
@@ -22,6 +23,7 @@ import { InboxScreen } from '../screens/inbox/InboxScreen';
 import { GlobalScanScreen } from '../screens/scan/GlobalScanScreen';
 import { ZoneUnavailableScreen } from '../screens/four-zone/ZoneUnavailableScreen';
 import { SoulBirthHost } from '../components/onboarding/SoulBirthHost';
+import { sheetPageLayout } from '../components/ScreenShell';
 import { useI18n } from '../stores/i18nStore';
 import { useTheme } from '../theme/useTheme';
 
@@ -57,6 +59,8 @@ export function RootNavigator() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isGuest = useAuthStore((s) => s.isGuest);
   const hasCompletedOnboarding = useAuthStore((s) => s.hasCompletedOnboarding);
+  const { t } = useI18n();
+  const { colors: palette } = useTheme();
 
   // 首启体验(2026-06 调整): 恢复经典登录页作为启动入口。
   //   决策回滚 — 拍照生成3D的 FirstScan 首启"wow"效果不及预期, 改回品牌登录页。
@@ -73,41 +77,71 @@ export function RootNavigator() {
   //   供游客在 Main 内登录用,见 WorldCharacterCard/CoRaisingLanding 等),当前聚焦的 `Auth`
   //   路由被原样保留 → 导航器不会自动切到 `Main`,于是停在 AuthCallbackScreen。
   //   setAuth 已正确置 isAuthenticated=true,但导航树没跟着切。
-  //   修复 —— 给 Navigator 一个随「登录态边界」变化的 key:跨越 未登录↔已登录/游客 边界时
-  //   整棵导航器重挂载,从 initialRoute(已登录分支首屏 = Main)干净进入,彻底绕开
-  //   reconcile-保留-Auth 的坑。`Auth` 在两分支仍同名,所有 navigate('Auth') 调用点不受影响
-  //   (游客在 Main 内仍可弹出 Auth 模态登录)。游客→正式登录(key 不变, 同为 'app-main')不
-  //   重挂载, 不打断游客当前导航。
+  //   修复 —— 两个分支各包一层 `Root.Group`,它的 `navigationKey` 随「登录态边界」变化:跨越
+  //   未登录↔已登录/游客 边界时,React Navigation 把 key 变了的 route(含 `Auth`)从栈里移掉,
+  //   栈空了就从新分支的首屏(Main / Auth)进入。`Auth` 在两分支仍同名,所有 navigate('Auth')
+  //   调用点不受影响(游客在 Main 内仍可弹出 Auth 模态登录)。游客→正式登录(同为 'app-main')
+  //   不动栈, 不打断游客当前导航。
+  //   不要给 Root.Navigator 本身加会变的 key:整棵重挂载时原生那层会留着旧页面。557 在模拟器上
+  //   点「先逛逛」后 React 已切到主页,屏幕上还是登录页(11-21 Q-1)。
   const rootBranchKey = isAuthenticated || isGuest ? 'app-main' : 'app-auth';
   return (
     <>
-      <Root.Navigator key={rootBranchKey} id={undefined} screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Root.Navigator id={undefined} screenOptions={{ headerShown: false, animation: 'fade' }}>
         {!isAuthenticated && !isGuest ? (
-          <>
+          <Root.Group navigationKey={rootBranchKey}>
             <Root.Screen name="Auth" component={AuthNavigator} />
             <Root.Screen
               name="FirstScan"
               component={FirstScanScreen}
               options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
             />
-          </>
+          </Root.Group>
         ) : (
-          <>
+          <Root.Group navigationKey={rootBranchKey}>
             <Root.Screen name="Main" component={MainTabNavigator} />
             <Root.Screen
               name="Auth"
               component={AuthNavigator}
               options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              // A guest who signs in here goes back to the page they came from: the new key takes the sheet off the stack.
+              navigationKey={isAuthenticated ? 'auth-sheet-signed-in' : 'auth-sheet-guest'}
             />
             <Root.Screen
               name="Inbox"
               component={InboxScreen}
               options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              // M-01: on Android this page covers the whole display and its title sat under the status bar.
+              layout={sheetPageLayout}
             />
             <Root.Screen
               name="Scan"
               component={GlobalScanScreen}
-              options={{ presentation: 'modal' }}
+              // M-50: opened by `agentrix://scan` (the web page's 打开 App 扫一扫) this page had no title bar and no way
+              // back, and its two tabs sat under the status bar. It gets the same bar as 我的 → 设备 → 扫一扫.
+              options={({ navigation }) => ({
+                presentation: 'modal',
+                headerShown: true,
+                title: t({ en: 'Scan & Create', zh: '扫描与生成' }),
+                headerStyle: { backgroundColor: palette.bgPrimary },
+                headerTintColor: palette.textPrimary,
+                headerShadowVisible: false,
+                // Opened cold by the link there is nothing under this page to go back to: 关闭 goes to the home tabs.
+                headerLeft: navigation.canGoBack()
+                  ? undefined
+                  : () => (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t({ en: 'Close', zh: '关闭' })}
+                        onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Main' }] })}
+                        hitSlop={12}
+                        // C-83 #5 ⑦: Android puts the title right after this, and it read 「关闭扫描与生成」.
+                        style={{ marginRight: 20 }}
+                      >
+                        <Text style={{ color: palette.textPrimary, fontSize: 17 }}>{t({ en: 'Close', zh: '关闭' })}</Text>
+                      </Pressable>
+                    ),
+              })}
             />
             {/* M1: honest notice for catalog tabs not built on the phone yet. */}
             <Root.Screen
@@ -115,7 +149,7 @@ export function RootNavigator() {
               component={ZoneUnavailableScreen}
               options={{ presentation: 'modal' }}
             />
-          </>
+          </Root.Group>
         )}
       </Root.Navigator>
 

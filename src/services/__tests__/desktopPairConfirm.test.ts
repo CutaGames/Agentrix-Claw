@@ -40,16 +40,30 @@ describe('desktopPairConfirmError', () => {
   });
 });
 
-describe('the scan screens stop retrying and ask for a sign-in', () => {
-  const read = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
+describe('the scan screens go through the one flow that asks first (M-48)', () => {
+  const root = path.resolve(__dirname, '..', '..');
+  const read = (...parts: string[]) => fs.readFileSync(path.resolve(root, ...parts), 'utf8');
+  const sources = (dir: string): string[] =>
+    fs.readdirSync(path.resolve(root, dir), { withFileTypes: true }).flatMap((entry) => {
+      const rel = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === '__tests__' ? [] : sources(rel);
+      return /\.tsx?$/.test(entry.name) ? [rel] : [];
+    });
+
   it.each([
     ['screens/me/ScanScreen.tsx'],
     ['screens/onboarding/LocalDeployScreen.tsx'],
   ])('%s', (file) => {
-    const source = read(...file.split('/'));
-    expect(source).toMatch(/if \(isDesktopPairSignInRequiredError\((e|error)\)\) break;/);
-    expect(source).toMatch(/if \(lastErr && isDesktopPairSignInRequiredError\(lastErr\)\) \{/);
-    expect(source).toContain('请重新登录后再扫码。');
+    expect(read(...file.split('/'))).toContain('signInComputerFromCode(code, t, { confirm: confirmDesktopPairWithApiBase })');
+  });
+
+  it('no screen confirms a sign-in code itself, which would skip the question; the retries and "sign in again" live in the flow', () => {
+    const screens = sources('screens');
+    expect(screens.length).toBeGreaterThan(50);
+    expect(screens.filter((file) => /confirmDesktopPair(WithApiBase)?\(/.test(read(file)))).toEqual([]);
+    const flow = read('services', 'desktopPairSignIn.ts');
+    expect(flow).toMatch(/if \(isDesktopPairSignInRequiredError\(error\)\) break;/);
+    expect(flow).toContain('请重新登录后再扫码。');
   });
 
   it('auth.ts reads the status for both confirm paths', () => {
@@ -57,5 +71,10 @@ describe('the scan screens stop retrying and ask for a sign-in', () => {
     expect(auth).toMatch(/throw desktopPairConfirmError\(res\.status, /);
     expect(auth).toMatch(/return confirmDesktopPairWithApiBase\(sessionId\);/);
     expect(auth).not.toMatch(/apiFetch<\{ success: boolean \}>\('\/auth\/desktop-pair\/confirm'/);
+  });
+
+  it('auth.ts sends the token to a scanned code\'s own address only over HTTPS (M-48)', () => {
+    const auth = read('services', 'auth.ts');
+    expect(auth).toMatch(/function isAgentrixHostedApiBase[^{]*\{[\s\S]*?if \(parsed\.protocol !== 'https:'\) \{\s*return false;\s*\}[\s\S]*?hostname\.endsWith\(AGENTRIX_HOST_SUFFIX\)/);
   });
 });

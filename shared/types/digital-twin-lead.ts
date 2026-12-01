@@ -147,11 +147,18 @@ export interface DigitalTwinLeadExportV1 {
   generatedAt: string;
 }
 
-function contactLooksValid(channel: DigitalTwinLeadChannelV1, value: string): boolean {
-  if (value.length > DIGITAL_TWIN_LEAD_CONTACT_MAX_CHARS || value.length < 3) return false;
-  if (channel === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-  if (channel === 'phone') return /^\+?[0-9][0-9 -]{5,}$/.test(value);
-  return !/[\r\n]/.test(value);
+export type DigitalTwinLeadContactProblemV1 = 'too_long' | 'too_short' | 'email_format' | 'phone_format' | 'line_break';
+
+/**
+ * Why a trimmed contact would be refused, or null when it is taken. The submit decoder refuses exactly these; the
+ * Visitor's form checks the same rule before sending so it can say what to fix.
+ */
+export function digitalTwinLeadContactProblemV1(channel: DigitalTwinLeadChannelV1, value: string): DigitalTwinLeadContactProblemV1 | null {
+  if (value.length > DIGITAL_TWIN_LEAD_CONTACT_MAX_CHARS) return 'too_long';
+  if (value.length < 3) return 'too_short';
+  if (channel === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : 'email_format';
+  if (channel === 'phone') return /^\+?[0-9][0-9 -]{5,}$/.test(value) ? null : 'phone_format';
+  return /[\r\n]/.test(value) ? 'line_break' : null;
 }
 
 export function decodeDigitalTwinLeadSubmitCommandV1(input: unknown): DigitalTwinDecodeResultV1<DigitalTwinLeadSubmitCommandV1> {
@@ -162,7 +169,7 @@ export function decodeDigitalTwinLeadSubmitCommandV1(input: unknown): DigitalTwi
     return fail('invalid_shape', ['contact']);
   }
   const value = input.contact.value.trim();
-  if (!contactLooksValid(input.contact.channel, value)) return fail('invalid_shape', ['contact.value']);
+  if (digitalTwinLeadContactProblemV1(input.contact.channel, value) !== null) return fail('invalid_shape', ['contact.value']);
   if (input.consentAccepted !== true) return fail('invalid_shape', ['consentAccepted must be true']);
   if (input.consentCopyVersion !== DIGITAL_TWIN_LEAD_CONSENT_COPY_V1.version) return fail('invalid_shape', ['consentCopyVersion']);
   let message: string | undefined;

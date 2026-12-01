@@ -7,6 +7,7 @@ import { useNavigation } from '@react-navigation/native';
 import { colors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/authStore';
 import { mapRawInstance } from '../../services/auth';
+import { refreshResolvedModel } from '../../services/instanceResolvedModel';
 import { provisionCloudAgent, getInstanceById } from '../../services/openclaw.service';
 import { themedStyles } from '../../theme/useTheme';
 
@@ -67,6 +68,7 @@ export function CloudDeployScreen() {
       });
       addInstance(instance);
       setActiveInstance(instance.id);
+      void refreshResolvedModel(instance.id);
       setInstanceUrl(instance.instanceUrl);
       setDeployedInstanceId(instance.id);
       setWizardStep('done');

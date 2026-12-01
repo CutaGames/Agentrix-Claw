@@ -8,7 +8,7 @@
  * 从而与 first_words / first_task 共享同一会话级:
  *   - 模板音频缓存(同句二次播报不重复合成,R3.8)
  *   - 同会话合成限频闸(连续多次触发播报时限频以控成本,R9.8 / C6)
- *   - 失败/超时降级文字(永不抛错、不卡 UI)
+ *   - 失败/超时先改用手机自带朗读,用不了再降级文字(永不抛错、不卡 UI)
  *
  * 不新建 TTS 引擎、不改 useVoiceSession;仅把 Companion 面板里「朗读这条回复」这一
  * 显式语音入口接到既有的限频播报器上。
@@ -26,7 +26,7 @@ export interface SpeakCompanionReplyOptions {
 
 /**
  * 朗读一条 Companion 助手回复。永不抛错;返回本次结果
- * (played / cached / throttled / degraded)。重复或高频调用会被
+ * (played / cached / device / throttled / degraded)。重复或高频调用会被
  * ttsSpeaker 的同会话限频闸丢弃并降级(R9.8)。
  */
 export async function speakCompanionReply(

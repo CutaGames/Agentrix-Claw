@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, ScrollView, TextInput, Image,
+  View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, ScrollView, TextInput, Image, AppState, Linking,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -8,8 +8,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { colors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
+import { askCameraOnOpen, cameraAccess } from '../../utils/cameraAccess';
 import { confirmDesktopPairWithApiBase, bindOpenClaw, mapRawInstance } from '../../services/auth';
-import { isDesktopPairSignInRequiredError } from '../../services/desktopPairConfirm';
+import { desktopPairPlatformLabel, looksLikeDesktopPairCode, readDesktopPairCode, signInComputerFromCode } from '../../services/desktopPairSignIn';
 import { registerLocalRelayAgent } from '../../services/openclaw.service';
 import {
   getPetTask,
@@ -82,7 +83,7 @@ export function ScanScreen() {
   const { t } = useI18n();
   const { addInstance, setActiveInstance } = useAuthStore.getState();
 
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [mode, setMode] = useState<ScreenMode>('qr');
   const [scanned, setScanned] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -96,11 +97,21 @@ export function ScanScreen() {
   const [petTaskStatus, setPetTaskStatus] = useState<string | null>(null);
   const [recentTasks, setRecentTasks] = useState<PetTaskSummary[]>([]);
 
+  // Android shows the camera dialog at most twice; after that only system settings can change the answer
+  // (utils/cameraAccess), and that can happen while this page is open, so the answer is read again on return.
+  const askedOnOpen = React.useRef(false);
   React.useEffect(() => {
-    if (!permission?.granted) {
-      requestPermission();
-    }
-  }, [permission?.granted, requestPermission]);
+    if (askedOnOpen.current || !permission) return;
+    askedOnOpen.current = true;
+    if (askCameraOnOpen(permission)) void requestPermission();
+  }, [permission, requestPermission]);
+
+  React.useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void getPermission();
+    });
+    return () => subscription.remove();
+  }, [getPermission]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -265,57 +276,19 @@ export function ScanScreen() {
     try {
       const scanText = data.trim();
 
-      // ── 1) Desktop / Web pair QR ──
-      if (scanText.includes('agentrix.top/pair') || scanText.includes('platform=desktop') || scanText.includes('platform=web')) {
-        const pairUrl = new URL(scanText);
-        const pairSession = pairUrl.searchParams.get('session');
-        const platform = pairUrl.searchParams.get('platform') || 'desktop';
-        const pairApiBase = pairUrl.searchParams.get('api') || undefined;
-        if (!pairSession) throw new Error(t({ en: 'QR code missing session info.', zh: '二维码缺少会话信息。' }));
-
-        // Retry confirm up to 2 times with delay (session may still be propagating)
-        let lastErr: any;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await confirmDesktopPairWithApiBase(pairSession, pairApiBase);
-            lastErr = null;
-            break;
-          } catch (e: any) {
-            lastErr = e;
-            // REQ-backend-049: the phone's token is not a sign-in; retrying cannot help.
-            if (isDesktopPairSignInRequiredError(e)) break;
-            if (attempt < 2) {
-              await new Promise(r => setTimeout(r, 1000));
-            }
-          }
-        }
-        if (lastErr && isDesktopPairSignInRequiredError(lastErr)) {
-          throw new Error(
-            t({
-              en: 'Sign in again on this phone, then scan the code again.',
-              zh: '请重新登录后再扫码。',
-            }),
-          );
-        }
-        if (lastErr) {
-          const platformLabel = platform === 'web'
-            ? t({ en: 'Web', zh: '网页端' })
-            : t({ en: 'Desktop', zh: '桌面端' });
-          throw new Error(
-            t({
-              en: `${platformLabel} session expired or not found. Please refresh the QR code on ${platformLabel} and try again.`,
-              zh: `${platformLabel}会话已过期或不存在，请在${platformLabel}刷新二维码后重新扫描。`,
-            }),
-          );
+      // ── 1) Desktop / Web sign-in code: asks before signing that computer in (M-48) ──
+      if (looksLikeDesktopPairCode(scanText)) {
+        const code = readDesktopPairCode(scanText);
+        if ((await signInComputerFromCode(code, t, { confirm: confirmDesktopPairWithApiBase })) === 'cancelled') {
+          setProcessing(false);
+          return;
         }
 
-        const platformLabel = platform === 'web'
-          ? t({ en: 'Web', zh: '网页端' })
-          : t({ en: 'Desktop', zh: '桌面端' });
+        const platformLabel = desktopPairPlatformLabel(code.platform, t);
         Alert.alert(
           t({ en: 'Paired!', zh: '配对成功！' }),
           t({ en: `${platformLabel} is now logged in with your account.`, zh: `${platformLabel}已使用你的账号登录。` }),
-          [{ text: 'OK', onPress: () => navigation.goBack() }],
+          [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }],
         );
         setProcessing(false);
         return;
@@ -387,7 +360,7 @@ export function ScanScreen() {
         addInstance?.(instance);
         setActiveInstance?.(instance.id);
         Alert.alert(t({ en: 'Connected!', zh: '连接成功！' }), t({ en: 'Agent connected via relay.', zh: '智能体已通过中继连接。' }),
-          [{ text: 'OK', onPress: () => navigation.goBack() }]);
+          [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }]);
       } else {
         if (!parsedData.url) throw new Error(t({ en: 'QR code missing URL.', zh: '二维码缺少地址。' }));
         const result = await bindOpenClaw({
@@ -403,7 +376,7 @@ export function ScanScreen() {
         addInstance?.(instance);
         setActiveInstance?.(instance.id);
         Alert.alert(t({ en: 'Connected!', zh: '连接成功！' }), t({ en: 'Agent connected.', zh: '智能体已连接。' }),
-          [{ text: 'OK', onPress: () => navigation.goBack() }]);
+          [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }]);
       }
     } catch (error: any) {
       Alert.alert(
@@ -416,18 +389,7 @@ export function ScanScreen() {
     }
   };
 
-  if (!permission?.granted) {
-    if (mode === 'qr') {
-      return (
-        <View style={styles.center}>
-          <Text style={styles.permText}>{t({ en: 'Camera permission required', zh: '需要相机权限' })}</Text>
-          <TouchableOpacity style={styles.permBtn} onPress={requestPermission}>
-            <Text style={styles.permBtnText}>{t({ en: 'Grant Permission', zh: '授予权限' })}</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    }
-  }
+  const access = cameraAccess(permission);
 
   return (
     <View style={styles.container}>
@@ -628,6 +590,28 @@ export function ScanScreen() {
             </View>
           )}
         </ScrollView>
+      ) : access !== 'granted' ? (
+        <View style={styles.center}>
+          {access === 'checking' ? (
+            <ActivityIndicator color={colors.accent} />
+          ) : (
+            <>
+              <Text style={styles.permText}>{t({ en: 'Camera permission required', zh: '需要相机权限' })}</Text>
+              {access === 'settings' ? (
+                <>
+                  <Text style={styles.permHint}>{t({ en: 'Turn on camera access in system settings.', zh: '在系统设置里打开相机权限' })}</Text>
+                  <TouchableOpacity testID="scan-camera-open-settings" style={styles.permBtn} onPress={() => void Linking.openSettings()}>
+                    <Text style={styles.permBtnText}>{t({ en: 'Open Settings', zh: '去系统设置' })}</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity testID="scan-camera-grant" style={styles.permBtn} onPress={() => void requestPermission()}>
+                  <Text style={styles.permBtnText}>{t({ en: 'Grant Permission', zh: '授予权限' })}</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
+        </View>
       ) : (
         <>
           <CameraView
@@ -666,6 +650,7 @@ const styles = themedStyles(() => StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   center: { flex: 1, backgroundColor: colors.bgPrimary, alignItems: 'center', justifyContent: 'center', padding: 24 },
   permText: { fontSize: 16, color: colors.textSecondary, marginBottom: 16 },
+  permHint: { fontSize: 14, color: colors.textMuted, marginTop: -8, marginBottom: 16, textAlign: 'center' },
   permBtn: { backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
   permBtnText: { color: colors.onAccent, fontWeight: '700', fontSize: 15 },
   modeSwitch: {
@@ -687,8 +672,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: colors.border,
   },
   modeChipActive: {
-    backgroundColor: '#12304d',
-    borderColor: colors.accent,
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   modeChipText: {
     textAlign: 'center',
@@ -697,7 +682,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 13,
   },
   modeChipTextActive: {
-    color: colors.textPrimary,
+    color: colors.onAccent,
   },
   petScrollContent: {
     paddingHorizontal: 16,
@@ -733,9 +718,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    backgroundColor: '#0d1e31',
+    backgroundColor: colors.bgSecondary,
     borderWidth: 1,
-    borderColor: '#1f4668',
+    borderColor: colors.border,
   },
   heroStatValue: {
     color: colors.textPrimary,
@@ -777,8 +762,8 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.bgSecondary,
   },
   choiceChipActive: {
-    borderColor: colors.accent,
-    backgroundColor: '#12304d',
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
   },
   choiceChipText: {
     color: colors.textSecondary,
@@ -786,7 +771,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '700',
   },
   choiceChipTextActive: {
-    color: colors.textPrimary,
+    color: colors.onAccent,
   },
   promptInput: {
     minHeight: 92,
@@ -831,7 +816,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#2f3746',
+    backgroundColor: colors.bgSecondary,
   },
   captureBadgeReady: {
     backgroundColor: 'rgba(16,185,129,0.16)',

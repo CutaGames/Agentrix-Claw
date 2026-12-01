@@ -29,6 +29,12 @@ export const INTRODUCTION_LANDING_COPY = {
     en: "A referral may be waiting for your approval, a client you referred may have had a reply, or a referrer may have sent a client your way. Referrals can't be handled on the phone yet, so please view them on the web.",
   },
   openWeb: { zh: '在网页上查看', en: 'View on web' },
+  // A5: in a build with the referral pages, for an owner the L9 list lets in, the phone handles it itself.
+  bodyInApp: {
+    zh: '可能是有转介等你批准，你转出的客户对方回复了，或有转介人把客户转给你。',
+    en: 'A referral may be waiting for your approval, a client you referred may have had a reply, or a referrer may have sent a client your way.',
+  },
+  openInApp: { zh: '去转介', en: 'Open referrals' },
   noTwin: {
     zh: '手机上还没有读到你的分身，请到网页上登录后查看。',
     en: 'Your twin has not loaded on this phone yet. Sign in on the web to view it.',

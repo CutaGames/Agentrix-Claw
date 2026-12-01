@@ -11,7 +11,9 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { TWIN_FIND_LIMITS_V0, twinFindIsDatingV0, type TwinFindConsentV0, type TwinFindIntroViewV0 } from '../../../shared/types/twin-find';
+import { TWIN_PERSON_A_FRIEND_V0, twinPersonNameV0 } from '../../../shared/types/twin-person-name';
 import { TwinFindError } from '../../services/twinFind';
 import { mobileTwinFindClient } from '../../services/twinFindSession';
 import { twinAskWhenWords } from '../../services/twinAskView';
@@ -30,6 +32,26 @@ import {
 type IntroRoute = RouteProp<{ TwinFindIntro: { bridgeId: string } }, 'TwinFindIntro'>;
 
 const L = TWIN_FIND_LIMITS_V0;
+
+// What stands in when there is no name (M-36): the friend introducing them, and the person looking, whom they may not know.
+const BRIDGE = { en: 'Your friend', zh: '介绍你的朋友' };
+const LOOKING = { en: 'The person looking', zh: '找人的人' };
+
+function introTitleWords(view: Pick<TwinFindIntroViewV0, 'bridgeName' | 'askerName'>): TwinFindWords {
+  const bridge = twinPersonNameV0(view.bridgeName, TWIN_PERSON_A_FRIEND_V0);
+  const asker = twinPersonNameV0(view.askerName, { en: 'a friend of theirs who is looking', zh: '在找人的朋友' });
+  return { en: `${bridge.en} would like to introduce you to ${asker.en}`, zh: `${bridge.zh}想把你介绍给${asker.zh}` };
+}
+
+function askingWords(askerName: string, topic: string): TwinFindWords {
+  const asker = twinPersonNameV0(askerName, { en: 'Their friend', zh: 'TA 的朋友' });
+  return { en: `${asker.en} is asking · ${topic}`, zh: `${asker.zh}在找人 · ${topic}` };
+}
+
+function seenByWords(askerName: string): TwinFindWords {
+  const asker = twinPersonNameV0(askerName, { en: 'the person looking', zh: LOOKING.zh });
+  return { en: `What ${asker.en} sees about you`, zh: `${asker.zh}看到的你` };
+}
 
 export function TwinFindIntroScreen() {
   const { t } = useI18n();
@@ -108,13 +130,15 @@ export function TwinFindIntroScreen() {
   const now = new Date();
   const topic = t(twinFindTopicWords(view.topic));
   const dating = twinFindIsDatingV0(view.topic);
+  const bridge = twinPersonNameV0(view.bridgeName, BRIDGE);
+  const looking = twinPersonNameV0(view.askerName, LOOKING);
   const open = view.status === 'open';
   const timeLeft = open ? twinFindTimeLeftWords(view.endsAt, now) : null;
 
   const agree = (): void => {
     const decoded = twinFindConsentFromForm(displayName, line, dating ? { adult } : undefined);
     if (decoded.ok === false) {
-      setProblem(twinFindProblemWords(decoded.reasonCode, decoded.field));
+      setProblem(twinFindProblemWords(decoded.reasonCode, decoded.field, { displayName, line }));
       return;
     }
     setProblem(null);
@@ -123,7 +147,7 @@ export function TwinFindIntroScreen() {
   const confirmDecline = (): void => {
     Alert.alert(
       t({ en: 'Say no to this introduction?', zh: '这次不被介绍？' }),
-      t({ en: `${view.bridgeName} is told it did not go ahead. ${view.askerName} is not told it was you.`, zh: `${view.bridgeName}会知道这次没有继续。${view.askerName}不会知道是你。` }),
+      t({ en: `${bridge.en} is told it did not go ahead. ${looking.en} is not told it was you.`, zh: `${bridge.zh}会知道这次没有继续。${looking.zh}不会知道是你。` }),
       [
         { text: t({ en: 'Go back', zh: '返回' }), style: 'cancel' },
         { text: t({ en: 'Say no', zh: '这次不了' }), style: 'destructive', onPress: () => consent.mutate({ decision: 'decline' }) },
@@ -133,7 +157,7 @@ export function TwinFindIntroScreen() {
   const confirmRevoke = (): void => {
     Alert.alert(
       t({ en: 'Take your agreement back?', zh: '撤回同意？' }),
-      t({ en: `${view.askerName} will no longer see your name and line.`, zh: `${view.askerName}就看不到你的称呼和那句话了。` }),
+      t({ en: `${looking.en} will no longer see your name and line.`, zh: `${looking.zh}就看不到你的称呼和那句话了。` }),
       [
         { text: t({ en: 'Keep it', zh: '先不撤' }), style: 'cancel' },
         { text: t({ en: 'Take it back', zh: '撤回' }), style: 'destructive', onPress: () => revoke.mutate() },
@@ -144,12 +168,12 @@ export function TwinFindIntroScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-find-intro-screen" keyboardShouldPersistTaps="handled">
       <Text style={styles.title} accessibilityRole="header">
-        {t({ en: `${view.bridgeName} would like to introduce you to ${view.askerName}`, zh: `${view.bridgeName}想把你介绍给${view.askerName}` })}
+        {t(introTitleWords(view))}
       </Text>
       <View style={styles.card}>
-        <Text style={styles.label}>{t({ en: `${view.askerName} is asking · ${topic}`, zh: `${view.askerName}在找人 · ${topic}` })}</Text>
+        <Text style={styles.label}>{t(askingWords(view.askerName, topic))}</Text>
         <Text style={styles.question}>{view.question}</Text>
-        {view.note ? <Text style={styles.muted}>{t({ en: `${view.bridgeName}: ${view.note}`, zh: `${view.bridgeName}说：${view.note}` })}</Text> : null}
+        {view.note ? <Text style={styles.muted}>{t({ en: `${bridge.en}: ${view.note}`, zh: `${bridge.zh}说：${view.note}` })}</Text> : null}
         <Text style={styles.muted} testID="twin-find-intro-when">
           {t(open ? (timeLeft ?? { en: 'Ending now', zh: '马上结束' }) : { en: 'Ended', zh: '已结束' })}
         </Text>
@@ -159,7 +183,7 @@ export function TwinFindIntroScreen() {
       </Text>
       {view.myDisplayName ? (
         <View style={styles.card} testID="twin-find-intro-mine">
-          <Text style={styles.label}>{t({ en: `What ${view.askerName} sees about you`, zh: `${view.askerName}看到的你` })}</Text>
+          <Text style={styles.label}>{t(seenByWords(view.askerName))}</Text>
           <Text style={styles.personLabel}>{view.myDisplayName}</Text>
           {view.myLine ? <Text style={styles.body}>{view.myLine}</Text> : null}
           {view.connectedAt ? <Text style={styles.muted}>{t(twinAskWhenWords(new Date(view.connectedAt), now))}</Text> : null}
@@ -230,7 +254,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 18, fontWeight: '800' },
     card: { padding: 14, borderRadius: 12, backgroundColor: c.bgCard, borderWidth: 1, borderColor: c.border, gap: 6 },
     question: { color: c.textPrimary, fontSize: 16, lineHeight: 23 },

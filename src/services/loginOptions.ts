@@ -131,3 +131,59 @@ export function frozenSignInText(error: unknown, language: 'zh' | 'en'): string 
   // `parseCallbackUrl` throws as a plain Error without a code.
   return error instanceof Error && isUserInactiveMessageV1(error.message) ? SESSION_USER_INACTIVE_SIGN_IN_TEXT_V1[language] : null;
 }
+
+/**
+ * Q-3 (11-21 walk-through): with no network a sign-in request waited for the system, about 80 s, then said
+ * "Network request failed" in English. The sign-in page's own requests give up after `SIGN_IN_TIMEOUT_MS` and say
+ * so in the app language (the screen shows an error's `localized` text first).
+ */
+export const SIGN_IN_TIMEOUT_MS = 15_000;
+
+export const SIGN_IN_UNREACHABLE_TEXT: { readonly en: string; readonly zh: string } = {
+  en: "Can't reach the server. Check your connection and try again.",
+  zh: '连不上服务器，请检查网络后再试。',
+};
+
+const SIGN_IN_UNREACHABLE_NAME = 'SignInUnreachableError';
+
+export function signInUnreachableError(): Error & { localized: { en: string; zh: string } } {
+  return Object.assign(new Error(SIGN_IN_UNREACHABLE_TEXT.en), { name: SIGN_IN_UNREACHABLE_NAME, localized: { ...SIGN_IN_UNREACHABLE_TEXT } });
+}
+
+/** No answer at all: no network, the server out of reach, or the request was stopped. An HTTP error has a status and is not this. */
+export function isSignInUnreachable(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if (typeof (error as { status?: unknown }).status === 'number') return false;
+  const name = (error as { name?: unknown }).name;
+  if (name === 'AbortError' || name === SIGN_IN_UNREACHABLE_NAME) return true;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === 'string' && /network request failed|failed to fetch|network error|aborted/i.test(message);
+}
+
+/**
+ * Runs one sign-in request with a deadline. The request gets an abort signal; at the deadline it is aborted and the
+ * caller gets `signInUnreachableError()` even if the transport ignores the signal. A network failure before the
+ * deadline becomes the same error; anything else (a 4xx or 5xx answer) passes through unchanged.
+ */
+export async function withSignInTimeout<T>(run: (signal: AbortSignal | undefined) => Promise<T>, timeoutMs: number = SIGN_IN_TIMEOUT_MS): Promise<T> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller?.abort();
+      reject(signInUnreachableError());
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([run(controller?.signal), deadline]);
+  } catch (error) {
+    throw isSignInUnreachable(error) ? signInUnreachableError() : error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** M-28: the password page offers the email code as the way out of a forgotten password, only when the server serves it. */
+export function emailCodeOffered(layout: LoginLayout): boolean {
+  return [...layout.primary, ...layout.more].some((method) => method.id === 'email_code');
+}

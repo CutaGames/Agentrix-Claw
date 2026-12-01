@@ -9,6 +9,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, Toucha
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   RELATIONSHIP_SOURCE_COPY_V1,
   RELATIONSHIP_TIERS_V1,
@@ -124,7 +125,7 @@ export function TwinRelationshipsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     card: { backgroundColor: c.bgCard, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },

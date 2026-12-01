@@ -7,7 +7,8 @@
  * exactly the route names used here; the tests check both sides agree.
  *
  * A tab that is not built yet opens the honest `ZoneUnavailable` notice
- * (5.6 "不可用就显示不可用") instead of a guessed screen.
+ * (5.6 "不可用就显示不可用") instead of a guessed screen. Lists on the phone
+ * leave such a tab out (`phoneBuiltTabs`, M-08); only links reach the notice.
  */
 import { NAV_CATALOG, NAV_ZONE_IDS, type NavDestination, type NavZoneId } from '../navCatalog';
 import { COMPOSIO_CONNECT_MOBILE_ENABLED } from '../../services/composioConnect';
@@ -36,13 +37,20 @@ export const FOUR_ZONE_HIDDEN_TAB_OPTIONS = {
   tabBarItemStyle: { display: 'none' },
 } as const;
 
+/**
+ * Back on the first page of a tab goes to the tab that was on screen before it (M-39 ②). The mic opens 伙伴 from any
+ * tab and 伙伴 comes first, so under bottom-tabs 7's default (`firstRoute`) nothing handled back there and Android
+ * closed the app, losing the page the person came from.
+ */
+export const FOUR_ZONE_TAB_BACK_BEHAVIOR = 'history' as const;
+
 /** Screens registered inside each zone's stack. */
 export const FOUR_ZONE_STACK_SCREENS: Readonly<Record<FourZoneTabRoute, readonly string[]>> = {
   Companion: ['CompanionHome'],
-  Matters: ['MattersHome', 'MattersDesktop'],
-  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome'],
+  Matters: ['MattersHome', 'MattersDesktop', 'MattersSchedule'],
+  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads'],
   // `My` reuses MeStackNavigator; these are its existing route names.
-  My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'WalletConnect', 'SovereigntyControlPlane', 'Subscribe', 'Settings'],
+  My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'WalletConnect', 'SovereigntyControlPlane', 'Subscribe', 'Settings', 'MyImport'],
 };
 
 export const ZONE_UNAVAILABLE_ROUTE = 'ZoneUnavailable' as const;
@@ -61,7 +69,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
   matters: {
     pending: { tab: 'Matters', screen: 'MattersHome' },
     goals: 'unavailable',
-    schedule: 'unavailable',
+    // A6 (IOS-4): is the calendar connected for the twin; connecting itself opens the web schedule panel.
+    schedule: { tab: 'Matters', screen: 'MattersSchedule' },
     'on-computer': { tab: 'Matters', screen: 'MattersDesktop' },
     ideas: 'unavailable',
   },
@@ -69,7 +78,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
     card: { tab: 'Twin', screen: 'TwinHome' },
     passport: { tab: 'Twin', screen: 'TwinPassport' },
     status: { tab: 'Twin', screen: 'TwinStatus' },
-    visitors: 'unavailable',
+    // M-14: the contacts Visitors left (M-15); the twin_lead, twin_digest and share_reply pushes open it.
+    visitors: { tab: 'Twin', screen: 'TwinLeads' },
     bookings: 'unavailable',
     services: 'unavailable',
     review: 'unavailable',
@@ -79,7 +89,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
   my: {
     home: { tab: 'My', screen: 'MyHome' },
     identity: { tab: 'My', screen: 'MemoryManagement' },
-    import: 'unavailable',
+    // A6 (IOS-5): what bringing memory over is, and the way into the web page that does it.
+    import: { tab: 'My', screen: 'MyImport' },
     // A9 / M1: native connected apps in builds with EXPO_PUBLIC_COMPOSIO_CONNECT=1; otherwise "not on the phone yet".
     connections: COMPOSIO_CONNECT_MOBILE_ENABLED ? { tab: 'My', screen: 'MyConnections' } : 'unavailable',
     // M1-k: computers + hardware in one list; pairing stays on ToyBinding.
@@ -103,6 +114,14 @@ export type FourZoneNavigation =
 
 export function fourZoneTarget(zone: NavZoneId, tab: string): ScreenTarget {
   return TAB_TARGETS[zone]?.[tab] ?? 'unavailable';
+}
+
+/**
+ * M-08: lists on the phone (事项, 我的) show only tabs that have a screen here, so no row
+ * opens the notice. Links to the other tabs still land on it.
+ */
+export function phoneBuiltTabs<T extends { id: string }>(zone: NavZoneId, tabs: readonly T[]): T[] {
+  return tabs.filter((tab) => fourZoneTarget(zone, tab.id) !== 'unavailable');
 }
 
 /** Navigation action for a catalog destination (deep link, push, share). */

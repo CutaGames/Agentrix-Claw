@@ -18,6 +18,7 @@ import { TwinOrderProgress, TwinOrderTimeline } from './TwinOrderTimeline';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { formatDuration, formatMoney, type OrderBuyerView } from '../../../shared/types/order-escrow-view';
 import type { OrderKindV1, OrderStatusV1 } from '../../../shared/types/order-escrow';
 
@@ -221,7 +222,7 @@ export function BuyerOrdersScreen({ route }: { route?: { params?: { ref?: string
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 18, paddingBottom: 48, gap: 14 },
+    content: { padding: 18, paddingBottom: 48 + GLOBAL_PTT_SCROLL_INSET, gap: 14 },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800' },
     notice: { backgroundColor: c.bgCard, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: c.warning, gap: 4 },
     noticeText: { color: c.textSecondary, fontSize: 13, lineHeight: 19 },

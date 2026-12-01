@@ -1,12 +1,13 @@
 import { describe, it, expect } from '@jest/globals';
 import type { TwinFindBridgeViewV0 } from '../../../shared/types/twin-find';
 import { TWIN_HUDDLE_FRIEND_ROUTES_V0, twinHuddleGuestRefV0 } from '../../../shared/types/twin-huddle';
-import { TWIN_FIND_MEET_HINT_WORDS, TWIN_FIND_MEET_WORDS, twinFindMeetOffer, twinFindMeetUnavailableWords, type TwinFindWords } from '../twinFindView';
+import { TWIN_FIND_ASKER_WORDS, TWIN_FIND_MEET_HINT_WORDS, TWIN_FIND_MEET_WORDS, twinFindMeetOffer, twinFindMeetUnavailableWords, type TwinFindWords } from '../twinFindView';
 import { twinHuddlePresetPeople, type TwinHuddleStartPreset } from '../twinHuddleView';
 
 const CJK = /[\u3400-\u9fff]/;
 const ASKER_REF = 'rel:bbbbbbbb-0000-4000-8000-000000000005';
 const CANDIDATE_REF = 'rel:bbbbbbbb-0000-4000-8000-000000000001';
+const FALLBACK = TWIN_FIND_ASKER_WORDS.zh;
 
 type MeetView = Pick<TwinFindBridgeViewV0, 'myState' | 'askerName' | 'picked' | 'meet'>;
 
@@ -31,7 +32,7 @@ function bilingual(words: TwinFindWords): void {
 
 describe('after an introduction went through: setting up a time for the three', () => {
   it('fills the plan with the two people, by the names the friend knows them by', () => {
-    expect(twinFindMeetOffer(CONNECTED, true)).toEqual({
+    expect(twinFindMeetOffer(CONNECTED, true, FALLBACK)).toEqual({
       kind: 'start',
       plan: {
         friends: [
@@ -44,22 +45,29 @@ describe('after an introduction went through: setting up a time for the three', 
   });
 
   it('gives the person reached by link a link place under the label the friend wrote', () => {
-    expect(twinFindMeetOffer(BY_LINK, true)).toEqual({ kind: 'start', plan: { friends: [{ ref: ASKER_REF, label: '小周' }], guestLabels: ['老张'] } });
+    expect(twinFindMeetOffer(BY_LINK, true, FALLBACK)).toEqual({ kind: 'start', plan: { friends: [{ ref: ASKER_REF, label: '小周' }], guestLabels: ['老张'] } });
+  });
+
+  it('puts the stand-in on the chip of a friend with no name, never a blank one (M-36)', () => {
+    expect(twinFindMeetOffer({ ...BY_LINK, askerName: '  ' }, true, FALLBACK)).toEqual({ kind: 'start', plan: { friends: [{ ref: ASKER_REF, label: '找人的朋友' }], guestLabels: ['老张'] } });
+    const unnamed = twinFindMeetUnavailableWords('asker', '');
+    expect(unnamed.zh).toBe('找人的朋友已经不在你分过档的人里，这里没法替你约。');
+    expect(unnamed.en.startsWith('Your friend no longer has a tier from you')).toBe(true);
   });
 
   it('shows nothing while the build has it off, before all three agreed, or when the server sent no people', () => {
-    expect(twinFindMeetOffer(CONNECTED, false)).toBeNull();
-    expect(twinFindMeetOffer({ ...CONNECTED, myState: 'offered' }, true)).toBeNull();
-    expect(twinFindMeetOffer({ ...CONNECTED, meet: undefined }, true)).toBeNull();
+    expect(twinFindMeetOffer(CONNECTED, false, FALLBACK)).toBeNull();
+    expect(twinFindMeetOffer({ ...CONNECTED, myState: 'offered' }, true, FALLBACK)).toBeNull();
+    expect(twinFindMeetOffer({ ...CONNECTED, meet: undefined }, true, FALLBACK)).toBeNull();
   });
 
   it("says who is missing when one of the two is no longer in the friend's list, instead of offering a plan for two", () => {
-    const noAsker = twinFindMeetOffer({ ...CONNECTED, meet: { askerRef: null, candidateRef: CANDIDATE_REF, candidateLabel: null } }, true);
+    const noAsker = twinFindMeetOffer({ ...CONNECTED, meet: { askerRef: null, candidateRef: CANDIDATE_REF, candidateLabel: null } }, true, FALLBACK);
     expect(noAsker).toEqual({ kind: 'unavailable', who: 'asker' });
-    const noCandidate = twinFindMeetOffer({ ...CONNECTED, meet: { askerRef: ASKER_REF, candidateRef: null, candidateLabel: null } }, true);
+    const noCandidate = twinFindMeetOffer({ ...CONNECTED, meet: { askerRef: ASKER_REF, candidateRef: null, candidateLabel: null } }, true, FALLBACK);
     expect(noCandidate).toEqual({ kind: 'unavailable', who: 'candidate' });
     // The asker gone and the other reached by link: still no plan, and it is the asker that is named.
-    expect(twinFindMeetOffer({ ...BY_LINK, meet: { askerRef: null, candidateRef: null, candidateLabel: '老张' } }, true)).toEqual({ kind: 'unavailable', who: 'asker' });
+    expect(twinFindMeetOffer({ ...BY_LINK, meet: { askerRef: null, candidateRef: null, candidateLabel: '老张' } }, true, FALLBACK)).toEqual({ kind: 'unavailable', who: 'asker' });
 
     const asker = twinFindMeetUnavailableWords('asker', '小周');
     const candidate = twinFindMeetUnavailableWords('candidate', '小周');
@@ -96,7 +104,8 @@ describe('a plan started with the people already filled in', () => {
       [ASKER_REF, '小周', true],
       [CANDIDATE_REF, '李师傅', true],
     ]);
-    expect(people[0].words.zh).toBe('对方的分身按日历回答');
+    // M-37: says what happens, not that the twin answered (the organizer cannot see that).
+    expect(people[0].words.zh).toBe('先由对方的分身按日历答，答不了的请本人选');
     expect(people[1].words.zh).toBe('已在 App 里请本人选');
   });
 

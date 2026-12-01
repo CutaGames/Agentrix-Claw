@@ -22,13 +22,20 @@ type RouteT = RouteProp<AuthStackParamList, 'AuthCallback'>;
  */
 const PROCEED_TO_MAIN_DELAY_MS = 700;
 
+type Words = { en: string; zh: string };
+const SIGNING_IN: Words = { en: 'Processing authentication...', zh: '正在登录…' };
+const SIGNED_IN: Words = { en: 'Authentication successful!', zh: '登录成功！' };
+const NOTHING_CAME_BACK: Words = { en: 'No authentication token received. Please try again.', zh: '没有收到登录结果，请再试一次。' };
+/** Only the sign-in errors (MobileHandoffError) carry text for people; the rest are English for developers. */
+const FAILED: Words = { en: 'Authentication failed. Please try again.', zh: '登录没有成功，请再试一次。' };
+
 export function AuthCallbackScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteT>();
   const { setAuth } = useAuthStore.getState();
   const { t } = useI18n();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [message, setMessage] = useState('Processing authentication...');
+  const [message, setMessage] = useState<Words>(SIGNING_IN);
 
   useEffect(() => {
     const processCallback = async () => {
@@ -47,7 +54,7 @@ export function AuthCallbackScreen() {
         if (handoffUrl) {
           await completeHandoffSignIn(handoffUrl);
           setStatus('success');
-          setMessage('Authentication successful!');
+          setMessage(SIGNED_IN);
           return;
         }
 
@@ -60,11 +67,11 @@ export function AuthCallbackScreen() {
           // 绝不能停在此屏,也不该退回 Login——直接前进到 Main(下方 success effect 兜底)。
           if (useAuthStore.getState().isAuthenticated) {
             setStatus('success');
-            setMessage('Authentication successful!');
+            setMessage(SIGNED_IN);
             return;
           }
           setStatus('error');
-          setMessage('No authentication token received. Please try again.');
+          setMessage(NOTHING_CAME_BACK);
           setTimeout(() => navigation.navigate('Login'), 2500);
           return;
         }
@@ -91,7 +98,7 @@ export function AuthCallbackScreen() {
           } catch { /* non-blocking */ }
 
           setStatus('success');
-          setMessage('Authentication successful!');
+          setMessage(SIGNED_IN);
           // success effect 会无条件前进到 Main(见下方 useEffect)。
         } else {
           throw new Error('Invalid response from server');
@@ -100,11 +107,11 @@ export function AuthCallbackScreen() {
         // 即便回调处理失败,只要此前已认证(token 已落地),仍前进到 Main 而非卡在此屏。
         if (useAuthStore.getState().isAuthenticated) {
           setStatus('success');
-          setMessage('Authentication successful!');
+          setMessage(SIGNED_IN);
           return;
         }
         setStatus('error');
-        setMessage((err?.localized && t(err.localized)) || err?.message || 'Authentication failed. Please try again.');
+        setMessage(err?.localized ?? FAILED);
         setTimeout(() => navigation.navigate('Login'), 2500);
       }
     };
@@ -133,7 +140,7 @@ export function AuthCallbackScreen() {
       {status === 'loading' && <ActivityIndicator size="large" color={colors.accent} />}
       {status === 'success' && <Text style={styles.successIcon}>✅</Text>}
       {status === 'error' && <Text style={styles.errorIcon}>❌</Text>}
-      <Text style={[styles.message, status === 'error' && { color: colors.error }]}>{message}</Text>
+      <Text style={[styles.message, status === 'error' && { color: colors.error }]}>{t(message)}</Text>
     </View>
   );
 }

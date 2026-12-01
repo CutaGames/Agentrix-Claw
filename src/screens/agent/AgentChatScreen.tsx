@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
-  FlatList, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Modal, ScrollView, Linking,
+  FlatList, Platform, ActivityIndicator, Alert, Modal, ScrollView, Linking,
   Dimensions, Animated,
 } from 'react-native';
 import { useRoute, useNavigation, useFocusEffect, RouteProp } from '@react-navigation/native';
@@ -11,14 +11,18 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/authStore';
+import { useOpenSignIn } from '../../components/SignInRequired';
 import { useSettingsStore, SUPPORTED_MODELS, type ModelOption, type LocalAiStatus } from '../../stores/settingsStore';
+import { modelDisplayLabel } from '../../utils/modelDisplayLabel';
+import { agentGreeting, agentTitleName } from '../../utils/agentDisplayName';
 import { streamProxyChatSSE, streamDirectClaude } from '../../services/realtime.service';
-import { getInstanceStatus, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
+import { findOwnCloudInstance, getInstanceStatus, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
 import { DeviceBridgingService } from '../../services/deviceBridging.service';
 import { buildCompanionChatContext } from '../../services/companionContext';
 import { API_BASE } from '../../config/env';
 import { useTokenQuota } from '../../hooks/useTokenQuota';
 import { useVoiceSession } from '../../hooks/useVoiceSession';
+import { ChatKeyboardShell } from '../../components/ChatKeyboardShell';
 import type { AgentStackParamList } from '../../navigation/types';
 import * as Haptics from 'expo-haptics';
 import { mmkv } from '../../stores/mmkvStorage';
@@ -28,7 +32,9 @@ import { VoiceOnboardingTooltip } from '../../components/VoiceOnboardingTooltip'
 import { ChatSessionTabs, loadSessions, saveSessions, MAX_SESSIONS, type ChatSession } from '../../components/ChatSessionTabs';
 import { ModelCatalogSheet, type ModelCatalogEntry } from '../../components/common/ModelCatalogSheet';
 import { uploadChatAttachment, apiFetch, syncLocalConversation, type UploadedChatAttachment } from '../../services/api';
+import { isNetworkFailure, withRequestDeadline } from '../../services/connectivity';
 import { mapRawInstance } from '../../services/auth';
+import { refreshResolvedModel } from '../../services/instanceResolvedModel';
 import { fetchLatestDesktopClipboard, type MobileDesktopClipboardSnapshot } from '../../services/desktopSync';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { addVoiceDiagnostic } from '../../services/voiceDiagnostics';
@@ -76,6 +82,7 @@ import { collectAutomationProposal } from '../../services/automationProposal';
 import { readChatRiskLabels, type ChatRiskLabels as ChatRiskLabelsData } from '../../services/chatRiskLabels';
 import { ChatRiskLabels } from '../../components/ChatRiskLabels';
 import { GLOBAL_PTT_ENABLED } from '../../services/pushToTalk';
+import { chatFailureText } from '../../../shared/types/chat-failure-text';
 import type { AutomationProposalV0 } from '../../../shared/types/agent-automation';
 import {
   extractConversationalCreate,
@@ -932,6 +939,10 @@ export function AgentChatScreen() {
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
+  const [provisionFailed, setProvisionFailed] = useState(false);
+  // A guest (「先逛逛」) has no account to make an Agent for; the welcome page offers sign-in instead (Q-5).
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
+  const openSignIn = useOpenSignIn();
   const [remoteClipboard, setRemoteClipboard] = useState<MobileDesktopClipboardSnapshot | null>(null);
 
   // Dynamic model list from backend (platform default + user's configured providers)
@@ -1001,7 +1012,7 @@ export function AgentChatScreen() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: t({ en: `Hi! I'm **${instanceName}**, your personal AI agent. What would you like to do next?`, zh: `你好！我是 **${instanceName}**，你的个人智能体。接下来想让我帮你做什么？` }),
+      content: agentGreeting(instanceName, t),
       createdAt: Date.now(),
     },
   ]);
@@ -1019,6 +1030,7 @@ export function AgentChatScreen() {
   const flatListRef = useRef<FlatList>(null);
   const cameraRef = useRef<any>(null);
   const isNearBottomRef = useRef(true);
+  const listHeightRef = useRef(0);
   const activeAssistantMessageIdRef = useRef<string | null>(null);
   const responseInterruptedRef = useRef(false);
   const streamChunkBufferRef = useRef<Map<string, string[]>>(new Map());
@@ -1102,7 +1114,8 @@ export function AgentChatScreen() {
   }, [isOffline]);
 
   useEffect(() => {
-    if (!token) {
+    // A guest holds a token too, but GET /desktop-sync/state answers 500 for a guest id (D-6, C-14).
+    if (!token || !signedIn) {
       setRemoteClipboard(null);
       return;
     }
@@ -1138,7 +1151,7 @@ export function AgentChatScreen() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [token]);
+  }, [token, signedIn]);
 
   // Auto-send queued messages when back online
   useEffect(() => {
@@ -2530,7 +2543,7 @@ export function AgentChatScreen() {
             },
             onDone: () => resolve(),
             onError: (err) => {
-              proxyFailureMessage = err || t({ en: 'Could not reach your agent.', zh: '连不上你的 Agent。' });
+              proxyFailureMessage = chatFailureText(err, language);
               resolve();
             },
           });
@@ -2566,7 +2579,7 @@ export function AgentChatScreen() {
               );
             }
           } catch (error: any) {
-            proxyFailureMessage = error?.message || proxyFailureMessage || t({ en: 'Your agent is not available right now.', zh: '你的 Agent 现在用不了。' });
+            proxyFailureMessage = error?.message ? chatFailureText(error.message, language) : proxyFailureMessage || t({ en: 'Your agent is not available right now.', zh: '你的 Agent 现在用不了。' });
           }
         }
       }
@@ -2603,7 +2616,7 @@ export function AgentChatScreen() {
               onDone: () => resolve(),
               onError: (err) => {
                 resetVoicePhaseAfterResponse();
-                appendToStreamingMessage(assistantMsgId, `⚠️ ${err || t({ en: 'Could not reach AI service. Check your connection.', zh: '无法连接 AI 服务，请检查网络后重试。' })}`);
+                appendToStreamingMessage(assistantMsgId, `⚠️ ${chatFailureText(err, language)}`);
                 resolve();
               },
             });
@@ -2645,10 +2658,7 @@ export function AgentChatScreen() {
       if (responseInterruptedRef.current) {
         return;
       }
-      const rawMsg = err?.message || '';
-      const friendlyMsg = rawMsg.includes('UnknownError') || rawMsg.includes('AI service error')
-        ? t({ en: 'AI service temporarily unavailable. Please try again or switch to another model.', zh: 'AI 服务暂时不可用，请重试或切换其他模型。' })
-        : rawMsg || t({ en: 'Something went wrong', zh: '发生了一些问题' });
+      const friendlyMsg = chatFailureText(err?.message, language);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
@@ -2852,7 +2862,7 @@ export function AgentChatScreen() {
           setMessages([{
             id: 'welcome',
             role: 'assistant',
-            content: t({ en: `Hi! I'm **${instanceName}**, your personal AI agent. What would you like to do next?`, zh: `你好！我是 **${instanceName}**，你的个人智能体。接下来想让我帮你做什么？` }),
+            content: agentGreeting(instanceName, t),
             createdAt: Date.now(),
           }]);
           // Update multi-session tracking
@@ -2890,7 +2900,7 @@ export function AgentChatScreen() {
         setMessages([{
           id: 'welcome',
           role: 'assistant',
-          content: t({ en: `Hi! I'm **${instanceName}**, your personal AI agent. What would you like to do next?`, zh: `你好！我是 **${instanceName}**，你的个人智能体。接下来想让我帮你做什么？` }),
+          content: agentGreeting(instanceName, t),
           createdAt: Date.now(),
         }]);
       }
@@ -2921,7 +2931,7 @@ export function AgentChatScreen() {
     setMessages([{
       id: 'welcome',
       role: 'assistant',
-      content: t({ en: `Hi! I'm **${instanceName}**, your personal AI agent. What would you like to do next?`, zh: `你好！我是 **${instanceName}**，你的个人智能体。接下来想让我帮你做什么？` }),
+      content: agentGreeting(instanceName, t),
       createdAt: Date.now(),
     }]);
     setInput('');
@@ -3025,18 +3035,28 @@ export function AgentChatScreen() {
 
   // Sprint 2: Auto-provision — when no agent instance exists, show friendly welcome
   const handleAutoProvision = useCallback(async () => {
-    if (provisioning) return;
+    if (provisioning || !signedIn) return;
     setProvisioning(true);
+    setProvisionFailed(false);
     try {
-      const result = await apiFetch<{ instance: any }>('/openclaw/auto-provision', { method: 'POST' });
-      if (result?.instance) {
-        const newInstance = mapRawInstance(result.instance, {
-          name: result.instance.name || 'My Agent',
-          instanceUrl: result.instance.instanceUrl || '',
-          deployType: (result.instance.deployType || 'cloud') as 'cloud' | 'local' | 'server' | 'existing',
+      // F-6 (C-15): a request left hanging when the network went spun for 40 s and more; now it gives up in time.
+      const instance: any = await withRequestDeadline(() => apiFetch<{ instance: any }>('/openclaw/auto-provision', { method: 'POST' }))
+        .then((result) => result?.instance ?? null)
+        .catch((error: unknown) => {
+          // An earlier request reached the server and lost only its answer: one cloud instance each, so this one is
+          // refused, and the instance already there is the one that was asked for.
+          if (isNetworkFailure(error)) throw error;
+          return findOwnCloudInstance();
+        });
+      if (instance) {
+        const newInstance = mapRawInstance(instance, {
+          name: instance.name || 'My Agent',
+          instanceUrl: instance.instanceUrl || '',
+          deployType: (instance.deployType || 'cloud') as 'cloud' | 'local' | 'server' | 'existing',
         });
         useAuthStore.getState().addInstance(newInstance);
         useAuthStore.getState().setActiveInstance(newInstance.id);
+        void refreshResolvedModel(newInstance.id);
         useAuthStore.getState().setOnboardingComplete();
         // If triggered by voice activation, go straight to chat with voice mode
         if (voiceModeRequested) {
@@ -3046,25 +3066,25 @@ export function AgentChatScreen() {
             voiceMode: true,
             duplexMode: true,
           });
-        } else {
-          // Navigate to skill pack for one-tap core skill installation
-          navigation.navigate('SkillPack');
         }
+        // Otherwise this page turns into the chat by itself: the store now has an active instance.
+      } else {
+        setProvisionFailed(true);
       }
-    } catch (err: any) {
-      // Fallback: navigate to manual deploy
-      navigation.navigate('DeploySelect');
+    } catch {
+      setProvisionFailed(true);
     } finally {
       setProvisioning(false);
     }
-  }, [provisioning, navigation, voiceModeRequested]);
+  }, [provisioning, signedIn, navigation, voiceModeRequested]);
 
   // Auto-trigger provisioning when arriving from floating ball voice activation
+  // (once: after a failure the page says so and the person taps to try again).
   useEffect(() => {
-    if (!activeInstance && !instanceId && voiceModeRequested && !provisioning) {
+    if (!activeInstance && !instanceId && voiceModeRequested && !provisioning && !provisionFailed) {
       void handleAutoProvision();
     }
-  }, [activeInstance, instanceId, voiceModeRequested, provisioning, handleAutoProvision]);
+  }, [activeInstance, instanceId, voiceModeRequested, provisioning, provisionFailed, handleAutoProvision]);
 
   // Sprint 1+2: No-instance welcome screen
   if (!activeInstance && !instanceId) {
@@ -3074,54 +3094,42 @@ export function AgentChatScreen() {
           <Text style={styles.welcomeEmoji}>{'🤖'}</Text>
           <Text style={styles.welcomeTitle}>{t({ en: 'Hi, I\'m your AI Agent!', zh: '你好，我是你的 AI 智能体！' })}</Text>
           <Text style={styles.welcomeSubtitle}>
-            {t({ en: 'Let me set up everything for you. One tap and we can start chatting.', zh: '让我帮你准备好一切，一键即可开始对话。' })}
+            {signedIn
+              ? t({ en: 'Let me set up everything for you. One tap and we can start chatting.', zh: '让我帮你准备好一切，一键即可开始对话。' })
+              : t({ en: 'Sign in, and one tap sets everything up so we can start chatting.', zh: '登录后，一键帮你准备好，就能开始对话。' })}
           </Text>
           <TouchableOpacity
             style={styles.welcomeBtn}
-            onPress={handleAutoProvision}
+            onPress={signedIn ? handleAutoProvision : openSignIn}
             disabled={provisioning}
+            accessibilityRole="button"
+            testID="agent-chat-welcome-start"
           >
             {provisioning ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.welcomeBtnText}>{t({ en: 'Get Started', zh: '立即开始' })}</Text>
+              <Text style={styles.welcomeBtnText}>{signedIn ? t({ en: 'Get Started', zh: '立即开始' }) : t({ en: 'Sign in', zh: '登录' })}</Text>
             )}
           </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.welcomeSecondaryBtn}
-            onPress={() => navigation.navigate('DeploySelect')}
-          >
-            <Text style={styles.welcomeSecondaryText}>{t({ en: 'Advanced Setup', zh: '高级配置' })}</Text>
-          </TouchableOpacity>
+          {provisionFailed ? (
+            <Text style={styles.welcomeSecondaryText} testID="agent-chat-welcome-failed">
+              {t({ en: 'It could not be set up just now. Please try again.', zh: '暂时没准备好，请再试一次。' })}
+            </Text>
+          ) : null}
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <KeyboardAvoidingView
-      testID="agent-chat-screen"
-      accessibilityLabel="agent-chat-screen"
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={88}
-    >
+    <ChatKeyboardShell testID="agent-chat-screen" style={styles.container}>
       {/* Simplified Chat toolbar */}
       <SafeAreaView edges={['top']} style={{ backgroundColor: colors.bgCard }}>
         <View style={styles.chatBar}>
-          {/* T7 r1 (10-16): the two 36 px icons get 4 px of touch margin on each side (44 px), and screen readers
-              hear words, not the test ids. */}
-          <TouchableOpacity
-            testID="agent-chat-drawer-button"
-            accessibilityRole="button"
-            accessibilityLabel={t({ en: 'Open the Agent list', zh: '打开 Agent 列表' })}
-            hitSlop={CHAT_BAR_HIT_SLOP}
-            onPress={() => { try { (navigation as any).openDrawer(); } catch {} }}
-            style={styles.chatBarBackBtn}
-          >
-            <Text style={styles.chatBarBackIcon}>{'☰'}</Text>
-          </TouchableOpacity>
-          <Text style={styles.chatBarTitle} numberOfLines={1}>🤖 {instanceName}</Text>
+          {/* An empty slot the size of the gear keeps the title centred; the ☰ that was here opened the retired
+              drawer (M-10). The gear gets 4 px of touch margin on each side (44 px) and a spoken name (T7 r1). */}
+          <View style={styles.chatBarSpacer} />
+          <Text style={styles.chatBarTitle} numberOfLines={1}>🤖 {agentTitleName(instanceName, t)}</Text>
           <TouchableOpacity
             testID="agent-chat-settings-button"
             accessibilityRole="button"
@@ -3154,7 +3162,7 @@ export function AgentChatScreen() {
       >
         <Text style={{ color: isLocalModelSelected ? '#f59e0b' : colors.accent, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
           {isLocalModelSelected ? '📱 ' : '☁️ '}
-          {resolvedModelLabel || availableModels.find((m) => m.id === effectiveModelId)?.label || effectiveModelId}
+          {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: 11, marginLeft: 4 }}>{'▾'}</Text>
       </TouchableOpacity>
@@ -3212,6 +3220,14 @@ export function AgentChatScreen() {
         contentContainerStyle={styles.messageList}
         showsVerticalScrollIndicator={false}
         onContentSizeChange={() => scrollToBottom(false, false)}
+        // Closing the keyboard makes the list taller, then the tab bar takes its place back after its slide-in and makes
+        // it shorter again; a shorter list keeps its offset, which hid the end of the last reply under the input bar.
+        onLayout={(event) => {
+          const { height } = event.nativeEvent.layout;
+          if (height === listHeightRef.current) return;
+          listHeightRef.current = height;
+          scrollToBottom(false, false);
+        }}
         onScroll={(event) => {
           const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
           const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
@@ -3224,6 +3240,9 @@ export function AgentChatScreen() {
         windowSize={5}
         removeClippedSubviews
         keyboardShouldPersistTaps="handled"
+        // C-89 #7 (iOS): after sending, the keyboard stayed over the tab bar and nothing closed it (iOS has no back key).
+        // Dragging the messages closes it.
+        keyboardDismissMode="on-drag"
         onStartReached={loadOlderMessages}
         onStartReachedThreshold={0.3}
         ListHeaderComponent={
@@ -3471,7 +3490,7 @@ export function AgentChatScreen() {
             testID="chat-text-input"
             accessibilityLabel="chat-text-input"
             style={styles.input}
-            placeholder={t({ en: `Message ${instanceName}...`, zh: `给 ${instanceName} 发消息…` })}
+            placeholder={t({ en: `Message ${agentTitleName(instanceName, t)}...`, zh: `给 ${agentTitleName(instanceName, t)} 发消息…` })}
             placeholderTextColor={colors.textMuted}
             value={input}
             onChangeText={setInput}
@@ -3738,7 +3757,7 @@ export function AgentChatScreen() {
                 style={styles.sheetModelBtn}
               >
                 <Text style={styles.sheetModelText} numberOfLines={1}>
-                  {resolvedModelLabel || availableModels.find((m) => m.id === effectiveModelId)?.label || effectiveModelId}
+                  {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
                 </Text>
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>›</Text>
               </TouchableOpacity>
@@ -3830,7 +3849,7 @@ export function AgentChatScreen() {
           </View>
         </TouchableOpacity>
       </Modal>
-    </KeyboardAvoidingView>
+    </ChatKeyboardShell>
   );
 }
 
@@ -4158,8 +4177,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 12,
   },
   chatBarTitle: { color: colors.textPrimary, fontWeight: '700', fontSize: 16, flex: 1, textAlign: 'center' },
-  chatBarBackBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  chatBarBackIcon: { color: colors.textPrimary, fontSize: 28, fontWeight: '300', marginTop: -2 },
+  chatBarSpacer: { width: 36, height: 36 },
   chatBarGearBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   chatBarGearIcon: { fontSize: 18 },
   chatBarCallBtn: {
@@ -4192,7 +4210,6 @@ const styles = themedStyles(() => StyleSheet.create({
     marginBottom: 12,
   },
   welcomeBtnText: { color: colors.onAccent, fontSize: 17, fontWeight: '700' },
-  welcomeSecondaryBtn: { paddingVertical: 10, paddingHorizontal: 20 },
   welcomeSecondaryText: { color: colors.textMuted, fontSize: 14 },
   // Settings Bottom Sheet
   settingsSheet: {

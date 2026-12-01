@@ -15,12 +15,11 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  RefreshControl,
   Switch,
   Alert,
   TextInput,
 } from 'react-native';
-import { useRoute, RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { colors } from '../../theme/colors';
 import { useI18n } from '../../stores/i18nStore';
@@ -37,6 +36,10 @@ import {
   TierName,
 } from '../../services/authorizationApi';
 import { fetchOnchainAuthOverview } from '../../services/onchainAuth.api';
+import { sovereigntyAccountId } from '../../services/sovereigntyAccount';
+import { authorizationAuditText, authorizationAuditTime } from '../../services/authorizationAuditText';
+import { PERMISSIONS_STOP_COPY, permissionsStopTarget } from '../../services/permissionsStopLink';
+import { useAuthStore } from '../../stores/authStore';
 
 const TIER_LABELS: Record<Exclude<TierName, 'custom'>, { en: string; zh: string }> = {
   readonly: { en: 'Read-only', zh: '只读观察' },
@@ -77,6 +80,7 @@ type ScreenRoute = RouteProp<MeStackParamList, 'SovereigntyControlPlane'>;
 export function SovereigntyControlPlaneScreen() {
   const { t } = useI18n();
   const route = useRoute<ScreenRoute>();
+  const navigation = useNavigation<any>();
   const paramId = route.params?.agentAccountId;
   const qc = useQueryClient();
   const [busyCap, setBusyCap] = useState<string | null>(null);
@@ -95,13 +99,16 @@ export function SovereigntyControlPlaneScreen() {
     enabled: !paramId,
     retry: false,
   });
-  const agentAccountId = paramId ?? resolveQuery.data;
+  const activeInstance = useAuthStore((state) => state.activeInstance);
+  const agentAccountId = sovereigntyAccountId(paramId, resolveQuery.data, activeInstance);
 
   const viewQuery = useQuery<AuthorizationView>({
     queryKey: ['authorizations', agentAccountId],
     queryFn: () => getAuthorizations(agentAccountId as string),
     enabled: !!agentAccountId,
     retry: false,
+    // C-89 #6: no pull-to-refresh on this page (the iOS back fix, MeStackNavigator.tsx); every opening reads it again.
+    refetchOnMount: 'always',
   });
 
   const auditQuery = useQuery({
@@ -192,7 +199,7 @@ export function SovereigntyControlPlaneScreen() {
     return (
       <View style={styles.center}>
         <Text style={styles.hint}>
-          {t({ en: 'No pet agent account found.', zh: '未找到主宠 agent 账户。' })}
+          {t({ en: 'There is no agent here yet. Make your twin first, then come back.', zh: '你还没有分身或 Agent，先到「分身」做一个再来。' })}
         </Text>
       </View>
     );
@@ -220,12 +227,24 @@ export function SovereigntyControlPlaneScreen() {
   const view = viewQuery.data;
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={
-        <RefreshControl refreshing={viewQuery.isFetching} onRefresh={() => viewQuery.refetch()} tintColor={colors.accent} />
-      }
-    >
+    <ScrollView style={styles.container}>
+      {/* C-85 #3 ①: the page is called 权限与急停, so it says where the stop is. */}
+      <View style={styles.stopCard} testID="permissions-stop-card">
+        <View style={{ flex: 1 }}>
+          <Text style={styles.stopTitle}>{t(PERMISSIONS_STOP_COPY.title)}</Text>
+          <Text style={styles.stopHint}>{t(PERMISSIONS_STOP_COPY.hint)}</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.stopButton}
+          onPress={() => navigation.navigate(...permissionsStopTarget())}
+          accessibilityRole="button"
+          accessibilityLabel={t(PERMISSIONS_STOP_COPY.button)}
+          testID="permissions-open-stop"
+        >
+          <Text style={styles.stopButtonText}>{t(PERMISSIONS_STOP_COPY.button)}</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* 权限档 */}
       <Text style={styles.sectionTitle}>{t({ en: 'Permission Tier', zh: '权限档' })}</Text>
       <View style={styles.tierRow}>
@@ -383,12 +402,8 @@ export function SovereigntyControlPlaneScreen() {
         ) : (
           (auditQuery.data || []).map((a) => (
             <View key={a.id} style={styles.auditRow}>
-              <Text style={styles.auditAction}>
-                {a.action}
-                {a.capKey ? ` · ${a.capKey}` : ''}
-                {a.decisionResult ? ` · ${a.decisionResult}` : ''}
-              </Text>
-              <Text style={styles.auditTime}>{new Date(a.createdAt).toISOString().slice(0, 16).replace('T', ' ')}</Text>
+              <Text style={styles.auditAction}>{t(authorizationAuditText(a, CAP_LABELS))}</Text>
+              <Text style={styles.auditTime}>{authorizationAuditTime(a.createdAt)}</Text>
             </View>
           ))
         )}
@@ -454,6 +469,11 @@ const styles = StyleSheet.create({
   tierChipTextActive: { color: colors.accent },
   customHint: { color: colors.textMuted, fontSize: 12, marginTop: 6 },
   limitsCard: { backgroundColor: colors.bgSecondary, borderRadius: 12, padding: 14 },
+  stopCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.bgSecondary, borderRadius: 12, padding: 14, marginTop: 16 },
+  stopTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  stopHint: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },
+  stopButton: { borderWidth: 1, borderColor: colors.accent, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  stopButtonText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   limitRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8 },
   limitLabel: { color: colors.textSecondary, fontSize: 14 },
   limitValue: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },

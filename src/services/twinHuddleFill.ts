@@ -23,6 +23,7 @@ import {
   twinHuddleFillGuestLinkV0,
   type TwinHuddleFillConflictCodeV0,
   type TwinHuddleFillDecisionV0,
+  type TwinHuddleFillGoneV0,
   type TwinHuddleFillInviteItemV0,
   type TwinHuddleFillInviteStateV0,
   type TwinHuddleFillInviteV0,
@@ -186,15 +187,88 @@ export function twinHuddleFillHeadcountWords(headcount: number): Words {
   return { en: headcount === 1 ? '1 person is coming so far' : `${headcount} people are coming so far`, zh: `现在确定来的有 ${headcount} 个人` };
 }
 
-/** Only once they are in: who started it. */
+/** Only once they are in: who started it. No line at all when there is no name for them (M-36). */
 export function twinHuddleFillOrganizerWords(invite: Pick<TwinHuddleFillInviteV0, 'initiatorName'>): Words | null {
-  if (invite.initiatorName === null) return null;
-  return { en: `Organized by ${invite.initiatorName}`, zh: `发起人：${invite.initiatorName}` };
+  const name = invite.initiatorName?.trim();
+  if (!name) return null;
+  return { en: `Organized by ${name}`, zh: `发起人：${name}` };
 }
 
 export type TwinHuddleFillAnswerDraft = { decision: 'come'; label: string } | { decision: 'decline' };
 
 export type TwinHuddleFillBringResult = { view: TwinHuddleFillViewV0; route: 'app' } | { view: TwinHuddleFillViewV0; route: 'link'; url: string };
+
+/** M-46 ⑤: 「先不用」 is asked first; the person cannot be taken in afterwards. */
+export const TWIN_HUDDLE_FILL_PASS_ASK = {
+  title: { en: 'Not this time?', zh: '这次不要这位？' },
+  message: { en: 'They cannot be taken in after this.', zh: '点了以后这一位就加不进来了，不能改回来。' },
+  keep: { en: 'Not yet', zh: '先不决定' },
+  pass: { en: 'Not this time', zh: '这次不用' },
+} as const;
+
+/** M-49 ①: taking back someone the organizer already said yes to is asked first. No one is told; the friend has to. */
+export const TWIN_HUDDLE_FILL_WITHDRAW_ASK = {
+  title: { en: 'Take them back?', zh: '撤回这一位？' },
+  message: {
+    en: 'The organizer has already said yes. Their place goes empty and the app tells nobody, so please tell them yourself.',
+    zh: '发起人已经点过头。撤回后这个位置就空了，平台不会通知任何人，请你自己告诉对方。',
+  },
+  keep: { en: 'Keep them', zh: '先不撤回' },
+  withdraw: { en: 'Take back', zh: '撤回' },
+} as const;
+
+/** M-46 ②: the organizer's grey line for someone who said yes and is gone: who brought them, and why they are not in. */
+export function twinHuddleFillGoneWords(person: Pick<TwinHuddleFillGoneV0, 'reason'>, broughtBy: string): Words {
+  return person.reason === 'passed'
+    ? { en: `Someone ${broughtBy} brought · not needed this time`, zh: `${broughtBy}带来的那位 · 这次没要` }
+    : { en: `Someone ${broughtBy} brought · not coming`, zh: `${broughtBy}带来的那位 · 不来了` };
+}
+
+/** M-46 ⑥: the hint about bringing people is for a fill that is still open; full or ended, the summary says enough. */
+export function twinHuddleFillShowsHint(view: Pick<TwinHuddleFillViewV0, 'fill'>): boolean {
+  return view.fill === null || view.fill.state === 'open';
+}
+
+/**
+ * M-42 ①: whom to offer when bringing someone. The organizer and whoever is in the plan already would only come back
+ * as a link and cost a try, so the ones the server names in `onPlan` are left out. An older server names nobody.
+ */
+export function twinHuddleFillPickable<T extends { friendRef: string }>(
+  friends: readonly T[] | undefined,
+  view: Pick<TwinHuddleFillViewV0, 'onPlan'>,
+): T[] | undefined {
+  if (!friends) return undefined;
+  const onPlan = new Set(view.onPlan ?? []);
+  return friends.filter((friend) => !onPlan.has(friend.friendRef));
+}
+
+/** The link just made to forward, and which of `mine` it is. */
+export interface TwinHuddleFillFreshLink {
+  url: string;
+  itemId: string | null;
+}
+
+export function twinHuddleFillFreshLink(outcome: TwinHuddleFillBringResult): TwinHuddleFillFreshLink | null {
+  if (outcome.route !== 'link') return null;
+  const links = outcome.view.mine.filter((item) => item.route === 'link');
+  return { url: outcome.url, itemId: links[links.length - 1]?.id ?? null };
+}
+
+/** M-42 ③: taking back the one the link belongs to takes the link away; when that is not known, any take-back does. */
+export function twinHuddleFillFreshAfterWithdraw(fresh: TwinHuddleFillFreshLink | null, withdrawnId: string): TwinHuddleFillFreshLink | null {
+  if (!fresh) return null;
+  return fresh.itemId === null || fresh.itemId === withdrawnId ? null : fresh;
+}
+
+/**
+ * C-74 #3 / C-77 #2 ③: the link to forward is only worth showing while the call is open and the one it was made for has not
+ * answered; once the call ended, or they said yes, a forwarded copy no longer works.
+ */
+export function twinHuddleFillFreshShown(fresh: TwinHuddleFillFreshLink | null, view: TwinHuddleFillViewV0): boolean {
+  if (!fresh || view.role !== 'bridge' || view.fill?.state !== 'open') return false;
+  const row = fresh.itemId === null ? view.mine.find((item) => item.route === 'link' && item.state === 'waiting') : view.mine.find((item) => item.id === fresh.itemId);
+  return row?.state === 'waiting';
+}
 
 export interface MobileTwinHuddleFillClient {
   get(huddleId: string): Promise<TwinHuddleFillViewV0>;

@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   DEVICE_ASSETS_MOBILE_FAILURE_COPY,
   DEVICE_ASSETS_STATUS_COPY,
@@ -153,7 +154,7 @@ export function MyThingsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10, paddingBottom: 40 },
+    content: { padding: 20, gap: 10, paddingBottom: 40 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800', marginBottom: 6 },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 8 },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },

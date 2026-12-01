@@ -4,12 +4,15 @@
  * gets a fresh link for someone who lost theirs. An invited person picks which times work, then says whether they are
  * coming.
  */
-import React, { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { twinViewPeopleNamed } from '../../services/twinPickablePeople';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_HUDDLE_BUDGET_LABELS_V0,
   TWIN_HUDDLE_KIND_LABELS_V0,
@@ -20,6 +23,7 @@ import {
   type TwinHuddleInvitedViewV0,
   type TwinHuddleReplyV0,
 } from '../../../shared/types/twin-huddle';
+import { TWIN_PERSON_A_FRIEND_V0, twinPersonNameV0 } from '../../../shared/types/twin-person-name';
 import { TwinHuddleError } from '../../services/twinHuddle';
 import { TWIN_HUDDLE_FILL_ENABLED } from '../../services/twinHuddleFill';
 import { TWIN_HUDDLE_MONEY_ENABLED } from '../../services/twinHuddleMoney';
@@ -29,26 +33,32 @@ import { TwinTelegramForward } from './TwinTelegramForward';
 import { TwinTelegramGroupCard } from './TwinTelegramGroupCard';
 import {
   TWIN_HUDDLE_ANSWER_WORDS,
-  TWIN_HUDDLE_ROUTE_WORDS,
   twinHuddleDeadlineWords,
   twinHuddleDietWords,
   twinHuddleFailureWords,
   twinHuddlePeopleLabels,
+  twinHuddlePersonLineWords,
   twinHuddlePicksFromAnswer,
   twinHuddleProposalWords,
   twinHuddleReplyFromPicks,
   twinHuddleShareWords,
   twinHuddleSlotWords,
   twinHuddleStatusWords,
+  twinHuddleChosenBannerWords,
+  twinHuddleMyAnswerHeading,
+  twinHuddleTwinAnswerNote,
   type TwinHuddlePicks,
   type TwinHuddleWords,
 } from '../../services/twinHuddleView';
+import { mobileTwinHuddlePlacesClient } from '../../services/twinHuddlePlacesSession';
 import { TwinHuddleChip } from './TwinHuddleChip';
 import { TwinHuddleFillCard } from './TwinHuddleFillCard';
 import { TwinHuddleMoneyCard } from './TwinHuddleMoneyCard';
 import { TwinHuddlePlacesCard } from './TwinHuddlePlacesCard';
 
-type DetailRoute = RouteProp<{ TwinHuddleDetail: { id: string } }, 'TwinHuddleDetail'>;
+// `section` (M-43): a notice or a row of 需要你 about the 「还缺人？」 card, or about the bookkeeping sheet that waits for my part,
+// opens the page on that card.
+type DetailRoute = RouteProp<{ TwinHuddleDetail: { id: string; section?: 'fill' | 'money' } }, 'TwinHuddleDetail'>;
 type HuddleView = TwinHuddleInitiatorViewV0 | TwinHuddleInvitedViewV0;
 
 interface PartProps<V extends HuddleView> {
@@ -66,9 +76,33 @@ const budgetWords = (details: { budget: TwinHuddleDetailsV0['budget'] }): TwinHu
 export function TwinHuddleDetailScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
-  const { id } = useRoute<DetailRoute>().params;
+  const { id, section } = useRoute<DetailRoute>().params;
   const queryClient = useQueryClient();
-  const plan = useQuery({ queryKey: ['twin-huddle', 'detail', id], queryFn: () => mobileTwinHuddleClient().get(id) });
+  const plan = useQuery({ queryKey: ['twin-huddle', 'detail', id], queryFn: () => mobileTwinHuddleClient().get(id), select: (view) => twinViewPeopleNamed(view, t) });
+  // M-43: the cards above 「还缺人？」 load one by one and push it down, so the page follows it until the person scrolls.
+  const scroll = useRef<ScrollView>(null);
+  const scrolled = useRef(false);
+  const landedAt = useRef<number | null>(null);
+  const landOnFill = (y: number): void => {
+    // Only when the card's place moved: it also reports a change of its own height, e.g. after the person tapped something in it.
+    if (scrolled.current || landedAt.current === y) return;
+    landedAt.current = y;
+    scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
+  };
+  // M-38: the place settled goes into the line at the top. Same key as TwinHuddlePlacesCard, so it is one read.
+  const stage = plan.data?.status;
+  const places = useQuery({
+    queryKey: ['twin-huddle', 'places', id, stage],
+    queryFn: () => mobileTwinHuddlePlacesClient().get(id),
+    retry: false,
+    enabled: TWIN_HUDDLE_PLACES_ENABLED && Boolean(plan.data?.chosen),
+  });
+  const { pulling, onPull } = useReadAgainOnFocus([
+    ['twin-huddle', 'detail', id],
+    ['twin-huddle', 'places', id],
+    ['twin-huddle', 'money', id],
+    ['twin-huddle', 'fill', id],
+  ]);
   const [problem, setProblem] = useState<TwinHuddleWords | null>(null);
 
   const onView = (view: HuddleView): void => {
@@ -104,21 +138,44 @@ export function TwinHuddleDetailScreen() {
   const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]);
   const needsMe = view.role === 'initiator' ? view.status === 'choosing' : view.canAnswer || view.canConfirm;
   const deadline = twinHuddleDeadlineWords(view.stageEndsAt, now);
+  const initiator = twinPersonNameV0(view.role === 'invited' ? view.initiatorName : '', TWIN_PERSON_A_FRIEND_V0);
+  const fillCard = TWIN_HUDDLE_FILL_ENABLED && view.status === 'settled' ? <TwinHuddleFillCard huddleId={id} people={view.role === 'initiator' ? view.people : undefined} /> : null;
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-detail-screen">
+    <ScrollView
+      ref={scroll}
+      onScrollBeginDrag={() => {
+        scrolled.current = true;
+      }}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />}
+      testID="twin-huddle-detail-screen" keyboardShouldPersistTaps="handled">
       <Text style={styles.title} accessibilityRole="header">
         {view.role === 'initiator'
           ? t({ en: `${kind} · you started it`, zh: `${kind} · 我发起的` })
-          : t({ en: `${view.initiatorName} invited you: ${kind}`, zh: `${view.initiatorName}约你${kind}` })}
+          : t({ en: `${initiator.en} invited you: ${kind}`, zh: `${initiator.zh}约你${kind}` })}
       </Text>
       <Text style={needsMe ? styles.alert : styles.muted}>
         {t(twinHuddleStatusWords({ role: view.role, status: view.status, needsMe }))}
         {deadline ? ` · ${t(deadline)}` : ''}
       </Text>
-      <DetailsCard details={view.details} now={now} />
+      {view.chosen ? (
+        <Text style={styles.cardTitle} testID="twin-huddle-chosen-banner">
+          {t(twinHuddleChosenBannerWords(view.status, view.chosen, places.data?.places.find((place) => place.chosen)?.label ?? null, now))}
+        </Text>
+      ) : null}
+      <DetailsCard details={view.details} now={now} chosen={view.chosen?.candidate ?? null} />
       {TWIN_HUDDLE_PLACES_ENABLED ? <TwinHuddlePlacesCard huddleId={id} stage={view.status} people={view.role === 'initiator' ? view.people : undefined} /> : null}
-      {TWIN_HUDDLE_MONEY_ENABLED && view.status === 'settled' ? <TwinHuddleMoneyCard huddleId={id} people={view.role === 'initiator' ? view.people : undefined} /> : null}
-      {TWIN_HUDDLE_FILL_ENABLED && view.status === 'settled' ? <TwinHuddleFillCard huddleId={id} people={view.role === 'initiator' ? view.people : undefined} /> : null}
+      {TWIN_HUDDLE_MONEY_ENABLED && view.status === 'settled' ? (
+        section === 'money' ? (
+          <View onLayout={(event) => landOnFill(event.nativeEvent.layout.y)}>
+            <TwinHuddleMoneyCard huddleId={id} people={view.role === 'initiator' ? view.people : undefined} />
+          </View>
+        ) : (
+          <TwinHuddleMoneyCard huddleId={id} people={view.role === 'initiator' ? view.people : undefined} />
+        )
+      ) : null}
+      {fillCard !== null && section === 'fill' ? <View onLayout={(event) => landOnFill(event.nativeEvent.layout.y)}>{fillCard}</View> : fillCard}
       {view.role === 'initiator' ? (
         <InitiatorPart view={view} now={now} onView={onView} onFail={onFail} />
       ) : (
@@ -133,15 +190,17 @@ export function TwinHuddleDetailScreen() {
   );
 }
 
-function DetailsCard({ details, now }: { details: TwinHuddleDetailsV0; now: Date }) {
+function DetailsCard({ details, now, chosen }: { details: TwinHuddleDetailsV0; now: Date; chosen: number | null }) {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.card}>
       <Text style={styles.label}>{t({ en: 'Times asked about', zh: '候选时间' })}</Text>
-      {details.candidates.map((slot) => (
-        <Text key={slot.startAt} style={styles.body}>
+      {details.candidates.map((slot, candidate) => (
+        // M-38: once a time is chosen, the list says which one.
+        <Text key={slot.startAt} style={chosen === null ? styles.body : candidate === chosen ? styles.cardTitle : styles.muted} testID={`twin-huddle-candidate-${candidate}`}>
           {t(twinHuddleSlotWords(slot, now))}
+          {candidate === chosen ? ` · ${t({ en: 'chosen', zh: '定的这个' })}` : ''}
         </Text>
       ))}
       <Text style={styles.muted}>{t(budgetWords(details))}</Text>
@@ -218,7 +277,7 @@ function InitiatorPart({ view, now, onView, onFail }: PartProps<TwinHuddleInitia
           <View key={person.ref} style={styles.personRow}>
             <View style={styles.grow}>
               <Text style={styles.body}>{person.label}</Text>
-              <Text style={styles.muted}>{t(TWIN_HUDDLE_ROUTE_WORDS[person.route])}</Text>
+              <Text style={styles.muted} testID={`twin-huddle-person-line-${person.ref}`}>{t(twinHuddlePersonLineWords(person))}</Text>
             </View>
             {open && person.route === 'link' ? (
               <TouchableOpacity
@@ -273,6 +332,8 @@ function InvitedPart({ view, now, onView, onFail }: PartProps<TwinHuddleInvitedV
     onError: onFail,
   });
   const busy = answer.isPending || confirm.isPending;
+  // M-37: says the twin filled nothing in when its scope left every time to the person.
+  const twinNote = twinHuddleTwinAnswerNote(view);
   const reply = twinHuddleReplyFromPicks(view.details.candidates.length, picks);
   const pick = (candidate: number, value: 'yes' | 'no'): void => setPicks({ ...picks, [candidate]: value });
   const send = (): void => {
@@ -284,9 +345,9 @@ function InvitedPart({ view, now, onView, onFail }: PartProps<TwinHuddleInvitedV
       {view.canAnswer ? (
         <View style={styles.section}>
           <Text style={styles.label}>{t({ en: 'Which times work for you?', zh: '哪些时间你行？' })}</Text>
-          {view.answeredBy === 'twin' ? (
-            <Text style={styles.muted}>
-              {t({ en: 'Your twin filled in what your calendar shows; the rest is up to you.', zh: '分身已按你的日历填了能答的，剩下的请你来选。' })}
+          {twinNote ? (
+            <Text style={styles.muted} testID="twin-huddle-twin-note">
+              {t(twinNote)}
             </Text>
           ) : null}
           {view.details.candidates.map((slot, candidate) => (
@@ -310,9 +371,7 @@ function InvitedPart({ view, now, onView, onFail }: PartProps<TwinHuddleInvitedV
       ) : null}
       {!view.canAnswer && view.myAnswer ? (
         <View style={styles.section}>
-          <Text style={styles.label}>
-            {t(view.answeredBy === 'twin' ? { en: 'Your twin answered from your calendar', zh: '分身按你的日历替你答了' } : { en: 'Your answer', zh: '你的回答' })}
-          </Text>
+          <Text style={styles.label}>{t(twinHuddleMyAnswerHeading(view))}</Text>
           {view.myAnswer.map((slot) => {
             const candidate = view.details.candidates[slot.candidate];
             return candidate ? (
@@ -365,7 +424,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     alert: { color: c.accent, fontSize: 14, fontWeight: '700' },

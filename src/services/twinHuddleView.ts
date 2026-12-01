@@ -7,6 +7,7 @@
 import {
   TWIN_HUDDLE_DIET_LABELS_V0,
   TWIN_HUDDLE_DIET_TAGS_V0,
+  TWIN_HUDDLE_KIND_LABELS_V0,
   TWIN_HUDDLE_LIMITS_V0,
   decodeTwinHuddleRequestV0,
   twinHuddleCandidatesValidV0,
@@ -16,9 +17,11 @@ import {
   type TwinHuddleDecodeResultV0,
   type TwinHuddleDietTagV0,
   type TwinHuddleFriendRouteV0,
+  type TwinHuddleInvitedViewV0,
   type TwinHuddleKindV0,
   type TwinHuddleListItemV0,
   type TwinHuddlePersonV0,
+  type TwinHuddleStatusV0,
   type TwinHuddleProfileV0,
   type TwinHuddleProposalV0,
   type TwinHuddleReasonCodeV0,
@@ -26,6 +29,7 @@ import {
   type TwinHuddleRequestV0,
   type TwinHuddleSlotAnswerV0,
 } from '../../shared/types/twin-huddle';
+import { TWIN_PERSON_A_FRIEND_V0, twinPersonNameV0 } from '../../shared/types/twin-person-name';
 import type { TwinPrechatSlotV0 } from '../../shared/types/twin-prechat';
 import { TWIN_HUDDLE_FAILURE_COPY, TwinHuddleError } from './twinHuddle';
 
@@ -183,8 +187,18 @@ export interface TwinHuddlePresetPerson {
   words: TwinHuddleWords;
 }
 
+/**
+ * M-37: the organizer cannot see whether a twin answered (backend-design §7: only who can come, never who said no or
+ * did not answer), so the twin route says what happens rather than claiming the twin did it: it answers what the
+ * calendar allows and the person picks the rest. A twin whose scope does not allow it answers nothing.
+ */
+const TWIN_ROUTE_WORDS: TwinHuddleWords = {
+  en: 'Their twin answers from their calendar first; they pick whatever it can’t',
+  zh: '先由对方的分身按日历答，答不了的请本人选',
+};
+
 const PRESET_ROUTE_WORDS: Readonly<Record<TwinHuddleFriendRouteV0, TwinHuddleWords>> = {
-  twin: { en: 'Their twin answers from their calendar', zh: '对方的分身按日历回答' },
+  twin: TWIN_ROUTE_WORDS,
   owner: { en: 'Asked in the app', zh: '已在 App 里请本人选' },
   link: { en: 'Picks by the link you forward', zh: '要你把链接转给对方' },
   pair_weekly_limit: { en: 'Not asked: the two of you have reached this week’s limit', zh: '没有去问：你和这位本周已经约满了' },
@@ -230,6 +244,15 @@ export function twinHuddleStatusWords(item: Pick<TwinHuddleListItemV0, 'role' | 
   }
 }
 
+/** A plan's line in 「待我处理」: an invited plan says who started it, as its page title does (M-36). */
+export function twinHuddleRowWords(item: Pick<TwinHuddleListItemV0, 'role' | 'kind' | 'status' | 'needsMe' | 'initiatorName'>): TwinHuddleWords {
+  const kind = TWIN_HUDDLE_KIND_LABELS_V0[item.kind];
+  const status = twinHuddleStatusWords(item);
+  if (item.role !== 'invited') return { en: `${kind.en} · ${status.en}`, zh: `${kind.zh} · ${status.zh}` };
+  const who = twinPersonNameV0(item.initiatorName, TWIN_PERSON_A_FRIEND_V0);
+  return { en: `${who.en} invited you: ${kind.en} · ${status.en}`, zh: `${who.zh}约你${kind.zh} · ${status.zh}` };
+}
+
 /** Words for any error from the twin huddle client; a field problem says what to fix. */
 export function twinHuddleFailureWords(error: unknown): TwinHuddleWords {
   if (!(error instanceof TwinHuddleError)) return TWIN_HUDDLE_FAILURE_COPY.unavailable;
@@ -246,10 +269,26 @@ export function twinHuddleDeadlineWords(stageEndsAt: string | null, now: Date): 
 
 /** How the initiator's twin reaches each person asked. */
 export const TWIN_HUDDLE_ROUTE_WORDS: Readonly<Record<TwinHuddlePersonV0['route'], TwinHuddleWords>> = {
-  twin: { en: 'Their twin answers from their calendar', zh: '对方的分身按日历回答' },
+  twin: TWIN_ROUTE_WORDS,
   owner: { en: 'Picks in the app', zh: '本人在 App 里选' },
   link: { en: 'Picks by link', zh: '用链接选' },
 };
+
+/**
+ * dev-queue 4 (owner 11-26): the organizer sees whether each person replied, never what they said. A time the twin left
+ * to them still counts as not replied. Null when an older server does not say.
+ */
+export function twinHuddleRepliedWords(person: Pick<TwinHuddlePersonV0, 'replied'>): TwinHuddleWords | null {
+  if (person.replied === undefined) return null;
+  return person.replied ? { en: 'Replied', zh: '回了' } : { en: 'Not replied yet', zh: '还没回' };
+}
+
+/** The line under each name in 「约了谁」: how they are asked, then whether they replied. */
+export function twinHuddlePersonLineWords(person: Pick<TwinHuddlePersonV0, 'route' | 'replied'>): TwinHuddleWords {
+  const route = TWIN_HUDDLE_ROUTE_WORDS[person.route];
+  const replied = twinHuddleRepliedWords(person);
+  return replied ? { en: `${route.en} · ${replied.en}`, zh: `${route.zh} · ${replied.zh}` } : route;
+}
 
 /** One time in an invited person's answer, from their own side. */
 export const TWIN_HUDDLE_ANSWER_WORDS: Readonly<Record<TwinHuddleAvailabilityV0, TwinHuddleWords>> = {
@@ -257,6 +296,47 @@ export const TWIN_HUDDLE_ANSWER_WORDS: Readonly<Record<TwinHuddleAvailabilityV0,
   no: { en: "Doesn't work", zh: '不行' },
   needs_owner: { en: 'Your twin left this to you', zh: '分身没答，等你来选' },
 };
+
+/**
+ * M-37: the twin answered, but left every time to the person — its scope does not let it answer for them (D-66 says
+ * so on the settings page). Then the page must not say it filled anything in.
+ */
+export function twinHuddleTwinLeftItAll(view: Pick<TwinHuddleInvitedViewV0, 'answeredBy' | 'myAnswer'>): boolean {
+  return view.answeredBy === 'twin' && (view.myAnswer ?? []).every((slot) => slot.value === 'needs_owner');
+}
+
+/** The line above an invited person's time picker, when their twin went first. Null when it did not. */
+export function twinHuddleTwinAnswerNote(view: Pick<TwinHuddleInvitedViewV0, 'answeredBy' | 'myAnswer'>): TwinHuddleWords | null {
+  if (view.answeredBy !== 'twin') return null;
+  return twinHuddleTwinLeftItAll(view)
+    ? { en: 'Your twin could not answer for you this time. Pick the times yourself.', zh: '分身这次没能替你答，请你自己选。' }
+    : { en: 'Your twin filled in what your calendar shows; the rest is up to you.', zh: '分身已按你的日历填了能答的，剩下的请你来选。' };
+}
+
+/** The heading over an answer that can no longer be changed. */
+export function twinHuddleMyAnswerHeading(view: Pick<TwinHuddleInvitedViewV0, 'answeredBy' | 'myAnswer'>): TwinHuddleWords {
+  if (view.answeredBy !== 'twin') return { en: 'Your answer', zh: '你的回答' };
+  return twinHuddleTwinLeftItAll(view)
+    ? { en: 'Your twin could not answer for you', zh: '分身没能替你答' }
+    : { en: 'Your twin answered from your calendar', zh: '分身按你的日历替你答了' };
+}
+
+/**
+ * M-38: once a time is chosen, the page says it first, with the place when one is settled:
+ * 「定了：明天 12:00–13:30 · Noodle」. The time used to come after the times asked about, the places and the bill.
+ */
+export function twinHuddleChosenBannerWords(
+  status: TwinHuddleStatusV0,
+  chosen: { slot: TwinPrechatSlotV0 },
+  place: string | null,
+  now: Date,
+): TwinHuddleWords {
+  const slot = twinHuddleSlotWords(chosen.slot, now);
+  const at = place ? { en: ` · ${place}`, zh: ` · ${place}` } : { en: '', zh: '' };
+  return status === 'settled'
+    ? { en: `Settled: ${slot.en}${at.en}`, zh: `定了：${slot.zh}${at.zh}` }
+    : { en: `The time chosen: ${slot.en}${at.en}`, zh: `选定的时间：${slot.zh}${at.zh}` };
+}
 
 /** The initiator's names for these refs, in the same order; refs no longer in the plan are left out. */
 export function twinHuddlePeopleLabels(refs: readonly string[], people: readonly TwinHuddlePersonV0[]): string[] {

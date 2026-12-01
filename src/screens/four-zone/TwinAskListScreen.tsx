@@ -1,16 +1,19 @@
 /**
  * TwinAskListScreen — 分身 → 问遍身边人 (twinAsk.ts). Only in builds with `EXPO_PUBLIC_TWIN_ASK=1`. The questions you asked or
- * were asked, newest first, each with how far it has got; a new question starts here.
+ * were asked, those waiting for your answer on top (M-30) and the rest newest first, each with how far it has got; a new
+ * question starts here.
  */
 import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
-import { TWIN_ASK_TOPIC_LABELS_V0, type TwinAskListItemV0 } from '../../../shared/types/twin-ask';
-import { mobileTwinAskClient } from '../../services/twinAskSession';
-import { twinAskFailureWords, twinAskSideWords, twinAskStatusWords, twinAskWhenWords } from '../../services/twinAskView';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { TWIN_ASK_TOPIC_LABELS_V0 } from '../../../shared/types/twin-ask';
+import { twinAskFailureWords, twinAskListInOrder, twinAskSideWords, twinAskStatusWords, twinAskWhenWords } from '../../services/twinAskView';
+import { twinAskListQuery } from './twinAskListQuery';
 
 type AskNavigation = {
   navigate(name: 'TwinAskStart' | 'TwinAskSettings'): void;
@@ -21,18 +24,13 @@ export function TwinAskListScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<AskNavigation>();
-  const asks = useInfiniteQuery({
-    queryKey: ['twin-ask', 'list'],
-    queryFn: ({ pageParam }) => mobileTwinAskClient().list(pageParam),
-    initialPageParam: undefined as string | undefined,
-    // The server sends at most one page per call and an empty page once nothing older is left.
-    getNextPageParam: (page: TwinAskListItemV0[]) => (page.length > 0 ? page[page.length - 1].createdAt : undefined),
-  });
-  const items = asks.data ? asks.data.pages.flat() : [];
+  const asks = useInfiniteQuery(twinAskListQuery);
+  const { pulling, onPull } = useReadAgainOnFocus([['twin-ask', 'list']]);
   const now = new Date();
+  const items = twinAskListInOrder(asks.data ? asks.data.pages.flat() : [], now.getTime());
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-list-screen">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />} testID="twin-ask-list-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Ask around', zh: '问遍身边人' })}</Text>
       <Text style={styles.muted}>
         {t({
@@ -94,7 +92,7 @@ export function TwinAskListScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     actions: { flexDirection: 'row', gap: 8, marginTop: 4 },

@@ -39,9 +39,9 @@ describe('需要你 says "nothing" once, without a dark banner', () => {
     expect(section).not.toMatch(/summary: \{ backgroundColor: p\.text/);
   });
 
-  it('the 待我处理 list keeps the one empty line, and 其他待批准 shows a count only above zero', () => {
+  it('the 待我处理 list keeps the one empty line, and the 通知 row shows a count only above zero', () => {
     expect(matters).toContain("{t({ en: 'Nothing is waiting for you.', zh: '没有要你处理的事。' })}");
-    expect(matters).toContain('value={approvalNotifications > 0 ? String(approvalNotifications) : undefined}');
+    expect(matters).toContain('value={unreadNotifications > 0 ? String(unreadNotifications) : undefined}');
   });
 });
 

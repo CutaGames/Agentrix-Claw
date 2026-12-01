@@ -1,6 +1,13 @@
 import { Audio } from 'expo-av';
 import * as Speech from 'expo-speech';
 
+/**
+ * Whether this app run has handed anything to the phone's own speech yet. Before that, `Speech.stop()` has nothing to stop
+ * but still makes expo-speech start the system speech engine, and expo-speech 14.0.8 can crash on Android while starting it
+ * (its init callback may run before the engine is stored).
+ */
+let deviceSpeechStarted = false;
+
 interface QueueItem {
   uri?: string;
   fallbackText?: string;
@@ -88,6 +95,7 @@ export class AudioQueuePlayer {
     }
 
     try {
+      deviceSpeechStarted = true;
       Speech.speak(item.fallbackText, {
         language: item.language,
         rate: typeof item.rate === 'number' ? Math.max(0.1, Math.min(1.0, item.rate)) : undefined,
@@ -198,7 +206,7 @@ export class AudioQueuePlayer {
     this.currentItem = null;
     this.playedCount = 0;
     this.totalEnqueued = 0;
-    Speech.stop();
+    if (deviceSpeechStarted) Speech.stop();
     if (this.currentSound) {
       await this.currentSound.stopAsync();
       await this.currentSound.unloadAsync();

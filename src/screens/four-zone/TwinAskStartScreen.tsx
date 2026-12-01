@@ -1,7 +1,7 @@
 /**
  * TwinAskStartScreen — 分身 → 问遍身边人 → 问朋友 (twinAsk.ts, twinAskView.ts). Only in builds with `EXPO_PUBLIC_TWIN_ASK=1`.
- * Pick a topic, write the question, pick friends from the relationship book and add names for people who are not on
- * Agentrix. Links for people reached by link come back once, right after asking, for you to forward yourself.
+ * Pick a topic, write the question, pick people you have given a tier (twinPickablePeople.ts) and add names for people
+ * who are not on Agentrix. Links for people reached by link come back once, right after asking, for you to forward yourself.
  */
 import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -9,6 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_ASK_LIMITS_V0,
   TWIN_ASK_TOPIC_LABELS_V0,
@@ -24,6 +25,7 @@ import {
   TWIN_ASK_OWNER_ONLY_WORDS,
   TWIN_ASK_ROUTE_WORDS,
   twinAskFailureWords,
+  twinAskFormText,
   twinAskProblemWords,
   twinAskRequestFromForm,
   twinAskShareWords,
@@ -31,6 +33,10 @@ import {
   type TwinAskWords,
 } from '../../services/twinAskView';
 import { TwinAskChip as Chip } from './TwinAskChip';
+import { TwinFormFrame } from './TwinFormFrame';
+import { twinFriendPickLabels } from '../../services/twinPickablePeople';
+import { TwinNoOneToPick } from './TwinNoOneToPick';
+import { TwinInviteFriendButton } from './TwinInviteFriendButton';
 
 const LIMITS = TWIN_ASK_LIMITS_V0;
 const OPEN_HOURS = Math.round(LIMITS.openMs / (60 * 60 * 1000));
@@ -46,7 +52,7 @@ export function TwinAskStartScreen() {
   const [guestLabels, setGuestLabels] = useState<string[]>([]);
   const [guestDraft, setGuestDraft] = useState('');
   const [problem, setProblem] = useState<TwinAskWords | null>(null);
-  const friends = useQuery({ queryKey: ['twin-ask', 'friends'], queryFn: () => mobileTwinAskClient().friends() });
+  const friends = useQuery({ queryKey: ['twin-ask', 'friends'], queryFn: () => mobileTwinAskClient().friends(), select: (list) => twinFriendPickLabels(list, t) });
   const start = useMutation({
     mutationFn: (request: TwinAskRequestV0) => mobileTwinAskClient().start(request),
     onSuccess: (outcome) => {
@@ -70,9 +76,10 @@ export function TwinAskStartScreen() {
     setGuestDraft('');
   };
   const submit = (): void => {
-    const request = twinAskRequestFromForm({ topic, question, friendRefs, guestLabels });
+    const form = { topic, question, friendRefs, guestLabels };
+    const request = twinAskRequestFromForm(form);
     if (request.ok === false) {
-      setProblem(twinAskProblemWords(request.reasonCode, request.field));
+      setProblem(twinAskProblemWords(request.reasonCode, request.field, twinAskFormText(form, request.field)));
       return;
     }
     setProblem(null);
@@ -131,7 +138,7 @@ export function TwinAskStartScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-start-screen" keyboardShouldPersistTaps="handled">
+    <TwinFormFrame style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-start-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Ask your friends', zh: '问朋友' })}</Text>
       <Text style={styles.muted}>
         {t({
@@ -172,11 +179,8 @@ export function TwinAskStartScreen() {
       <Text style={styles.label}>{t({ en: `Who (${people}/${LIMITS.peopleMax})`, zh: `问谁（${people}/${LIMITS.peopleMax}）` })}</Text>
       {friends.isPending ? <ActivityIndicator /> : null}
       {friends.isError ? <Text style={styles.muted}>{t(twinAskFailureWords(friends.error))}</Text> : null}
-      {friends.data && friends.data.length === 0 ? (
-        <Text style={styles.muted} testID="twin-ask-no-friends">
-          {t({ en: 'No one in your relationship book to ask yet. Add people by name below.', zh: '关系簿里还没有能问的人，可以在下面填称呼。' })}
-        </Text>
-      ) : null}
+      {friends.data && friends.data.length === 0 ? <TwinNoOneToPick verb="ask" friendsKey={['twin-ask', 'friends']} byName testID="twin-ask-no-friends" /> : null}
+      {friends.data ? <TwinInviteFriendButton testID="twin-ask-invite-friend" /> : null}
       <View style={styles.chips}>
         {(friends.data ?? []).map((friend) => (
           <Chip
@@ -241,14 +245,14 @@ export function TwinAskStartScreen() {
       <TouchableOpacity style={[styles.button, start.isPending && styles.dim]} onPress={submit} disabled={start.isPending} accessibilityRole="button" testID="twin-ask-send">
         {start.isPending ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t({ en: 'Ask', zh: '去问' })}</Text>}
       </TouchableOpacity>
-    </ScrollView>
+    </TwinFormFrame>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     label: { color: c.textSecondary, fontSize: 13, fontWeight: '600', marginTop: 6 },

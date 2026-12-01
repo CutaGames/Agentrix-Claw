@@ -8,9 +8,10 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { mmkvStorage } from './mmkvStorage';
-import { NativeModules, Platform } from 'react-native';
+import { getLocales } from 'expo-localization';
 import { useCallback, useMemo } from 'react';
 import { initI18n } from '../i18n';
+import { languageFromLocales } from '../utils/deviceLanguage';
 
 export type Language = 'en' | 'zh';
 
@@ -23,17 +24,11 @@ interface I18nStoreState {
   setLanguage: (lang: Language) => void;
 }
 
-// Detect device language
+// Detect device language. `NativeModules.I18nManager.localeIdentifier` is empty under the new architecture
+// (React Native 0.81), which made every Android phone start in English; expo-localization reads it on both platforms.
 function getDeviceLanguage(): Language {
   try {
-    let locale = 'en';
-    if (Platform.OS === 'ios') {
-      locale = NativeModules.SettingsManager?.settings?.AppleLocale ||
-               NativeModules.SettingsManager?.settings?.AppleLanguages?.[0] || 'en';
-    } else {
-      locale = NativeModules.I18nManager?.localeIdentifier || 'en';
-    }
-    return locale.startsWith('zh') ? 'zh' : 'en';
+    return languageFromLocales(getLocales());
   } catch {
     return 'en';
   }

@@ -78,13 +78,17 @@ function loadLocationModule(): any | null {
  * 取当前定位(best-effort,**永不抛错**;不可用返回 null)。
  * 策略同 AeonMapScreen:权限幂等请求 → 先用缓存位置(秒回)→ 再实时定位。
  * 调用方仍会用 `withTimeout(…, 5s)` 再封顶一层(R3.5 5s)。
+ *
+ * `ask: false` only reads the permission the phone already holds and never opens the system dialog. The weather line
+ * of the first words uses it: nobody tapped anything there, and a location dialog came up with no explanation (seen in
+ * the emulator, 11-22). Settling in Aeon asks as before: the owner tapped "claim a plot where I am" first.
  */
-export async function getCurrentLocation(): Promise<GeoPoint | null> {
+export async function getCurrentLocation(options: { ask?: boolean } = {}): Promise<GeoPoint | null> {
   const Location = loadLocationModule();
   if (!Location) return null;
   try {
     // requestForegroundPermissionsAsync 幂等:已授权直接 granted、永久拒绝直接 denied(不弹框)。
-    const perm = await Location.requestForegroundPermissionsAsync();
+    const perm = options.ask === false ? await Location.getForegroundPermissionsAsync() : await Location.requestForegroundPermissionsAsync();
     if (perm?.status !== 'granted') return null; // 权限被拒 → 静默跳过(R3.6)
 
     try {
@@ -168,19 +172,50 @@ function classifyWeather(code: number): WeatherKind {
   return 'clear'; // 0,1 (及未知码兜底为晴朗中性句)
 }
 
+export type WeatherGarnishLanguage = 'zh' | 'en';
+
 /** 温度后缀(仅在温度有效时附加,如「(现在约 23℃)」)。 */
-function tempSuffix(temperatureC: number): string {
-  return Number.isFinite(temperatureC)
-    ? `(现在约 ${Math.round(temperatureC)}℃)`
-    : '';
+function tempSuffix(temperatureC: number, language: WeatherGarnishLanguage = 'zh'): string {
+  if (!Number.isFinite(temperatureC)) return '';
+  return language === 'en'
+    ? ` It's about ${Math.round(temperatureC)}°C now.`
+    : `(现在约 ${Math.round(temperatureC)}℃)`;
+}
+
+function buildWeatherGarnishLineEn(kind: WeatherKind, temperatureC: number): string {
+  const t = tempSuffix(temperatureC, 'en');
+  switch (kind) {
+    case 'thunder':
+      return `There's a thunderstorm where you are. Stay safe and indoors if you can.${t}`;
+    case 'snow':
+      return `It's snowing where you are. Dress warmly.${t}`;
+    case 'rain':
+      return `It looks like rain where you are. Take an umbrella if you go out.${t}`;
+    case 'drizzle':
+      return `There's a light drizzle where you are. An umbrella would help.${t}`;
+    case 'fog':
+      return `It's foggy where you are. Take care out there.${t}`;
+    case 'cloudy':
+      return `It's rather cloudy where you are. Keep an eye on the weather.${t}`;
+    case 'clear':
+    default:
+      if (Number.isFinite(temperatureC) && temperatureC >= 30) {
+        return `It's sunny and a bit hot where you are. Drink plenty of water.${t}`;
+      }
+      if (Number.isFinite(temperatureC) && temperatureC <= 5) {
+        return `It's clear but cold where you are. Keep warm.${t}`;
+      }
+      return `The weather looks nice where you are. A good day for a walk.${t}`;
+  }
 }
 
 /**
  * 由天气快照生成追加句(纯函数,必定非空)。
  * 文案温暖、简短,贴合「灵魂关心你」的语气(R3.5 示例:「你那边在下雨,记得带伞。」)。
  */
-export function buildWeatherGarnishLine(wx: WeatherSnapshot): string {
+export function buildWeatherGarnishLine(wx: WeatherSnapshot, language: WeatherGarnishLanguage = 'zh'): string {
   const kind = classifyWeather(wx.weatherCode);
+  if (language === 'en') return buildWeatherGarnishLineEn(kind, wx.temperatureC);
   const t = tempSuffix(wx.temperatureC);
   switch (kind) {
     case 'thunder':
@@ -220,7 +255,8 @@ export interface WeatherGarnishDeps {
 }
 
 const DEFAULT_DEPS: Required<Pick<WeatherGarnishDeps, 'getLocation' | 'fetchWeather'>> = {
-  getLocation: getCurrentLocation,
+  // The weather line is an extra nobody asked for: it uses the location only where that is already allowed.
+  getLocation: () => getCurrentLocation({ ask: false }),
   fetchWeather,
 };
 
@@ -239,6 +275,7 @@ export const WEATHER_TIMEOUT_MS = 5_000;
  */
 export async function getWeatherGarnish(
   deps: WeatherGarnishDeps = DEFAULT_DEPS,
+  language: WeatherGarnishLanguage = 'zh',
 ): Promise<string | null> {
   const getLocation = deps.getLocation ?? DEFAULT_DEPS.getLocation;
   const fetchWx = deps.fetchWeather ?? DEFAULT_DEPS.fetchWeather;
@@ -252,7 +289,7 @@ export async function getWeatherGarnish(
     const wx = await withTimeout(fetchWx(loc), wxTimeout);
     if (!wx) return null; // 天气不可获取 → 跳过(R3.6)
 
-    return buildWeatherGarnishLine(wx);
+    return buildWeatherGarnishLine(wx, language);
   } catch {
     // 超时(TimeoutError)或任何异常 → 静默跳过(R3.6 / C4)
     return null;

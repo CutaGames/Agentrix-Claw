@@ -17,6 +17,7 @@ import * as SecureStore from 'expo-secure-store';
 import { API_BASE } from '../config/env';
 import { appInstallHeadersForV1 } from './appInstallHeaders';
 import { CURRENT_TOKEN_ENV, TOKEN_ENV_STORE_KEY, tokenEnvMatches } from '../config/stagingMode';
+import { isNetworkFailure, markReachable, markUnreachable } from './connectivity';
 
 export interface ApiConfig {
   baseUrl?: string;
@@ -130,6 +131,26 @@ const notifySessionRevoked = () => {
   }
 };
 
+// Mobile audit M-25: any other 401 on a request that carried a token. The app registers a handler (authStore does)
+// that asks the server once whether the sign-in still works and signs out only when the server says it does not.
+// Without a handler nothing changes.
+export interface UnauthorizedEvent {
+  path: string;
+  /** The token the refused request was sent with. */
+  token: string;
+}
+let unauthorizedHandler: ((event: UnauthorizedEvent) => void) | null = null;
+export const setUnauthorizedHandler = (handler: ((event: UnauthorizedEvent) => void) | null) => {
+  unauthorizedHandler = handler;
+};
+const notifyUnauthorized = (event: UnauthorizedEvent) => {
+  try {
+    unauthorizedHandler?.(event);
+  } catch (e) {
+    console.warn('[api] unauthorized handler failed:', e);
+  }
+};
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = `${config.baseUrl}${path}`;
   // L8-14 item 10 (A30): App version, platform and install id, so the backend can count installs by version. Empty when any
@@ -151,21 +172,31 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     headers['Content-Type'] = 'application/json';
   }
 
-  if (config.token) {
-    headers.Authorization = `Bearer ${config.token}`;
+  const sentToken = config.token;
+  if (sentToken) {
+    headers.Authorization = `Bearer ${sentToken}`;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch (error) {
+    if (isNetworkFailure(error)) markUnreachable(config.baseUrl);
+    throw error;
+  }
+  markReachable(config.baseUrl);
   if (!res.ok) {
     const text = await res.text();
     let errorMessage = `Request failed: ${res.status}`;
     // Additive (L8-9 item 5): callers can key on status and the server's code (e.g. user_inactive); message unchanged.
     let errorCode: string | undefined;
+    let sessionEnded = false;
     try {
       const json = JSON.parse(text);
       errorMessage = json.message || json.error || errorMessage;
       if (typeof json?.code === 'string') errorCode = json.code;
       if (res.status === 401 && typeof json?.code === 'string' && SESSION_ENDED_CODES.includes(json.code)) {
+        sessionEnded = true;
         notifySessionRevoked();
       }
     } catch {
@@ -175,6 +206,9 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       } else {
         errorMessage = text || errorMessage;
       }
+    }
+    if (res.status === 401 && sentToken && !sessionEnded) {
+      notifyUnauthorized({ path, token: sentToken });
     }
     throw Object.assign(new Error(errorMessage), { status: res.status, ...(errorCode ? { code: errorCode } : {}) });
   }

@@ -416,4 +416,15 @@ describe('the limit within which my twin agrees for me, on the phone', () => {
     expect(twinHuddleMoneyCapStateWords(CAP_VIEW).zh).toBe('每笔不超过 50.00 SGD，每周不超过 80.00 SGD。这 7 天分身已经替你同意了 30.00 SGD。');
     expect(twinHuddleMoneyCapStateWords({ ...CAP_VIEW, available: false }).zh).toMatch(/只能关掉/);
   });
+
+  it('M-41: the rules say a sheet is on record at once when everyone but its opener is within their limit, which on a sheet for two is any sheet within mine', () => {
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.zh).toContain('单上除了开单的人，其他人都在各自上限内时（两个人的单就是：只要在你的上限内），开单那一刻就记上了，没有改的机会。');
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.zh).toContain('单上还有别人没答、还没记上时，你可以改成不同意，只能改一次。');
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.zh).not.toMatch(/每个人都设了上限/);
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.en).toContain(
+      'If everyone on the sheet except the person who opened it is within their own limit (on a sheet for two: whenever your part is within yours), it is on record the moment it is opened and cannot be changed.',
+    );
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.en).toContain('While someone else on the sheet has not answered and it is not on record yet, you can change that to no, once.');
+    expect(TWIN_HUDDLE_MONEY_CAP_RULES.en).not.toMatch(/everyone on a sheet has a limit/);
+  });
 });

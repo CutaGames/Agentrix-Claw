@@ -6,6 +6,9 @@
  * opens 事项 → 电脑上; pairing opens the existing device screen; watches open
  * the wearable hub.
  *
+ * C-15: 扫一扫 under the computers opens the scan page; scanning the QR code on the desktop app's sign-in page
+ * signs that computer in with this account. Four-zone builds have no other way to reach the scan page.
+ *
  * M1-l (E30 补偿措施①): each active hardware device has a one-tap 解绑
  * (tightening, confirm first). The list shown afterwards is the backend
  * read-back, never an optimistic removal. A `device_paired` push (ref = the
@@ -28,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { fetchDesktopState } from '../../services/desktopSync';
 import {
   canRevokeDevice,
@@ -348,6 +352,24 @@ export function MyDevicesScreen() {
           </TouchableOpacity>
         ))}
       </View>
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('Scan')}
+        accessibilityRole="button"
+        accessibilityLabel={t({ en: 'Scan', zh: '扫一扫' })}
+        testID="my-devices-scan-desktop"
+      >
+        <View style={styles.hardwareText}>
+          <Text style={styles.rowLabel}>{t({ en: 'Scan', zh: '扫一扫' })}</Text>
+          <Text style={styles.itemHint}>
+            {t({
+              en: 'Scan the QR code on the Agentrix sign-in page on your computer to sign it in with this account.',
+              zh: '扫电脑上 Agentrix 登录页的二维码，电脑就用这个账号登录了。',
+            })}
+          </Text>
+        </View>
+        <Text style={styles.chevron}>›</Text>
+      </TouchableOpacity>
 
       <Text style={styles.section}>{t({ en: 'Hardware devices', zh: '硬件设备' })}</Text>
       <View style={styles.block} testID="my-devices-hardware">
@@ -438,7 +460,7 @@ export function MyDevicesScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10, paddingBottom: 40 },
+    content: { padding: 20, gap: 10, paddingBottom: 40 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800', marginBottom: 6 },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 8 },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },

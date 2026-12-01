@@ -6,12 +6,15 @@
  * what they or their twin said. Where the server offers it and this phone has a registered key, sending an answer first
  * asks the person to confirm on the phone (twinAskDeviceProof.ts); the asker then sees it was confirmed on their own phone.
  */
+import { twinViewPeopleNamed } from '../../services/twinPickablePeople';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_ASK_LIMITS_V0,
   TWIN_ASK_TOPIC_LABELS_V0,
@@ -19,6 +22,7 @@ import {
   type TwinAskInvitedViewV0,
   type TwinAskReplyV0,
 } from '../../../shared/types/twin-ask';
+import { TWIN_PERSON_A_FRIEND_V0, TWIN_PERSON_THEY_V0, twinPersonNameV0 } from '../../../shared/types/twin-person-name';
 import { TwinAskError } from '../../services/twinAsk';
 import { TWIN_ASK_DEVICE_PROOF_WORDS as PROOF, twinAskDeviceProof, twinAskDeviceProofOffered } from '../../services/twinAskDeviceProof';
 import { twinAskDeviceProofDeps, twinAskDeviceProofReadiness } from '../../services/twinAskDeviceProofSession';
@@ -61,7 +65,8 @@ export function TwinAskDetailScreen() {
   const styles = useThemedStyles(makeStyles);
   const { id } = useRoute<DetailRoute>().params;
   const queryClient = useQueryClient();
-  const ask = useQuery({ queryKey: ['twin-ask', 'detail', id], queryFn: () => mobileTwinAskClient().get(id) });
+  const ask = useQuery({ queryKey: ['twin-ask', 'detail', id], queryFn: () => mobileTwinAskClient().get(id), select: (view) => twinViewPeopleNamed(view, t) });
+  const { pulling, onPull } = useReadAgainOnFocus([['twin-ask', 'detail', id]]);
   const [problem, setProblem] = useState<TwinAskWords | null>(null);
 
   const onView = (view: AskView): void => {
@@ -98,10 +103,11 @@ export function TwinAskDetailScreen() {
   const open = view.status === 'open';
   const left = open ? twinAskTimeLeftWords(view.endsAt, now) : null;
   const ended = view.role === 'asker' && view.closedReason ? TWIN_ASK_CLOSED_WORDS[view.closedReason] : { en: 'Ended', zh: '已结束' };
+  const asker = twinPersonNameV0(view.role === 'invited' ? view.askerName : '', TWIN_PERSON_A_FRIEND_V0);
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-detail-screen" keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />} testID="twin-ask-detail-screen" keyboardShouldPersistTaps="handled">
       <Text style={styles.title} accessibilityRole="header">
-        {view.role === 'asker' ? t({ en: `${topic} · you asked`, zh: `${topic} · 我问的` }) : t({ en: `${view.askerName} asked you · ${topic}`, zh: `${view.askerName}问你 · ${topic}` })}
+        {view.role === 'asker' ? t({ en: `${topic} · you asked`, zh: `${topic} · 我问的` }) : t({ en: `${asker.en} asked you · ${topic}`, zh: `${asker.zh}问你 · ${topic}` })}
       </Text>
       <View style={styles.card}>
         <Text style={styles.question}>{view.question}</Text>
@@ -267,16 +273,17 @@ function InvitedPart({ view, onView, onFail }: PartProps<TwinAskInvitedViewV0>) 
     const reply = twinAskReplyFromForm(text, keep, view.canSaveAsFact);
     setUnconfirmed(null);
     if (reply.ok === false) {
-      setProblem(twinAskProblemWords(reply.reasonCode, reply.field));
+      setProblem(twinAskProblemWords(reply.reasonCode, reply.field, text));
       return;
     }
     setProblem(null);
     answer.mutate({ reply: reply.value, confirm });
   };
   const askWithdraw = (): void => {
+    const asker = twinPersonNameV0(view.askerName, TWIN_PERSON_THEY_V0);
     Alert.alert(
       t(view.answeredBy === 'twin' ? { en: "Withdraw your twin's answer?", zh: '撤回分身替你给的回答？' } : { en: 'Withdraw your answer?', zh: '撤回你的回答？' }),
-      t({ en: `${view.askerName} will no longer see it.`, zh: `${view.askerName}就看不到这条回答了。` }),
+      t({ en: `${asker.en} will no longer see it.`, zh: `${asker.zh}就看不到这条回答了。` }),
       [
         { text: t({ en: 'Keep it', zh: '先不撤回' }), style: 'cancel' },
         { text: t({ en: 'Withdraw', zh: '撤回' }), style: 'destructive', onPress: () => withdraw.mutate() },
@@ -380,7 +387,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     question: { color: c.textPrimary, fontSize: 17, lineHeight: 24, fontWeight: '600' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },

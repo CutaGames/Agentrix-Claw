@@ -11,6 +11,7 @@ import { useMutation } from '@tanstack/react-query';
 import { APP_URL } from '../../config/env';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { RELATIONSHIP_LIMITS_V1 } from '../../../shared/types/relationship-book';
 import { CARD_EXCHANGE_FAILURE_COPY, CardExchangeError } from '../../services/cardExchange';
 import { mobileCardExchangeClient } from '../../services/cardExchangeSession';
@@ -60,7 +61,7 @@ export function TwinCardExchangeScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     label: { color: c.textSecondary, fontSize: 13, fontWeight: '600', marginTop: 6 },

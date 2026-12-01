@@ -4,22 +4,21 @@
  * Counterpart text is outside content: plain text only, and the owner's only action is giving the counterpart a tier.
  */
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View, type ViewProps } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AGENT_COLLABORATION_TIERS_V0,
-  AGENT_COLLABORATION_TIERS_V1,
   agentCollaborationPresetPreviewV1,
+  type AgentCollaborationAudienceV1,
   type AgentCollaborationRequestViewV0,
-  type AgentCollaborationTierV1,
 } from '../../shared/types/agent-collaboration';
 import {
   AGENT_COLLABORATION_FAILURE_COPY,
   AGENT_COLLABORATION_KIND_COPY,
-  AGENT_COLLABORATION_TIER_COPY,
+  AGENT_COLLABORATION_TIER_CHOICES,
   AGENT_COLLABORATION_PASS_PRESETS_ENABLED,
   AgentCollaborationError,
   agentCollaborationVerificationCopy,
+  agentTierDoneWords,
   counterpartTier,
   createMobileAgentCollaborationClient,
   type MobileAgentCollaborationClientV0,
@@ -29,12 +28,7 @@ import { mobileV6HttpTransport } from '../services/mobileV6Runtime';
 import { useAuthStore } from '../stores/authStore';
 import { useI18n } from '../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../theme/useTheme';
-
-// L8 1b R2: with the preset build switch on, the community tier is offered and each tier shows what its default Pass allows.
-const TIER_CHOICES: readonly (AgentCollaborationTierV1 | 'stranger')[] = [
-  'stranger',
-  ...(AGENT_COLLABORATION_PASS_PRESETS_ENABLED ? AGENT_COLLABORATION_TIERS_V1 : AGENT_COLLABORATION_TIERS_V0),
-];
+import { AgentTierChoice } from './AgentTierChoice';
 
 function mobileAgentCollaborationClient(): MobileAgentCollaborationClientV0 {
   return createMobileAgentCollaborationClient({
@@ -44,31 +38,31 @@ function mobileAgentCollaborationClient(): MobileAgentCollaborationClientV0 {
   });
 }
 
-export function AgentRequestsCard() {
+/** The requests and the tiers given. The start forms read it too, to offer 「去分档」 only once someone has asked (TwinNoOneToPick). */
+export const AGENT_REQUESTS_QUERY_KEY = ['four-zone', 'agent-collaboration'] as const;
+
+export async function readAgentRequests() {
+  const client = mobileAgentCollaborationClient();
+  const [requests, relationships] = await Promise.all([client.requests(), client.relationships()]);
+  return { requests, relationships };
+}
+
+export function AgentRequestsCard(props: { onLayout?: ViewProps['onLayout'] }) {
   const { language } = useI18n();
   const lang = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
-  const key = ['four-zone', 'agent-collaboration'];
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const client = mobileAgentCollaborationClient();
-      const [requests, relationships] = await Promise.all([client.requests(), client.relationships()]);
-      return { requests, relationships };
-    },
-    retry: 0,
-  });
+  const query = useQuery({ queryKey: AGENT_REQUESTS_QUERY_KEY, queryFn: readAgentRequests, retry: 0 });
   const [notice, setNotice] = useState('');
 
   const failure = query.error instanceof AgentCollaborationError ? query.error.failure : query.error ? 'unavailable' : null;
   if (failure === 'closed') return null;
 
-  const setTier = async (request: AgentCollaborationRequestViewV0, choice: (typeof TIER_CHOICES)[number]) => {
+  const setTier = async (request: AgentCollaborationRequestViewV0, choice: AgentCollaborationAudienceV1) => {
     try {
       await mobileAgentCollaborationClient().setTier(request.identity, choice === 'stranger' ? null : choice);
-      setNotice(lang === 'zh' ? '已更新。' : 'Updated.');
-      await queryClient.invalidateQueries({ queryKey: key });
+      setNotice(agentTierDoneWords(request.counterpartName, choice)[lang]);
+      await queryClient.invalidateQueries({ queryKey: AGENT_REQUESTS_QUERY_KEY });
     } catch (error) {
       setNotice(AGENT_COLLABORATION_FAILURE_COPY[error instanceof AgentCollaborationError ? error.failure : 'unavailable'][lang]);
     }
@@ -76,7 +70,7 @@ export function AgentRequestsCard() {
 
   const data = query.data;
   return (
-    <View style={styles.card} testID="agent-requests-card">
+    <View style={styles.card} onLayout={props.onLayout} testID="agent-requests-card">
       <Text style={styles.title}>{lang === 'zh' ? '别人的 Agent 发来的请求' : "Requests from other people's Agents"}</Text>
       <Text style={styles.muted}>
         {lang === 'zh'
@@ -100,18 +94,13 @@ export function AgentRequestsCard() {
                   {request.message}
                 </Text>
                 {request.fileUrl ? <Text style={styles.muted}>{request.fileUrl}</Text> : null}
-                <View style={styles.tiers}>
-                  {TIER_CHOICES.map((choice) => (
-                    <TouchableOpacity
-                      key={choice}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: current === choice }}
-                      onPress={() => (current === choice ? undefined : void setTier(request, choice))}
-                    >
-                      <Text style={current === choice ? styles.tierOn : styles.tier}>{AGENT_COLLABORATION_TIER_COPY[choice][lang]}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                <AgentTierChoice
+                  choices={AGENT_COLLABORATION_TIER_CHOICES}
+                  current={current}
+                  lang={lang}
+                  onConfirm={(choice) => void setTier(request, choice)}
+                  testID={`agent-requests-tier-${request.receiptId}`}
+                />
                 {AGENT_COLLABORATION_PASS_PRESETS_ENABLED && current !== 'stranger' ? (
                   <Text style={styles.muted}>{agentCollaborationPresetPreviewV1(current)[lang]}</Text>
                 ) : null}
@@ -132,8 +121,5 @@ const makeStyles = (p: Palette) =>
     text: { color: p.text, fontSize: 13 },
     strong: { fontWeight: '700' },
     message: { color: p.text, fontSize: 13, lineHeight: 19 },
-    tiers: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
-    tier: { color: p.textMuted, fontSize: 13 },
-    tierOn: { color: p.accent, fontSize: 13, fontWeight: '700' },
     muted: { color: p.textMuted, fontSize: 13 },
   });

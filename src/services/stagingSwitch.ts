@@ -107,3 +107,26 @@ export function stagingSwitchFailureText(reason: Exclude<StagingSwitchResult, { 
       return { en: 'This build cannot switch environments.', zh: '这个版本不能切换环境。' };
   }
 }
+/**
+ * C-80 #4 ②: on iOS a pushed screen centres its title in the navigation bar, right under the status bar where the mark sat, so the
+ * mark covered 「发起商量」 and 「设置与隐私」. Android left-aligns titles and keeps the mark in the middle. On iOS the mark goes to the
+ * trailing corner, clear of a centred title. A screen with a button at its trailing edge still needs a look on a device.
+ */
+export function stagingBadgePlacement(os: string): 'center' | 'end' {
+  return os === 'ios' ? 'end' : 'center';
+}
+
+/** How tall the small iOS mark is (9 pt type, 1 pt padding above and below). */
+export const STAGING_BADGE_IOS_SMALL_HEIGHT = 14;
+
+/**
+ * C-85 #2: on 伙伴 the trailing-corner mark ([310,64–390,81]) covered the top third of the 对话设置 gear ([354,72–390,108]),
+ * which sits at the trailing edge of the page's own bar. An iPhone with a notch or Dynamic Island has an empty band at the
+ * bottom of the status bar, under the clock and battery; on iOS the mark now sits there, small, clear of every page's
+ * bar. Without that band (status bar under 44 pt) and on Android it stays where it was, just below the status bar.
+ */
+export function stagingBadgeTop(os: string, insetTop: number): { top: number; small: boolean } {
+  const top = Number.isFinite(insetTop) && insetTop > 0 ? insetTop : 0;
+  if (os === 'ios' && top >= 44) return { top: top - STAGING_BADGE_IOS_SMALL_HEIGHT - 2, small: true };
+  return { top: top + 2, small: false };
+}

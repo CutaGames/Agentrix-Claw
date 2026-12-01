@@ -18,7 +18,7 @@
  * `EXPO_PUBLIC_TWIN_HUDDLE_SERIES`，都只认精确的 `'1'`。
  * 本文件只有常量、类型和纯函数：不读环境变量、不碰数据库、不调模型。
  */
-import type { AgentPassTierPresetV1 } from './agent-pass';
+import type { TwinContactTierV1 } from './twin-friends';
 import { INTRODUCTION_NEED_REGIONS_V1, type IntroductionNeedRegionV1 } from './introduction';
 import {
   decodeTwinHuddleRequestV0,
@@ -68,7 +68,7 @@ export type TwinHuddleSeriesStatusV0 = (typeof TWIN_HUDDLE_SERIES_STATUSES_V0)[n
 export const TWIN_HUDDLE_SERIES_END_REASONS_V0 = ['initiator_ended', 'finished'] as const;
 export type TwinHuddleSeriesEndReasonV0 = (typeof TWIN_HUDDLE_SERIES_END_REASONS_V0)[number];
 
-/** `declined`（不加入）、`lapsed`（邀请作废）、`left`（退出）对发起人都是「还没加入」。 */
+/** `declined`（不加入）、`lapsed`（邀请作废）对发起人都是「还没加入」；`left`（加入以后退出）发起人看得到（M-47）。 */
 export const TWIN_HUDDLE_SERIES_MEMBER_STATES_V0 = ['invited', 'joined', 'declined', 'lapsed', 'left'] as const;
 export type TwinHuddleSeriesMemberStateV0 = (typeof TWIN_HUDDLE_SERIES_MEMBER_STATES_V0)[number];
 
@@ -76,7 +76,7 @@ export const TWIN_HUDDLE_SERIES_RUN_OUTCOMES_V0 = ['opened', 'skipped'] as const
 export type TwinHuddleSeriesRunOutcomeV0 = (typeof TWIN_HUDDLE_SERIES_RUN_OUTCOMES_V0)[number];
 
 /**
- * 这一周没开成的原因。`nobody_joined`：名单是空的（还没有人加入，或者加入的人这一周都点了跳过）；
+ * 这一周没开成的原因，每一种都告诉发起人。`nobody_joined`：名单是空的（还没有人加入，或者加入的人这一周都点了跳过）；
  * `missed`：轮到开单时离开始已经太近；`failed`：开单时出了错。
  */
 export const TWIN_HUDDLE_SERIES_SKIP_CODES_V0 = ['nobody_joined', 'initiator_not_opted_in', 'initiator_daily_limit', 'none_available', 'missed', 'failed'] as const;
@@ -163,8 +163,8 @@ export interface TwinHuddleSeriesFriendStateV0 {
   known: boolean;
   /** 平台能在站内找到他。 */
   inApp: boolean;
-  tierFromInitiator: AgentPassTierPresetV1 | null;
-  tierToInitiator: AgentPassTierPresetV1 | null;
+  tierFromInitiator: TwinContactTierV1 | null;
+  tierToInitiator: TwinContactTierV1 | null;
   /** 任一方屏蔽了另一方。 */
   blocked: boolean;
   /** 他过去 24 小时收到的「要不要加入」。 */
@@ -310,11 +310,16 @@ export interface TwinHuddleSeriesNextV0 {
   openAt: string;
 }
 
-/** 发起人看到的一位朋友：称呼是发起人自己名单里的标识；只有「已加入 / 还没加入」。 */
+export const TWIN_HUDDLE_SERIES_AWAY_V0 = ['skip_next', 'left'] as const;
+export type TwinHuddleSeriesAwayV0 = (typeof TWIN_HUDDLE_SERIES_AWAY_V0)[number];
+
+/** 发起人看到的一位朋友：称呼是发起人自己名单里的标识。不加入、没理、邀请作废都只是「还没加入」。 */
 export interface TwinHuddleSeriesPersonV0 {
   ref: string;
   label: string;
   joined: boolean;
+  /** 已加入但点了「下周跳过我」是 `skip_next`；加入以后退出了是 `left`（这时 `joined` 是 false）；其余是 null（M-47）。旧服务器不给，读成 null。 */
+  away: TwinHuddleSeriesAwayV0 | null;
 }
 
 export interface TwinHuddleSeriesRunV0 {
@@ -345,6 +350,8 @@ export interface TwinHuddleSeriesInitiatorViewV0 extends TwinHuddleSeriesCommonV
   canEnd: boolean;
   canRenew: boolean;
   people: TwinHuddleSeriesPersonV0[];
+  /** 照现在的名单，下一次没有人能来：已加入的人都点了「下周跳过我」，或者没人加入、也没有还在考虑的邀请，到时不开商量（M-47）。旧服务器不给，读成 false。 */
+  nobodyNext: boolean;
   /** 我的开关：大家都行就不用我再选时间。 */
   auto: boolean;
   /** 最近几周，新的在前。 */
@@ -367,6 +374,11 @@ export interface TwinHuddleSeriesMemberViewV0 extends TwinHuddleSeriesCommonV0 {
   skipNext: boolean;
   canJoin: boolean;
   canLeave: boolean;
+  /**
+   * M-44：每周为我开出来的商量单，新的在前。只有我加入以后、单上有我的那几周：`outcome` 都是 `opened`，`huddleId` 是那张单，
+   * `skipCode` 是 null。跳过的那一周、开了但没有我的那一周这里都没有；这些单我本来就在「约个时间」里看得到。旧服务器不给。
+   */
+  runs?: TwinHuddleSeriesRunV0[];
 }
 
 export const TWIN_HUDDLE_SERIES_ROLES_V0 = ['initiator', 'member'] as const;
@@ -401,6 +413,38 @@ export const TWIN_HUDDLE_SERIES_FIXED_PHRASES_V0 = {
   finished: { zh: '每周固定到期了，要不要再续 12 周', en: 'Your weekly plan has run its term. Renew for 12 more weeks?' },
   ended: { zh: '发起人结束了这个每周固定', en: 'The organizer ended this weekly plan.' },
 } as const;
+
+/**
+ * 和一个人有关的三种通知，写上约什么（C-42）和是谁（M-36）。`who` 是这个人的名字；没有名字，或者名字过不了
+ * `twinNamedNoticeV0` 的检查时，用 `TWIN_HUDDLE_SERIES_UNNAMED_V0` 里这个位置原来的说法。不写周几：服务器不知道读的人在哪个
+ * 时区，点开以后页面按手机的时区写。
+ */
+export const TWIN_HUDDLE_SERIES_ABOUT_PHRASES_V0 = {
+  invite: (who: { zh: string; en: string }, kind: { zh: string; en: string }) => ({
+    zh: `${who.zh}想每周固定约你（${kind.zh}），看看要不要加入`,
+    en: `${who.en} would like a weekly plan with you (${kind.en}). Join if you like.`,
+  }),
+  joined: (who: { zh: string; en: string }, kind: { zh: string; en: string }) => ({
+    zh: `${who.zh}加入了你的每周固定（${kind.zh}）`,
+    en: `${who.en} joined your weekly plan (${kind.en}).`,
+  }),
+  ended: (who: { zh: string; en: string }, kind: { zh: string; en: string }) => ({
+    zh: `${who.zh}结束了这个每周固定（${kind.zh}）`,
+    en: `${who.en} ended this weekly plan (${kind.en}).`,
+  }),
+} as const;
+
+export const TWIN_HUDDLE_SERIES_UNNAMED_V0 = {
+  invite: { zh: '朋友', en: 'A friend' },
+  joined: { zh: '有朋友', en: 'A friend' },
+  ended: { zh: '发起人', en: 'The organizer' },
+} as const;
+
+/** 某一周没有人能来、不开商量时发给发起人的那条（M-47）。写上约什么；不写周几，理由同 `TWIN_HUDDLE_SERIES_ABOUT_PHRASES_V0`。 */
+export const TWIN_HUDDLE_SERIES_NOBODY_PHRASE_V0 = (kind: { zh: string; en: string }) => ({
+  zh: `你的每周固定（${kind.zh}）下一次没有人能来，这次不开商量`,
+  en: `Nobody can make the next one of your weekly plan (${kind.en}), so it will not be set up.`,
+});
 
 export const TWIN_HUDDLE_SERIES_SKIP_LABELS_V0: Readonly<Record<TwinHuddleSeriesSkipCodeV0, { zh: string; en: string }>> = {
   nobody_joined: { zh: '这一周没有可约的人', en: 'Nobody to ask this week' },
@@ -445,6 +489,7 @@ function orNull<T>(value: unknown, is: (item: unknown) => item is T): T | null |
 
 const isSkipCode = (value: unknown): value is TwinHuddleSeriesSkipCodeV0 => isOneOf(TWIN_HUDDLE_SERIES_SKIP_CODES_V0, value);
 const isEndReason = (value: unknown): value is TwinHuddleSeriesEndReasonV0 => isOneOf(TWIN_HUDDLE_SERIES_END_REASONS_V0, value);
+const isAway = (value: unknown): value is TwinHuddleSeriesAwayV0 => isOneOf(TWIN_HUDDLE_SERIES_AWAY_V0, value);
 
 function readList<T>(value: unknown, read: (item: unknown) => T | null): T[] | null {
   if (!Array.isArray(value)) return null;
@@ -499,7 +544,9 @@ function readCommon(value: Record<string, unknown>): TwinHuddleSeriesCommonV0 | 
 
 function readPerson(value: unknown): TwinHuddleSeriesPersonV0 | null {
   if (!isRecord(value) || typeof value.ref !== 'string' || typeof value.label !== 'string' || typeof value.joined !== 'boolean') return null;
-  return { ref: value.ref, label: value.label, joined: value.joined };
+  const away = value.away === undefined ? null : orNull(value.away, isAway);
+  if (away === undefined) return null;
+  return { ref: value.ref, label: value.label, joined: value.joined, away };
 }
 
 function readRun(value: unknown): TwinHuddleSeriesRunV0 | null {
@@ -516,13 +563,14 @@ function readInitiatorView(value: Record<string, unknown>): TwinHuddleSeriesInit
   const common = readCommon(value);
   if (!common) return null;
   const { occurrencesLeft, canEnd, canRenew, auto } = value;
+  const nobodyNext = value.nobodyNext === undefined ? false : value.nobodyNext;
   const endedReason = orNull(value.endedReason, isEndReason);
   if (endedReason === undefined) return null;
-  if (!isCount(occurrencesLeft) || typeof canEnd !== 'boolean' || typeof canRenew !== 'boolean' || typeof auto !== 'boolean') return null;
+  if (!isCount(occurrencesLeft) || typeof canEnd !== 'boolean' || typeof canRenew !== 'boolean' || typeof auto !== 'boolean' || typeof nobodyNext !== 'boolean') return null;
   const people = readList(value.people, readPerson);
   const runs = readList(value.runs, readRun);
   if (people === null || runs === null) return null;
-  return { ...common, role: 'initiator', endedReason, occurrencesLeft, canEnd, canRenew, people, auto, runs };
+  return { ...common, role: 'initiator', endedReason, occurrencesLeft, canEnd, canRenew, people, nobodyNext, auto, runs };
 }
 
 function readMemberView(value: Record<string, unknown>): TwinHuddleSeriesMemberViewV0 | null {
@@ -533,7 +581,10 @@ function readMemberView(value: Record<string, unknown>): TwinHuddleSeriesMemberV
   const inviteEndsAt = orNull(value.inviteEndsAt, isTime);
   if (inviteEndsAt === undefined) return null;
   if (typeof auto !== 'boolean' || typeof skipNext !== 'boolean' || typeof canJoin !== 'boolean' || typeof canLeave !== 'boolean') return null;
-  return { ...common, role: 'member', initiatorName, peopleCount, myState, inviteEndsAt, auto, skipNext, canJoin, canLeave };
+  // An older server sends no `runs` at all; one that sends it must send it right.
+  const runs = value.runs === undefined ? undefined : readList(value.runs, readRun);
+  if (runs === null) return null;
+  return { ...common, role: 'member', initiatorName, peopleCount, myState, inviteEndsAt, auto, skipNext, canJoin, canLeave, ...(runs === undefined ? {} : { runs }) };
 }
 
 export function decodeTwinHuddleSeriesViewV0(body: unknown): TwinHuddleSeriesInitiatorViewV0 | TwinHuddleSeriesMemberViewV0 | null {

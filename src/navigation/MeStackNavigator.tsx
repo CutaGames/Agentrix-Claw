@@ -29,6 +29,7 @@ import { OnchainAuthScreen } from '../screens/me/OnchainAuthScreen';
 import { SovereigntyControlPlaneScreen } from '../screens/me/SovereigntyControlPlaneScreen';
 import { ToyBindingScreen } from '../screens/me/ToyBindingScreen';
 import { MyConnectionsScreen } from '../screens/four-zone/MyConnectionsScreen';
+import { MyImportScreen } from '../screens/four-zone/MyImportScreen';
 import { COMPOSIO_CONNECT_MOBILE_ENABLED } from '../services/composioConnect';
 import { MOBILE_M0_ENABLED } from '../services/mobileM0';
 // P-9 Q1 — re-home orphaned pet screens (T6.7). These exist as components
@@ -51,6 +52,7 @@ import { AgentOwnWalletScreen } from '../screens/agent/AgentOwnWalletScreen';
 import { ownWalletMobileEnabledV1, OWN_WALLET_MOBILE_COPY_V1 } from '../services/ownWallet';
 import { useI18n } from '../stores/i18nStore';
 import { MyHomeScreen } from '../screens/four-zone/MyHomeScreen';
+import { tabPageLayout } from '../components/ScreenShell';
 import { AppearanceScreen } from '../screens/four-zone/AppearanceScreen';
 import { MyDevicesScreen } from '../screens/four-zone/MyDevicesScreen';
 import { MyThingsScreen } from '../screens/four-zone/MyThingsScreen';
@@ -59,8 +61,22 @@ import { ThingDetailScreen } from '../screens/four-zone/ThingDetailScreen';
 import { DisclosureCardsScreen } from '../screens/four-zone/DisclosureCardsScreen';
 import { WantedScreen } from '../screens/four-zone/WantedScreen';
 import { DEVICE_ASSETS_MOBILE_ENABLED } from '../services/deviceAssets';
+import { accountOnlyLayout } from './accountOnly';
+import { TwinPageBack } from './four-zone/TwinPageBack';
+import { navZone, type NavLabel } from './navCatalog';
 
 const Stack = createNativeStackNavigator<MeStackParamList>();
+
+// A page opened from a 我的 row is titled with that row's words, which live in the shared catalog (C-14).
+function myRowTitle(row: string): NavLabel {
+  return navZone('my').tabs.find((tab) => tab.id === row)?.label ?? navZone('my').label;
+}
+
+/** A guest (「先逛逛」) can open settings kept on the phone, scanning (the guest trial) and the notice list. */
+const meAccountOnly = accountOnlyLayout(['Appearance', 'Settings', 'Scan', 'NotificationCenter']);
+/** C-85 #3 ④: 设备 opened from 需要你's 「先做这几件事」 carries `back` and goes back there, like a 分身 page (M-21). */
+const meScreenLayout = ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
+  meAccountOnly({ route, children: <TwinPageBack>{children}</TwinPageBack> });
 
 /**
  * `initialRouteName` lets the four-zone IA (M1-d) open 我的 on the
@@ -73,17 +89,21 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
   return (
     <Stack.Navigator id={undefined}
       initialRouteName={initialRouteName}
+      screenLayout={meScreenLayout}
       screenOptions={{
         headerStyle: { backgroundColor: colors.bgSecondary },
         headerTintColor: colors.textPrimary,
         contentStyle: { backgroundColor: colors.bgPrimary },
         headerShadowVisible: false,
+        // C-80 #4 ③: iOS wrote the previous page's route name (「MyHome」) next to the back arrow of a page opened from a page with no title.
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
       <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t({ en: 'Me', zh: '我的' }) }} />
-      <Stack.Screen name="MyHome" component={MyHomeScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="Appearance" component={AppearanceScreen} options={{ title: t({ en: 'Appearance', zh: '外观' }) }} />
-      <Stack.Screen name="MyDevices" component={MyDevicesScreen} options={{ title: t({ en: 'Devices', zh: '设备' }) }} />
+      {/* M-01: no header, so the shell keeps the page below the status bar. */}
+      <Stack.Screen name="MyHome" component={MyHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
+      <Stack.Screen name="Appearance" component={AppearanceScreen} options={{ title: t(myRowTitle('appearance')) }} />
+      <Stack.Screen name="MyDevices" component={MyDevicesScreen} options={{ title: t(myRowTitle('devices')) }} />
       {/* L9 S16 "My things": registered only in builds with EXPO_PUBLIC_DEVICE_ASSETS_ENABLED=1 (deviceAssets.ts). */}
       {DEVICE_ASSETS_MOBILE_ENABLED ? (
         <>
@@ -94,18 +114,19 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
           <Stack.Screen name="Wanted" component={WantedScreen} options={{ title: t({ en: "I'm looking for", zh: '我在找' }) }} />
         </>
       ) : null}
+      <Stack.Screen name="MyImport" component={MyImportScreen} options={{ title: t(myRowTitle('import')) }} />
       {COMPOSIO_CONNECT_MOBILE_ENABLED ? (
-        <Stack.Screen name="MyConnections" component={MyConnectionsScreen} options={{ title: t({ en: 'Connected apps', zh: '连接的应用' }) }} />
+        <Stack.Screen name="MyConnections" component={MyConnectionsScreen} options={{ title: t(myRowTitle('connections')) }} />
       ) : null}
       <Stack.Screen name="Scan" component={ScanScreen} options={{ title: t({ en: 'Scan & Create', zh: '扫描与生成' }) }} />
       <Stack.Screen name="ReferralDashboard" component={ReferralDashboardScreen} options={{ title: t({ en: 'Referrals & Earnings', zh: '推广与收益' }) }} />
-      <Stack.Screen name="Settings" component={ClawSettingsScreen} options={{ title: t({ en: 'Settings', zh: '设置' }) }} />
+      <Stack.Screen name="Settings" component={ClawSettingsScreen} options={{ title: t(myRowTitle('settings')) }} />
       <Stack.Screen name="CompanionSettings" component={CompanionSettingsScreen} options={{ title: t({ en: 'Companion Settings', zh: '陪伴设置' }) }} />
       <Stack.Screen name="ApiKeys" component={ApiKeysScreen} options={{ title: t({ en: 'AI Providers', zh: 'AI 厂商与订阅' }) }} />
       <Stack.Screen name="Account" component={AccountScreen} options={{ title: t({ en: 'Account', zh: '账户' }) }} />
       <Stack.Screen name="MySkills" component={MySkillsScreen} options={{ title: t({ en: 'My Skills', zh: '我的技能' }) }} />
       <Stack.Screen name="MyOrders" component={MyOrdersScreen} options={{ title: t({ en: 'My Orders', zh: '我的订单' }) }} />
-      <Stack.Screen name="WalletConnect" component={WalletConnectScreen} options={{ title: t({ en: 'Wallet', zh: '钱包' }) }} />
+      <Stack.Screen name="WalletConnect" component={WalletConnectScreen} options={{ title: t(myRowTitle('wallet')) }} />
       <Stack.Screen name="WalletSetup" component={WalletSetupScreen} options={{ title: t({ en: 'Wallet Setup', zh: '钱包设置' }) }} />
       <Stack.Screen name="WalletBackup" component={WalletBackupScreen} options={{ title: t({ en: 'Wallet Backup', zh: '钱包备份' }) }} />
       <Stack.Screen name="NotificationCenter" component={NotificationCenterScreen} options={{ title: t({ en: 'Notifications', zh: '通知' }) }} />
@@ -113,9 +134,32 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
       <Stack.Screen name="SocialListener" component={SocialListenerScreen} options={{ title: t({ en: 'Social Listener', zh: '社交监听' }) }} />
       <Stack.Screen name="LocalAiModel" component={LocalAiModelScreen} options={{ title: t({ en: 'Local AI Model', zh: '本地 AI 模型' }) }} />
       <Stack.Screen name="WearableHub" component={WearableHubScreen} options={{ title: t({ en: 'Wearable Devices', zh: '可穿戴设备' }) }} />
-      <Stack.Screen name="Subscribe" component={SubscribePlanScreen} options={{ title: t({ en: 'Subscribe', zh: '订阅' }) }} />
+      <Stack.Screen name="Subscribe" component={SubscribePlanScreen} options={{ title: t(myRowTitle('plan')) }} />
       <Stack.Screen name="OnchainAuth" component={OnchainAuthScreen} options={{ title: t({ en: 'On-chain Authorization', zh: '链上授权' }) }} />
-      <Stack.Screen name="SovereigntyControlPlane" component={SovereigntyControlPlaneScreen} options={{ title: t({ en: 'Authorization Center', zh: '授权中枢' }) }} />
+      {/* C-85 #3 ① / C-89 #6 (iOS): the native back arrow and the swipe popped this page natively while the JS route stayed,
+          so the page came straight back, scrolled to the top; a JS pop (tapping the 我的 tab) worked. Back is a JS goBack here. */}
+      <Stack.Screen
+        name="SovereigntyControlPlane"
+        component={SovereigntyControlPlaneScreen}
+        options={({ navigation }) => ({
+          title: t(myRowTitle('permissions')),
+          headerBackVisible: false,
+          headerLeft: () => (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t({ en: 'Back', zh: '返回' })}
+              testID="permissions-back"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              onPress={() => {
+                if (navigation.canGoBack()) navigation.goBack();
+                else navigation.navigate('MyHome');
+              }}
+            >
+              <Text style={{ color: colors.textPrimary, fontSize: 28, lineHeight: 30, fontWeight: '400' }}>‹</Text>
+            </TouchableOpacity>
+          ),
+        })}
+      />
       <Stack.Screen name="ToyBinding" component={ToyBindingScreen} options={{ title: t({ en: 'Devices', zh: '设备管理' }) }} />
 
       {/* Old directions (AXP points, pet earnings, the digest, the re-homed pet screens from P-9 Q1): not registered in M0 builds (mobileM0.ts). */}
@@ -132,7 +176,7 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
           <Stack.Screen name="PetSkinMarketplace" component={SkinMarketplaceScreen} options={{ title: t({ en: 'Skin Market', zh: '皮肤市场' }) }} />
         </>
       )}
-      <Stack.Screen name="MemoryManagement" component={MemoryManagementScreen} options={{ title: t({ en: 'Memory', zh: '记忆' }) }} />
+      <Stack.Screen name="MemoryManagement" component={MemoryManagementScreen} options={{ title: t(myRowTitle('identity')) }} />
 
       {/* Crypto-Native Agent Ops (Agent 自运营) */}
       <Stack.Screen name="AgentOpsHub" component={AgentOpsHubScreen} options={{ title: t({ en: 'Agent Ops', zh: 'Agent 自运营' }) }} />

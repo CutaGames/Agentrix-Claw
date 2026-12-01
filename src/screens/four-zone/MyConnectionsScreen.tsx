@@ -9,13 +9,14 @@ import * as WebBrowser from 'expo-web-browser';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   COMPOSIO_CONNECT_TOOLKITS_V0,
   type ComposioConnectionStatusV0,
   type ComposioConnectionViewV0,
   type ComposioToolkitV0,
 } from '../../../shared/types/composio-connect';
-import { COMPOSIO_CONNECT_FAILURE_COPY, COMPOSIO_TOOLKIT_COPY, ComposioConnectError } from '../../services/composioConnect';
+import { COMPOSIO_CONNECT_FAILURE_COPY, COMPOSIO_TOOLKIT_COPY, ComposioConnectError, composioConnectionsIntroShown, composioListFailureWords } from '../../services/composioConnect';
 import { mobileComposioConnectClient } from '../../services/composioConnectSession';
 
 export const connectionsQueryKey = ['four-zone', 'composio-connections'] as const;
@@ -76,14 +77,20 @@ export function MyConnectionsScreen() {
       testID="my-connections-screen"
     >
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Connected apps', zh: '连接的应用' })}</Text>
-      <Text style={styles.muted}>
-        {t({
-          en: "Connect apps for your Agent through Composio. You sign in on the app's and Composio's own pages; we never see your passwords. When you come back, pull to refresh if the status has not changed.",
-          zh: '通过 Composio 把应用连接给你的 Agent。授权在应用和 Composio 自己的页面上完成，我们看不到你的密码。授权完回来，状态没变就下拉刷新一下。',
-        })}
-      </Text>
+      {composioConnectionsIntroShown(failure, data?.configured) ? (
+        <Text style={styles.muted} testID="my-connections-intro">
+          {t({
+            en: "Connect apps for your Agent through Composio. You sign in on the app's and Composio's own pages; we never see your passwords. When you come back, pull to refresh if the status has not changed.",
+            zh: '通过 Composio 把应用连接给你的 Agent。授权在应用和 Composio 自己的页面上完成，我们看不到你的密码。授权完回来，状态没变就下拉刷新一下。',
+          })}
+        </Text>
+      ) : null}
       {list.isLoading ? <ActivityIndicator /> : null}
-      {failure ? <Text style={styles.problem} testID="my-connections-error">{t(COMPOSIO_CONNECT_FAILURE_COPY[failure])}</Text> : null}
+      {failure ? (
+        <Text style={failure === 'not_found' ? styles.muted : styles.problem} testID="my-connections-error">
+          {t(composioListFailureWords(failure))}
+        </Text>
+      ) : null}
       {data && !data.configured ? (
         <Text style={styles.muted}>{t({ en: 'Connecting apps is not set up on the server yet.', zh: '服务端还没配好应用连接。' })}</Text>
       ) : null}
@@ -124,7 +131,7 @@ export function MyConnectionsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10 },
+    content: { padding: 20, gap: 10, paddingBottom: 20 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     ok: { color: c.accent, fontSize: 13, fontWeight: '700' },

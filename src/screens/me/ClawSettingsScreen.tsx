@@ -321,6 +321,10 @@ export function ClawSettingsScreen() {
     { id: 'professional', icon: '⚡', label: t({ en: 'Professional', zh: '专业' }), desc: t({ en: '+ Permissions Matrix, Custom LLM, MCP Tools', zh: '+ 权限矩阵、自定义 LLM、MCP 工具' }) },
   ];
 
+  // Beginner, the default, keeps the wake-word switch and phrase; the engine, samples, raw sensitivity and the
+  // developer rows show in Advanced and Professional (C-15: the page was too technical for most people).
+  const showTechnical = uiComplexity !== 'beginner';
+
   const settingGroups = [
     {
       title: t({ en: 'AI Engine', zh: 'AI 引擎' }),
@@ -354,6 +358,7 @@ export function ClawSettingsScreen() {
     },
     {
       title: t({ en: 'Developer', zh: '开发者' }),
+      technical: true,
       items: [
         { id: 'api', icon: '🤖', label: t({ en: 'AI Providers & Subscriptions', zh: 'AI 厂商与订阅' }), value: '' },
         { id: 'logs', icon: '📋', label: t({ en: 'Debug Logs', zh: '调试日志' }), value: diagnosticsCount > 0 ? `${diagnosticsCount}` : '' },
@@ -454,172 +459,183 @@ export function ClawSettingsScreen() {
             </Text>
           </TouchableOpacity>
 
-          <Text style={styles.subsectionTitle}>{t({ en: 'Wake-word engine', zh: '唤醒词引擎' })}</Text>
-          <View style={styles.modeRow}>
-            {wakeWordEngineOptions.map((option) => (
-              <TouchableOpacity
-                key={option.id}
-                style={[styles.modeBtn, styles.engineBtn, wakeWordConfig.engine === option.id && styles.modeBtnActive]}
-                onPress={() => setWakeWordConfig({ engine: option.id })}
-              >
-                <Text style={[styles.modeLabel, wakeWordConfig.engine === option.id && styles.modeLabelActive]}>{option.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <Text style={styles.modeCurrentDesc}>{currentWakeEngineDescription}</Text>
-
-          <Text style={styles.subsectionTitle}>{t({ en: 'Local wake-word model', zh: '本地唤醒词模型' })}</Text>
-          <Text style={styles.modeCurrentDesc}>
-            {t({
-              en: `Saved samples: ${localWakeWordSampleCount}. Local mode becomes available at ${localWakeWordReadiness.minReadySamples} samples.`,
-              zh: `已保存样本：${localWakeWordSampleCount} 条。本地模式要到 ${localWakeWordReadiness.minReadySamples} 条样本后才会启用。`,
-            })}
-          </Text>
-          <Text style={styles.modeCurrentDesc}>
-            {hasLocalModel
-              ? t({ en: 'A trained local model is available on this device.', zh: '当前设备已存在可用的本地模型。' })
-              : t({
-                  en: `Local training is still incomplete. Record ${localWakeWordReadiness.remainingSamples || localWakeWordReadiness.minReadySamples} more clean samples, or keep using system speech fallback.`,
-                  zh: `本地训练还没完成。请继续补录 ${localWakeWordReadiness.remainingSamples || localWakeWordReadiness.minReadySamples} 条清晰样本，或者继续使用系统语音兜底。`,
-                })}
-          </Text>
-          <Text style={styles.modeCurrentDesc}>
-            {effectiveWakeEngine === 'local-template'
-              ? t({ en: 'Current active engine: local wake-word model.', zh: '当前实际生效引擎：本地唤醒词模型。' })
-              : t({ en: 'Current active engine: system speech fallback. This path does not need local training.', zh: '当前实际生效引擎：系统语音兜底。这条路径不需要本地训练。' })}
-          </Text>
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              style={[styles.actionBtn, localWakeWordBusy && styles.actionBtnDisabled]}
-              onPress={() => void handleRecordLocalSample()}
-              disabled={localWakeWordBusy}
-            >
-              <Text style={styles.actionBtnText}>
-                {localWakeWordBusy
-                  ? t({ en: 'Listening...', zh: '录制中...' })
-                  : t({ en: 'Record sample', zh: '录制样本' })}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, (!hasLocalModel || localWakeWordBusy) && styles.actionBtnDisabled]}
-              onPress={() => void handleRunLocalSelfCheck()}
-              disabled={!hasLocalModel || localWakeWordBusy}
-            >
-              <Text style={styles.actionBtnText}>{t({ en: 'Self-check', zh: '自检' })}</Text>
-            </TouchableOpacity>
-          </View>
-          <TouchableOpacity
-            style={[styles.secondaryBtn, !hasLocalModel && styles.actionBtnDisabled]}
-            onPress={handleClearLocalModel}
-            disabled={!hasLocalModel}
-          >
-            <Text style={styles.secondaryBtnText}>{t({ en: 'Clear local model', zh: '清空本地模型' })}</Text>
-          </TouchableOpacity>
-          {!!localWakeWordStatus && (
-            <Text style={styles.localStatusText}>{localWakeWordStatus}</Text>
-          )}
-
-          {Platform.OS === 'android' && (
+          {showTechnical ? (
             <>
-              <Text style={styles.subsectionTitle}>{t({ en: 'Android background wake word', zh: 'Android 后台唤醒' })}</Text>
+              <Text style={styles.subsectionTitle}>{t({ en: 'Wake-word engine', zh: '唤醒词引擎' })}</Text>
+              <View style={styles.modeRow}>
+                {wakeWordEngineOptions.map((option) => (
+                  <TouchableOpacity
+                    key={option.id}
+                    style={[styles.modeBtn, styles.engineBtn, wakeWordConfig.engine === option.id && styles.modeBtnActive]}
+                    onPress={() => setWakeWordConfig({ engine: option.id })}
+                  >
+                    <Text style={[styles.modeLabel, wakeWordConfig.engine === option.id && styles.modeLabelActive]}>{option.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={styles.modeCurrentDesc}>{currentWakeEngineDescription}</Text>
+
+              <Text style={styles.subsectionTitle}>{t({ en: 'Local wake-word model', zh: '本地唤醒词模型' })}</Text>
               <Text style={styles.modeCurrentDesc}>
                 {t({
-                  en: `When the app goes to background, Android can keep a floating ball through a foreground service. Background wake-word listening starts only after at least ${localWakeWordReadiness.minReadySamples} local samples have been recorded.`,
-                  zh: `当 App 退到后台后，Android 会通过前台服务保留系统悬浮球。后台热词监听只有在至少录制 ${localWakeWordReadiness.minReadySamples} 条本地样本后才会开始。`,
+                  en: `Saved samples: ${localWakeWordSampleCount}. Local mode becomes available at ${localWakeWordReadiness.minReadySamples} samples.`,
+                  zh: `已保存样本：${localWakeWordSampleCount} 条。本地模式要到 ${localWakeWordReadiness.minReadySamples} 条样本后才会启用。`,
                 })}
               </Text>
               <Text style={styles.modeCurrentDesc}>
                 {hasLocalModel
-                  ? t({ en: 'Background wake word is eligible on this device once overlay permission is granted.', zh: '当前设备在授权悬浮窗后，已经具备后台热词唤醒条件。' })
-                  : t({ en: 'Until local training is ready, Android background mode only keeps the floating ball visible. Tap it to enter voice.', zh: '在本地训练完成之前，Android 后台模式只会保留悬浮球显示，点击后进入语音页，但不会自动热词唤醒。' })}
+                  ? t({ en: 'A trained local model is available on this device.', zh: '当前设备已存在可用的本地模型。' })
+                  : t({
+                      en: `Local training is still incomplete. Record ${localWakeWordReadiness.remainingSamples || localWakeWordReadiness.minReadySamples} more clean samples, or keep using system speech fallback.`,
+                      zh: `本地训练还没完成。请继续补录 ${localWakeWordReadiness.remainingSamples || localWakeWordReadiness.minReadySamples} 条清晰样本，或者继续使用系统语音兜底。`,
+                    })}
               </Text>
               <Text style={styles.modeCurrentDesc}>
-                {overlayPermissionGranted
-                  ? t({ en: 'Overlay permission: granted', zh: '悬浮窗权限：已授权' })
-                  : t({ en: 'Overlay permission: required for the floating ball after exit', zh: '悬浮窗权限：退出后继续显示悬浮球必须授权' })}
+                {effectiveWakeEngine === 'local-template'
+                  ? t({ en: 'Current active engine: local wake-word model.', zh: '当前实际生效引擎：本地唤醒词模型。' })
+                  : t({ en: 'Current active engine: system speech fallback. This path does not need local training.', zh: '当前实际生效引擎：系统语音兜底。这条路径不需要本地训练。' })}
               </Text>
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[styles.actionBtn, localWakeWordBusy && styles.actionBtnDisabled]}
+                  onPress={() => void handleRecordLocalSample()}
+                  disabled={localWakeWordBusy}
+                >
+                  <Text style={styles.actionBtnText}>
+                    {localWakeWordBusy
+                      ? t({ en: 'Listening...', zh: '录制中...' })
+                      : t({ en: 'Record sample', zh: '录制样本' })}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtn, (!hasLocalModel || localWakeWordBusy) && styles.actionBtnDisabled]}
+                  onPress={() => void handleRunLocalSelfCheck()}
+                  disabled={!hasLocalModel || localWakeWordBusy}
+                >
+                  <Text style={styles.actionBtnText}>{t({ en: 'Self-check', zh: '自检' })}</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, !hasLocalModel && styles.actionBtnDisabled]}
+                onPress={handleClearLocalModel}
+                disabled={!hasLocalModel}
+              >
+                <Text style={styles.secondaryBtnText}>{t({ en: 'Clear local model', zh: '清空本地模型' })}</Text>
+              </TouchableOpacity>
+              {!!localWakeWordStatus && (
+                <Text style={styles.localStatusText}>{localWakeWordStatus}</Text>
+              )}
+
+              {Platform.OS === 'android' && (
+                <>
+                  <Text style={styles.subsectionTitle}>{t({ en: 'Android background wake word', zh: 'Android 后台唤醒' })}</Text>
+                  <Text style={styles.modeCurrentDesc}>
+                    {t({
+                      en: `When the app goes to background, Android can keep a floating ball through a foreground service. Background wake-word listening starts only after at least ${localWakeWordReadiness.minReadySamples} local samples have been recorded.`,
+                      zh: `当 App 退到后台后，Android 会通过前台服务保留系统悬浮球。后台热词监听只有在至少录制 ${localWakeWordReadiness.minReadySamples} 条本地样本后才会开始。`,
+                    })}
+                  </Text>
+                  <Text style={styles.modeCurrentDesc}>
+                    {hasLocalModel
+                      ? t({ en: 'Background wake word is eligible on this device once overlay permission is granted.', zh: '当前设备在授权悬浮窗后，已经具备后台热词唤醒条件。' })
+                      : t({ en: 'Until local training is ready, Android background mode only keeps the floating ball visible. Tap it to enter voice.', zh: '在本地训练完成之前，Android 后台模式只会保留悬浮球显示，点击后进入语音页，但不会自动热词唤醒。' })}
+                  </Text>
+                  <Text style={styles.modeCurrentDesc}>
+                    {overlayPermissionGranted
+                      ? t({ en: 'Overlay permission: granted', zh: '悬浮窗权限：已授权' })
+                      : t({ en: 'Overlay permission: required for the floating ball after exit', zh: '悬浮窗权限：退出后继续显示悬浮球必须授权' })}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      void requestAndroidOverlayPermission()
+                        .then(() => getAndroidOverlayPermissionStatus())
+                        .then(setOverlayPermissionGranted)
+                        .catch((error) => {
+                          const message = error instanceof Error ? error.message : String(error);
+                          Alert.alert(t({ en: 'Permission request failed', zh: '权限申请失败' }), message);
+                        });
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>
+                      {overlayPermissionGranted
+                        ? t({ en: 'Re-open overlay permission page', zh: '重新打开悬浮窗权限页' })
+                        : t({ en: 'Grant overlay permission', zh: '授权悬浮窗权限' })}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )}
+
+              <TextInput
+                value={wakeWordConfig.displayName}
+                onChangeText={(text) => setWakeWordConfig({ displayName: text })}
+                placeholder={t({ en: 'Primary wake phrase, e.g. Hey Agentrix', zh: '主唤醒短语，例如 Hey Agentrix' })}
+                placeholderTextColor={c.textMuted}
+                style={styles.textInput}
+              />
+
+              <TextInput
+                value={wakeWordConfig.fallbackPhrases.join(', ')}
+                onChangeText={(text) => setWakeWordConfig({ fallbackPhrases: text.split(',').map((item) => item.trim()).filter(Boolean) })}
+                placeholder={t({ en: 'System wake phrases, comma separated', zh: '系统唤醒短语，逗号分隔' })}
+                placeholderTextColor={c.textMuted}
+                autoCapitalize="none"
+                style={styles.textInput}
+              />
+
+              <TextInput
+                value={String(wakeWordConfig.sensitivity)}
+                onChangeText={(text) => {
+                  const parsed = Number(text);
+                  if (!Number.isNaN(parsed)) {
+                    setWakeWordConfig({ sensitivity: parsed });
+                  }
+                  if (!text.trim()) {
+                    setWakeWordConfig({ sensitivity: 0.65 });
+                  }
+                }}
+                placeholder="0.65"
+                placeholderTextColor={c.textMuted}
+                keyboardType="decimal-pad"
+                style={styles.textInput}
+              />
+
+              <Text style={styles.modeCurrentDesc}>
+                {t({ en: 'Current runtime:', zh: '当前运行配置：' })}{' '}
+                {effectiveWakeWordConfig.enabled
+                  ? `${effectiveWakeWordConfig.displayName} · ${effectiveWakeEngine === 'local-template'
+                    ? t({ en: `Local model (${localWakeWordSampleCount} samples)`, zh: `本地模型（${localWakeWordSampleCount} 条样本）` })
+                    : t({ en: `System speech fallback (${effectiveWakeWordConfig.fallbackPhrases.join(', ')})`, zh: `系统语音兜底（${effectiveWakeWordConfig.fallbackPhrases.join(', ')}）` })}`
+                  : t({ en: 'disabled', zh: '已关闭' })}
+              </Text>
+              <Text style={styles.modeCurrentDesc}>
+                {hasLocalModel
+                  ? t({ en: 'The app can use your on-device local wake-word model in the foreground.', zh: '当前前台可以直接使用端侧本地唤醒词模型。' })
+                  : t({ en: `Foreground mode can still fall back to system wake-phrase listening, but local wake word and Android background wake word stay disabled until you record ${localWakeWordReadiness.minReadySamples} usable samples.`, zh: `前台仍可退回到系统唤醒短语监听，但本地唤醒词和 Android 后台热词唤醒会保持关闭，直到你录到 ${localWakeWordReadiness.minReadySamples} 条可用样本。` })}
+              </Text>
+
               <TouchableOpacity
                 style={styles.secondaryBtn}
                 onPress={() => {
-                  void requestAndroidOverlayPermission()
-                    .then(() => getAndroidOverlayPermissionStatus())
-                    .then(setOverlayPermissionGranted)
-                    .catch((error) => {
-                      const message = error instanceof Error ? error.message : String(error);
-                      Alert.alert(t({ en: 'Permission request failed', zh: '权限申请失败' }), message);
-                    });
+                  resetWakeWordConfig();
+                  Alert.alert(t({ en: 'Reset complete', zh: '已重置' }), t({ en: 'Wake-word settings now fall back to packaged defaults.', zh: '唤醒词设置已回退到打包默认值。' }));
                 }}
               >
-                <Text style={styles.secondaryBtnText}>
-                  {overlayPermissionGranted
-                    ? t({ en: 'Re-open overlay permission page', zh: '重新打开悬浮窗权限页' })
-                    : t({ en: 'Grant overlay permission', zh: '授权悬浮窗权限' })}
-                </Text>
+                <Text style={styles.secondaryBtnText}>{t({ en: 'Reset to packaged defaults', zh: '重置为打包默认值' })}</Text>
               </TouchableOpacity>
             </>
+          ) : (
+            <Text style={styles.modeCurrentDesc}>
+              {t({
+                en: `The wake word is "${effectiveWakeWordConfig.displayName}". More wake-word options show up when Interface Mode is Advanced or Professional.`,
+                zh: `唤醒词是「${effectiveWakeWordConfig.displayName}」。更多唤醒词选项在「界面模式」选进阶或专业后显示。`,
+              })}
+            </Text>
           )}
-
-          <TextInput
-            value={wakeWordConfig.displayName}
-            onChangeText={(text) => setWakeWordConfig({ displayName: text })}
-            placeholder={t({ en: 'Primary wake phrase, e.g. Hey Agentrix', zh: '主唤醒短语，例如 Hey Agentrix' })}
-            placeholderTextColor={c.textMuted}
-            style={styles.textInput}
-          />
-
-          <TextInput
-            value={wakeWordConfig.fallbackPhrases.join(', ')}
-            onChangeText={(text) => setWakeWordConfig({ fallbackPhrases: text.split(',').map((item) => item.trim()).filter(Boolean) })}
-            placeholder={t({ en: 'System wake phrases, comma separated', zh: '系统唤醒短语，逗号分隔' })}
-            placeholderTextColor={c.textMuted}
-            autoCapitalize="none"
-            style={styles.textInput}
-          />
-
-          <TextInput
-            value={String(wakeWordConfig.sensitivity)}
-            onChangeText={(text) => {
-              const parsed = Number(text);
-              if (!Number.isNaN(parsed)) {
-                setWakeWordConfig({ sensitivity: parsed });
-              }
-              if (!text.trim()) {
-                setWakeWordConfig({ sensitivity: 0.65 });
-              }
-            }}
-            placeholder="0.65"
-            placeholderTextColor={c.textMuted}
-            keyboardType="decimal-pad"
-            style={styles.textInput}
-          />
-
-          <Text style={styles.modeCurrentDesc}>
-            {t({ en: 'Current runtime:', zh: '当前运行配置：' })}{' '}
-            {effectiveWakeWordConfig.enabled
-              ? `${effectiveWakeWordConfig.displayName} · ${effectiveWakeEngine === 'local-template'
-                ? t({ en: `Local model (${localWakeWordSampleCount} samples)`, zh: `本地模型（${localWakeWordSampleCount} 条样本）` })
-                : t({ en: `System speech fallback (${effectiveWakeWordConfig.fallbackPhrases.join(', ')})`, zh: `系统语音兜底（${effectiveWakeWordConfig.fallbackPhrases.join(', ')}）` })}`
-              : t({ en: 'disabled', zh: '已关闭' })}
-          </Text>
-          <Text style={styles.modeCurrentDesc}>
-            {hasLocalModel
-              ? t({ en: 'The app can use your on-device local wake-word model in the foreground.', zh: '当前前台可以直接使用端侧本地唤醒词模型。' })
-              : t({ en: `Foreground mode can still fall back to system wake-phrase listening, but local wake word and Android background wake word stay disabled until you record ${localWakeWordReadiness.minReadySamples} usable samples.`, zh: `前台仍可退回到系统唤醒短语监听，但本地唤醒词和 Android 后台热词唤醒会保持关闭，直到你录到 ${localWakeWordReadiness.minReadySamples} 条可用样本。` })}
-          </Text>
-
-          <TouchableOpacity
-            style={styles.secondaryBtn}
-            onPress={() => {
-              resetWakeWordConfig();
-              Alert.alert(t({ en: 'Reset complete', zh: '已重置' }), t({ en: 'Wake-word settings now fall back to packaged defaults.', zh: '唤醒词设置已回退到打包默认值。' }));
-            }}
-          >
-            <Text style={styles.secondaryBtnText}>{t({ en: 'Reset to packaged defaults', zh: '重置为打包默认值' })}</Text>
-          </TouchableOpacity>
         </View>
       </View>
 
-      {settingGroups.map((group) => (
+      {settingGroups.filter((group) => showTechnical || !group.technical).map((group) => (
         <View key={group.title} style={styles.group}>
           <Text style={styles.groupTitle}>{group.title}</Text>
           <View style={styles.groupItems}>

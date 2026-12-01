@@ -210,3 +210,12 @@ export const CARD_EXCHANGE_STATE_COPY_V1: Readonly<Record<CardExchangeShownState
   cancelled: { zh: '已取消', en: 'Cancelled' },
   expired: { zh: '已过期', en: 'Expired' },
 };
+
+/**
+ * C-83 #5 ②: the server fills in the D-74 name (nickname, then public card name) when the person typed none, so this
+ * shows only for someone with no name at all. It says so, and where to tell them apart later.
+ */
+export const CARD_EXCHANGE_NO_NAME_COPY_V1 = {
+  zh: '对方没有设名字。记进关系簿以后，可以在网页的关系簿里写一句备注认出他。',
+  en: 'They have not set a name. Once they are in your relationship book, you can add a note on the web to tell them apart.',
+} as const;

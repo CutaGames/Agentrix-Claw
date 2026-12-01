@@ -9,9 +9,12 @@ import type { HttpResponseV1, HttpTransportV1 } from '../../shared/client/transp
 import { parseApiErrorBodyV1 } from '../../shared/types/api-error';
 import {
   AGENT_COLLABORATION_KINDS_V0,
+  AGENT_COLLABORATION_TIERS_V0,
+  AGENT_COLLABORATION_TIERS_V1,
   decodeAgentCollaborationVerificationV1,
   isAgentCollaborationTierV1,
   normalizeAgentCollaborationIdentityV0,
+  type AgentCollaborationAudienceV1,
   type AgentCollaborationIdentityV0,
   type AgentCollaborationKindV0,
   type AgentCollaborationRelationshipViewV0,
@@ -29,6 +32,12 @@ export function agentCollaborationEnabled(value: unknown): boolean {
 export const AGENT_COLLABORATION_ENABLED = agentCollaborationEnabled(process.env.EXPO_PUBLIC_AGENT_COLLABORATION);
 /** L8 1b R2: EXPO_PUBLIC_AGENT_COLLABORATION_PASS_PRESETS=1 adds the community tier and the preset preview. */
 export const AGENT_COLLABORATION_PASS_PRESETS_ENABLED = agentCollaborationEnabled(process.env.EXPO_PUBLIC_AGENT_COLLABORATION_PASS_PRESETS);
+
+/** The tiers an owner can give a sender, stranger first, the same on 需要你 and on the passport (M-28). */
+export const AGENT_COLLABORATION_TIER_CHOICES: readonly AgentCollaborationAudienceV1[] = [
+  'stranger',
+  ...(AGENT_COLLABORATION_PASS_PRESETS_ENABLED ? AGENT_COLLABORATION_TIERS_V1 : AGENT_COLLABORATION_TIERS_V0),
+];
 
 export type AgentCollaborationFailureV0 = 'closed' | 'invalid' | 'no_session' | 'unreadable' | 'unavailable';
 
@@ -172,6 +181,24 @@ export const AGENT_COLLABORATION_TIER_COPY: Readonly<Record<AgentCollaborationTi
   family: { zh: '家人', en: 'Family' },
   community: { zh: '学员 / 社群', en: 'Students / community' },
 };
+
+/** M-28 ⑥: the confirm button under the tiers. 定为 for a first decision, 改成 for a change; `current` null = not decided yet. */
+export function agentTierConfirmWords(picked: AgentCollaborationAudienceV1, current: AgentCollaborationAudienceV1 | null): Copy {
+  if (picked === 'stranger') {
+    return current === null ? { zh: '确定：就当陌生人', en: 'Confirm: leave as a stranger' } : { zh: '确定：改回陌生人', en: 'Confirm: back to stranger' };
+  }
+  const name = AGENT_COLLABORATION_TIER_COPY[picked];
+  return current === null || current === 'stranger'
+    ? { zh: `确定：定为「${name.zh}」`, en: `Confirm: ${name.en}` }
+    : { zh: `确定：改成「${name.zh}」`, en: `Confirm: change to ${name.en}` };
+}
+
+/** What is said once the choice is written. */
+export function agentTierDoneWords(name: string, choice: AgentCollaborationAudienceV1): Copy {
+  if (choice === 'stranger') return { zh: `已把「${name}」当陌生人：只能提问。`, en: `${name} is a stranger: questions only.` };
+  const tier = AGENT_COLLABORATION_TIER_COPY[choice];
+  return { zh: `已把「${name}」定为「${tier.zh}」。`, en: `${name} is now ${tier.en}.` };
+}
 
 export const AGENT_COLLABORATION_FAILURE_COPY: Readonly<Record<AgentCollaborationFailureV0, Copy>> = {
   closed: { zh: '这个功能还没开放。', en: 'This is not open yet.' },

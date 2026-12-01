@@ -11,19 +11,24 @@
  * Once all three agreed, the friend can open a plan for the three (TwinHuddleStartScreen) with the two people filled in.
  * Only in builds with `EXPO_PUBLIC_TWIN_FIND_MEET=1` and `EXPO_PUBLIC_TWIN_HUDDLE=1`; opening it sends nothing.
  */
-import React, { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { twinFriendPickLabels, twinViewPeopleNamed } from '../../services/twinPickablePeople';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { TWIN_FIND_LIMITS_V0, type TwinFindAskerViewV0, type TwinFindBridgeViewV0, type TwinFindPersonV0, type TwinFindPickV0 } from '../../../shared/types/twin-find';
+import { TWIN_PERSON_A_FRIEND_V0, twinPersonNameV0 } from '../../../shared/types/twin-person-name';
 import { TWIN_FIND_MEET_ENABLED, TwinFindError } from '../../services/twinFind';
 import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
 import type { TwinHuddleStartPreset } from '../../services/twinHuddleView';
 import { mobileTwinFindClient } from '../../services/twinFindSession';
 import { twinAskWhenWords } from '../../services/twinAskView';
 import {
+  TWIN_FIND_ASKER_WORDS,
   TWIN_FIND_CLOSED_WORDS,
   TWIN_FIND_LINK_ONCE_WORDS,
   TWIN_FIND_MEET_HINT_WORDS,
@@ -48,7 +53,8 @@ import {
 } from '../../services/twinFindView';
 import { TwinAskChip as Chip } from './TwinAskChip';
 
-type DetailRoute = RouteProp<{ TwinFindDetail: { id: string } }, 'TwinFindDetail'>;
+// `section` (M-43): a notice or a row of 需要你 about a friend who agreed and waits for my nod opens the page on that friend.
+type DetailRoute = RouteProp<{ TwinFindDetail: { id: string; section?: 'offers' } }, 'TwinFindDetail'>;
 type FindView = TwinFindAskerViewV0 | TwinFindBridgeViewV0;
 
 interface PartProps<V extends FindView> {
@@ -59,14 +65,30 @@ interface PartProps<V extends FindView> {
   onProblem: (problem: TwinFindWords | null) => void;
 }
 
+interface AskerPartProps extends PartProps<TwinFindAskerViewV0> {
+  /** Where the first friend waiting for my nod sits on the page, when the page is to open on that friend. */
+  onOffer?: (y: number) => void;
+}
+
 const L = TWIN_FIND_LIMITS_V0;
 
 export function TwinFindDetailScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
-  const { id } = useRoute<DetailRoute>().params;
+  const { id, section } = useRoute<DetailRoute>().params;
   const queryClient = useQueryClient();
-  const find = useQuery({ queryKey: ['twin-find', 'detail', id], queryFn: () => mobileTwinFindClient().get(id) });
+  const find = useQuery({ queryKey: ['twin-find', 'detail', id], queryFn: () => mobileTwinFindClient().get(id), select: (view) => twinViewPeopleNamed(view, t) });
+  // M-43: the friends above the one waiting for me load with the page, but their lines can grow; follow it until the person scrolls.
+  const scroll = useRef<ScrollView>(null);
+  const scrolled = useRef(false);
+  const landedAt = useRef<number | null>(null);
+  const landOnOffer = (y: number): void => {
+    // Only when the friend's place moved: it also reports a change of its own height, e.g. after an answer.
+    if (scrolled.current || landedAt.current === y) return;
+    landedAt.current = y;
+    scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
+  };
+  const { pulling, onPull } = useReadAgainOnFocus([['twin-find', 'detail', id]]);
   const [problem, setProblem] = useState<TwinFindWords | null>(null);
 
   const onView = (view: FindView): void => {
@@ -103,12 +125,21 @@ export function TwinFindDetailScreen() {
   const open = view.status === 'open';
   const left = open ? twinFindTimeLeftWords(view.endsAt, now) : null;
   const ended = view.role === 'asker' && view.closedReason ? TWIN_FIND_CLOSED_WORDS[view.closedReason] : { en: 'Ended', zh: '已结束' };
+  const asker = twinPersonNameV0(view.role === 'asker' ? '' : view.askerName, TWIN_PERSON_A_FRIEND_V0);
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-find-detail-screen" keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scroll}
+      onScrollBeginDrag={() => {
+        scrolled.current = true;
+      }}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />}
+      testID="twin-find-detail-screen" keyboardShouldPersistTaps="handled">
       <Text style={styles.title} accessibilityRole="header">
         {view.role === 'asker'
           ? t({ en: `${topic} · you are looking for someone`, zh: `${topic} · 我在找人` })
-          : t({ en: `${view.askerName} is looking for someone · ${topic}`, zh: `${view.askerName}在找人 · ${topic}` })}
+          : t({ en: `${asker.en} is looking for someone · ${topic}`, zh: `${asker.zh}在找人 · ${topic}` })}
       </Text>
       <View style={styles.card}>
         <Text style={styles.question}>{view.question}</Text>
@@ -117,7 +148,7 @@ export function TwinFindDetailScreen() {
         </Text>
       </View>
       {view.role === 'asker' ? (
-        <AskerPart view={view} now={now} onView={onView} onFail={onFail} onProblem={setProblem} />
+        <AskerPart view={view} now={now} onView={onView} onFail={onFail} onProblem={setProblem} onOffer={section === 'offers' ? landOnOffer : undefined} />
       ) : (
         <BridgePart view={view} now={now} onView={onView} onFail={onFail} onProblem={setProblem} />
       )}
@@ -130,10 +161,11 @@ export function TwinFindDetailScreen() {
   );
 }
 
-function AskerPart({ view, now, onView, onFail }: PartProps<TwinFindAskerViewV0>) {
+function AskerPart({ view, now, onView, onFail, onOffer }: AskerPartProps) {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const open = view.status === 'open';
+  const firstOffered = open ? view.people.find((person) => person.state === 'offered')?.ref : undefined;
   const close = useMutation({ mutationFn: () => mobileTwinFindClient().close(view.id), onSuccess: (next) => onView(next), onError: onFail });
   const decide = useMutation({
     mutationFn: (input: { ref: string; agree: boolean }) => (input.agree ? mobileTwinFindClient().accept(view.id, input.ref) : mobileTwinFindClient().pass(view.id, input.ref)),
@@ -184,7 +216,12 @@ function AskerPart({ view, now, onView, onFail }: PartProps<TwinFindAskerViewV0>
       {view.people.map((person) => {
         const offer = person.offer;
         return (
-          <View key={person.ref} style={styles.card} testID={`twin-find-person-${person.ref}`}>
+          <View
+            key={person.ref}
+            style={styles.card}
+            onLayout={onOffer && person.ref === firstOffered ? (event) => onOffer(event.nativeEvent.layout.y) : undefined}
+            testID={`twin-find-person-${person.ref}`}
+          >
             <Text style={styles.personLabel} numberOfLines={1}>
               {person.label}
             </Text>
@@ -231,7 +268,7 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
   const [note, setNote] = useState('');
   // A link is shown once, right after it was made. It is kept only while this page is open.
   const [url, setUrl] = useState<string | null>(null);
-  const friends = useQuery({ queryKey: ['twin-find', 'friends'], queryFn: () => mobileTwinFindClient().friends(), enabled: view.canPick });
+  const friends = useQuery({ queryKey: ['twin-find', 'friends'], queryFn: () => mobileTwinFindClient().friends(), enabled: view.canPick, select: (list) => twinFriendPickLabels(list, t) });
   const pick = useMutation({
     mutationFn: (value: TwinFindPickV0) => mobileTwinFindClient().pick(view.id, value),
     onSuccess: (outcome) => {
@@ -262,10 +299,13 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
   });
   const busy = pick.isPending || relink.isPending || decline.isPending || withdraw.isPending;
   const picked = view.picked;
-  const meet = twinFindMeetOffer(view, TWIN_FIND_MEET_ENABLED && TWIN_HUDDLE_ENABLED);
+  const meet = twinFindMeetOffer(view, TWIN_FIND_MEET_ENABLED && TWIN_HUDDLE_ENABLED, t(TWIN_FIND_ASKER_WORDS));
+  const asker = twinPersonNameV0(view.askerName, TWIN_FIND_ASKER_WORDS);
+  const askerAfterSemicolon = twinPersonNameV0(view.askerName, { en: 'your friend', zh: TWIN_FIND_ASKER_WORDS.zh });
   const link = url !== null && view.canRelink ? url : null;
   const suggested = view.suggestions;
-  const others = (friends.data ?? []).filter((friend) => !suggested.some((item) => item.ref === friend.friendRef));
+  // C-82 #3: the one asking is not someone to pick: the server refuses them.
+  const others = (friends.data ?? []).filter((friend) => friend.friendRef !== view.askerListRef && !suggested.some((item) => item.ref === friend.friendRef));
 
   const choose = (ref: string): void => {
     setFriendRef(friendRef === ref ? null : ref);
@@ -278,7 +318,7 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
   const submit = (): void => {
     const decoded = twinFindPickFromForm({ friendRef, guestLabel, note });
     if (decoded.ok === false) {
-      onProblem(twinFindProblemWords(decoded.reasonCode, decoded.field));
+      onProblem(twinFindProblemWords(decoded.reasonCode, decoded.field, { label: guestLabel, note }));
       return;
     }
     onProblem(null);
@@ -290,7 +330,7 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
   const confirmWithdraw = (): void => {
     Alert.alert(
       t({ en: 'Take this introduction back?', zh: '撤回这次介绍？' }),
-      t({ en: `${view.askerName} will no longer see them, and a link you sent stops working.`, zh: `${view.askerName}就看不到对方了，发出去的链接也会失效。` }),
+      t({ en: `${asker.en} will no longer see them, and a link you sent stops working.`, zh: `${asker.zh}就看不到对方了，发出去的链接也会失效。` }),
       [
         { text: t({ en: 'Keep it', zh: '先不撤' }), style: 'cancel' },
         { text: t({ en: 'Take it back', zh: '撤回' }), style: 'destructive', onPress: () => withdraw.mutate() },
@@ -351,13 +391,13 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
           <Text style={styles.label}>{t({ en: 'Who could it be?', zh: '你想到谁？' })}</Text>
           <Text style={styles.muted}>
             {t({
-              en: `They are asked first and decide for themselves. ${view.askerName} sees nothing about them unless they agree.`,
-              zh: `会先去问对方，由对方自己决定。对方没同意，${view.askerName}什么都看不到。`,
+              en: `They are asked first and decide for themselves. ${asker.en} sees nothing about them unless they agree.`,
+              zh: `会先去问对方，由对方自己决定。对方没同意，${asker.zh}什么都看不到。`,
             })}
           </Text>
           {suggested.length > 0 ? (
             <>
-              <Text style={styles.muted}>{t({ en: 'Your twin thinks of these from your relationship book:', zh: '分身从你的关系簿里想到这几位：' })}</Text>
+              <Text style={styles.muted}>{t({ en: 'Your twin thinks of these among the people you have given a tier:', zh: '分身从你分过档的人里想到这几位：' })}</Text>
               <View style={styles.chips}>
                 {suggested.map((item) => (
                   <Chip key={item.ref} label={item.label} on={friendRef === item.ref} onPress={() => choose(item.ref)} testID={`twin-find-suggestion-${item.ref}`} />
@@ -403,8 +443,8 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
           />
           <Text style={styles.muted}>
             {t({
-              en: `The person you pick sees it; ${view.askerName} sees it once they agreed. No contact details, links or addresses.`,
-              zh: `你选的人看得到；对方同意以后${view.askerName}也看得到。不要写联系方式、链接或地址。`,
+              en: `The person you pick sees it; ${askerAfterSemicolon.en} sees it once they agreed. No contact details, links or addresses.`,
+              zh: `你选的人看得到；对方同意以后${askerAfterSemicolon.zh}也看得到。不要写联系方式、链接或地址。`,
             })}
           </Text>
           <Text style={styles.muted} testID="twin-find-picks-left">
@@ -428,7 +468,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 18, fontWeight: '800' },
     card: { padding: 14, borderRadius: 12, backgroundColor: c.bgCard, borderWidth: 1, borderColor: c.border, gap: 6 },
     question: { color: c.textPrimary, fontSize: 16, lineHeight: 23 },

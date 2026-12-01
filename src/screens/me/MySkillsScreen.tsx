@@ -3,11 +3,13 @@ import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } f
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiFetch } from '../../services/api';
+import { useI18n } from '../../stores/i18nStore';
 import { colors } from '../../theme/colors';
 import { themedStyles } from '../../theme/useTheme';
 
 export function MySkillsScreen() {
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { t } = useI18n();
+  const { data, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ['my-skills'],
     queryFn: () => apiFetch<any>('/skills/installed'),
     // 安装技能后各安装入口 invalidate 的是 ['my-skills', instanceId](带 id),
@@ -15,7 +17,8 @@ export function MySkillsScreen() {
     // 保证从集市/Hub 安装后回到"我的技能"一定能看到。(2026-06-01 修复)
     staleTime: 0,
   });
-  const skills = data?.items || data?.data || data || [];
+  const list = data?.items || data?.data || data;
+  const skills = Array.isArray(list) ? list : [];
 
   useFocusEffect(
     useCallback(() => {
@@ -33,7 +36,13 @@ export function MySkillsScreen() {
           keyExtractor={(s: any) => s.id}
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.accent} />}
-          ListEmptyComponent={<Text style={styles.empty}>No skills yet. Browse the market!</Text>}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {isError
+                ? t({ en: 'Could not load your skills. Pull down to try again.', zh: '没读到你的技能，下拉再试一次。' })
+                : t({ en: 'No skills yet.', zh: '还没有技能。' })}
+            </Text>
+          }
           renderItem={({ item: skill }: { item: any }) => (
             <View style={styles.row}>
               <Text style={styles.icon}>{skill.icon || '⚡'}</Text>

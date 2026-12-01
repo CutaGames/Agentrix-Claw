@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { automationActionsV0, type AutomationRunV0 } from '../../../shared/types/agent-automation';
 import {
   AGENT_AUTOMATIONS_FAILURE_COPY,
@@ -239,7 +240,7 @@ export function TwinAutomationsScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10 },
+    content: { padding: 20, gap: 10, paddingBottom: 20 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     ok: { color: c.accent, fontSize: 13, fontWeight: '700' },

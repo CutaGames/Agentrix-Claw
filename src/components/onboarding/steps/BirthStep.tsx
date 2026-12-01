@@ -38,13 +38,22 @@ import { PetRenderer, type PetClan } from '../../pet/PetRiveRenderer';
 import {
   provisionCloudAgent,
   getInstanceById,
+  findOwnCloudInstance,
   type OpenClawInstanceInfo,
 } from '../../../services/openclaw.service';
+import {
+  isNetworkFailure,
+  OFFLINE_TEXT,
+  REQUEST_DEADLINE_MS,
+  withRequestDeadline,
+} from '../../../services/connectivity';
 import { mapRawInstance } from '../../../services/auth';
+import { refreshResolvedModel } from '../../../services/instanceResolvedModel';
 import { useAuthStore } from '../../../stores/authStore';
 import { useSoulBirthStore } from '../../../stores/soulBirthStore';
 import { navRefNavigate } from '../../../navigation/navigationRef';
 import { themedStyles } from '../../../theme/useTheme';
+import { useI18n } from '../../../stores/i18nStore';
 
 // ── Tuning constants (Design §3.1) ───────────────────────────────────────────
 const POLL_INTERVAL_MS = 3_000; // 轮询 getInstanceById 间隔
@@ -59,29 +68,31 @@ const NAME_MAX_LEN = 24;
  */
 interface BuiltinAvatar {
   id: string;
-  name: string;
+  name: { zh: string; en: string };
   clan: PetClan;
   emotion: string;
 }
 
 const BUILTIN_AVATARS: BuiltinAvatar[] = [
-  { id: 'kitsune-a', name: '灵狐', clan: 'A', emotion: 'happy' },
-  { id: 'sprout-b', name: '萌芽', clan: 'B', emotion: 'calm' },
-  { id: 'lumi-c', name: '墨灵', clan: 'C', emotion: 'thinking' },
-  { id: 'vibe-d', name: '皮皮', clan: 'D', emotion: 'excited' },
-  { id: 'whale-e', name: '鲸语', clan: 'E', emotion: 'focused' },
-  { id: 'teddy-f', name: '暖暖', clan: 'F', emotion: 'love' },
+  { id: 'kitsune-a', name: { zh: '灵狐', en: 'Kitsune' }, clan: 'A', emotion: 'happy' },
+  { id: 'sprout-b', name: { zh: '萌芽', en: 'Sprout' }, clan: 'B', emotion: 'calm' },
+  { id: 'lumi-c', name: { zh: '墨灵', en: 'Lumi' }, clan: 'C', emotion: 'thinking' },
+  { id: 'vibe-d', name: { zh: '皮皮', en: 'Pip' }, clan: 'D', emotion: 'excited' },
+  { id: 'whale-e', name: { zh: '鲸语', en: 'Whalesong' }, clan: 'E', emotion: 'focused' },
+  { id: 'teddy-f', name: { zh: '暖暖', en: 'Teddy' }, clan: 'F', emotion: 'love' },
 ];
 
-const DEFAULT_NAME = '小灵';
+const DEFAULT_NAME = { zh: '小灵', en: 'Spark' };
 
 /** 苏醒文案(轮播)。`{name}` 由当前名称替换。 */
 const AWAKENING_COPY = [
-  '正在为你的灵魂注入意识…',
-  '在云端点亮第一缕星火…',
-  '{name} 正在睁开眼睛…',
-  '马上就好,它就要醒来了…',
+  { zh: '正在为你的灵魂注入意识…', en: 'Giving your soul its first thoughts…' },
+  { zh: '在云端点亮第一缕星火…', en: 'Lighting the first spark in the cloud…' },
+  { zh: '{name} 正在睁开眼睛…', en: '{name} is opening its eyes…' },
+  { zh: '马上就好，它就要醒来了…', en: 'Almost there. It is about to wake up…' },
 ];
+
+const PROVISION_FAILED_TEXT = { zh: '云端孵化失败，请稍后再试。', en: 'It could not be made in the cloud. Please try again later.' };
 
 type Phase = 'setup' | 'awakening' | 'failed';
 
@@ -98,6 +109,7 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
   const suspend = useSoulBirthStore((s) => s.suspend);
   const addInstance = useAuthStore((s) => s.addInstance);
   const setActiveInstance = useAuthStore((s) => s.setActiveInstance);
+  const { t } = useI18n();
 
   const [phase, setPhase] = useState<Phase>('setup');
   // 从 store 草稿恢复名称/形象(R2.3 往返保留):用户点「拍一张 / 去市场选」离开覆盖层前
@@ -113,7 +125,7 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
   const [copyIndex, setCopyIndex] = useState(0);
 
   const avatar = BUILTIN_AVATARS[avatarIndex] ?? BUILTIN_AVATARS[0];
-  const effectiveName = petName.trim() || DEFAULT_NAME;
+  const effectiveName = petName.trim() || t(DEFAULT_NAME);
 
   // 卸载时取消任何在途轮询(避免 setState-after-unmount / 串味)。
   const cancelledRef = useRef(false);
@@ -191,6 +203,7 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
         });
         addInstance(instance);
         setActiveInstance(instance.id);
+        void refreshResolvedModel(instance.id);
       } catch {
         /* 登记失败不阻塞主线:实例已在后端创建,getMyInstances 仍可回填(主线必达)。 */
       }
@@ -212,8 +225,18 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
     setBirth({ petName: name, avatarId });
 
     const deadline = Date.now() + HARD_TIMEOUT_MS;
+    // 每个请求都限时(F-6):断网时请求会一直挂着,硬超时只在两次轮询之间才查得到。
+    const left = () => Math.max(1, Math.min(REQUEST_DEADLINE_MS, deadline - Date.now()));
     try {
-      const result = await provisionCloudAgent({ name, llmProvider: 'default' });
+      const result = await withRequestDeadline(() => provisionCloudAgent({ name, llmProvider: 'default' }), left()).catch(
+        async (e: unknown) => {
+          // 上次的请求到了服务器、只丢了回话:每人只留一个云端实例,这次会被挡回,名下那个就是它。
+          if (isNetworkFailure(e)) throw e;
+          const existing = await findOwnCloudInstance(left());
+          if (!existing) throw e;
+          return existing;
+        },
+      );
       if (cancelledRef.current) return;
 
       let info: OpenClawInstanceInfo = result;
@@ -222,11 +245,11 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
         await sleep(POLL_INTERVAL_MS);
         if (cancelledRef.current) return;
         try {
-          info = await getInstanceById(result.id);
+          info = await withRequestDeadline(() => getInstanceById(result.id), left());
           if (cancelledRef.current) return;
           if (info.status === 'error') {
             // 提前失败:立即提示,不必等满 90s(R2.6a)。
-            setErrorMsg('你的灵魂在苏醒时遇到了点波折。');
+            setErrorMsg(t({ en: 'Something went wrong while it was waking up.', zh: '你的灵魂在苏醒时遇到了点波折。' }));
             setPhase('failed');
             return;
           }
@@ -240,22 +263,22 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
         finishSuccess(info, name, avatarId);
       } else {
         // 90s 硬超时仍无结果(R2.6)。
-        setErrorMsg('苏醒超时了,云端还没准备好。');
+        setErrorMsg(t({ en: 'Waking up took too long. The cloud is not ready yet.', zh: '苏醒超时了，云端还没准备好。' }));
         setPhase('failed');
       }
     } catch (e: any) {
       if (cancelledRef.current) return;
-      // provision 调用本身提前失败(R2.6a)。
-      setErrorMsg(e?.message || '云端孵化失败,请稍后再试。');
+      // provision 调用本身提前失败(R2.6a);没等到服务器回话时说是网络(F-6)。
+      setErrorMsg(isNetworkFailure(e) ? t(OFFLINE_TEXT) : e?.message || t(PROVISION_FAILED_TEXT));
       setPhase('failed');
     }
-  }, [effectiveName, avatar.id, setBirth, finishSuccess]);
+  }, [effectiveName, avatar.id, setBirth, finishSuccess, t]);
 
   // ── 渲染:苏醒动画(全屏覆盖,无进度条 R2.5,无跳过以维持沉浸 R2.6b) ─────────
   if (phase === 'awakening') {
     const glowScale = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.18] });
     const glowOpacity = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.85] });
-    const copy = AWAKENING_COPY[copyIndex].replace('{name}', effectiveName);
+    const copy = t(AWAKENING_COPY[copyIndex]).replace('{name}', effectiveName);
     return (
       <SafeAreaView style={styles.awakeningFill} edges={['top', 'bottom']}>
         <View style={styles.awakeningBody}>
@@ -268,7 +291,7 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
             />
             <PetRenderer clan={avatar.clan} emotion={avatar.emotion} width={168} height={168} />
           </View>
-          <Text style={styles.awakeningTitle}>灵魂正在苏醒</Text>
+          <Text style={styles.awakeningTitle}>{t({ en: 'Its soul is waking up', zh: '灵魂正在苏醒' })}</Text>
           <Text style={styles.awakeningCopy}>{copy}</Text>
         </View>
       </SafeAreaView>
@@ -279,62 +302,68 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
   if (phase === 'failed') {
     return (
       <StepScaffold
-        title="它还没醒来"
-        subtitle={errorMsg || '云端孵化遇到了一点问题。'}
+        title={t({ en: 'It has not woken up yet', zh: '它还没醒来' })}
+        subtitle={errorMsg || t({ en: 'Something went wrong in the cloud.', zh: '云端孵化遇到了一点问题。' })}
         onSkip={onSkip}
       >
         <View style={styles.failCard}>
           <PetRenderer clan={avatar.clan} emotion="sleepy" width={120} height={120} />
           <Text style={styles.failName}>
-            {effectiveName} · {avatar.name}
+            {effectiveName} · {t(avatar.name)}
           </Text>
-          <Text style={styles.failHint}>名称与形象已保留,可直接重试。</Text>
+          <Text style={styles.failHint}>
+            {t({ en: 'The name and look are kept, so you can try again right away.', zh: '名称与形象已保留，可直接重试。' })}
+          </Text>
         </View>
         <Pressable
           style={styles.primaryBtn}
           onPress={runProvision}
           accessibilityRole="button"
-          accessibilityLabel="重试苏醒"
+          accessibilityLabel={t({ en: 'Try waking it again', zh: '重试苏醒' })}
         >
-          <Text style={styles.primaryBtnText}>再次唤醒它</Text>
+          <Text style={styles.primaryBtnText}>{t({ en: 'Wake it again', zh: '再次唤醒它' })}</Text>
         </Pressable>
         <Pressable
           style={styles.secondaryBtn}
           onPress={() => setPhase('setup')}
           accessibilityRole="button"
-          accessibilityLabel="返回修改名称与形象"
+          accessibilityLabel={t({ en: 'Go back and change the name and look', zh: '返回修改名称与形象' })}
         >
-          <Text style={styles.secondaryBtnText}>改个名字 / 形象</Text>
+          <Text style={styles.secondaryBtnText}>{t({ en: 'Change name / look', zh: '改个名字 / 形象' })}</Text>
         </Pressable>
       </StepScaffold>
     );
   }
 
   // ── 渲染:起名 + 选皮肤(setup) ───────────────────────────────────────────
+  const giveSoul = t({ en: 'Give it a soul', zh: '赋予它灵魂' });
   return (
     <StepScaffold
-      title="诞生你的 AI"
-      subtitle="给它起个名字、选个形象,看着它在云端苏醒。"
+      title={t({ en: 'Bring your AI to life', zh: '诞生你的 AI' })}
+      subtitle={t({
+        en: 'Give it a name and a look, then watch it wake up in the cloud.',
+        zh: '给它起个名字、选个形象，看着它在云端苏醒。',
+      })}
       onSkip={onSkip}
     >
       {/* 形象预览(默认灵狐 clan A,R2.2) */}
       <View style={styles.avatarPreview}>
         <PetRenderer clan={avatar.clan} emotion={avatar.emotion} width={140} height={140} />
-        <Text style={styles.avatarName}>{avatar.name}</Text>
+        <Text style={styles.avatarName}>{t(avatar.name)}</Text>
       </View>
 
       {/* 名称输入(R2.1 / R2.8) */}
-      <Text style={styles.label}>给它起个名字</Text>
+      <Text style={styles.label}>{t({ en: 'Give it a name', zh: '给它起个名字' })}</Text>
       <TextInput
         testID="birth-name-input"
         style={styles.input}
-        placeholder={DEFAULT_NAME}
+        placeholder={t(DEFAULT_NAME)}
         placeholderTextColor={colors.textMuted}
         value={petName}
         onChangeText={setPetName}
         maxLength={NAME_MAX_LEN}
         returnKeyType="done"
-        accessibilityLabel="灵魂名称输入框"
+        accessibilityLabel={t({ en: 'Its name', zh: '灵魂名称输入框' })}
       />
 
       {/* 三按钮:换一个 / 拍一张 / 去市场选(R2.3) */}
@@ -343,25 +372,25 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
           style={styles.chip}
           onPress={handleSwitchBuiltin}
           accessibilityRole="button"
-          accessibilityLabel="换一个内置形象"
+          accessibilityLabel={t({ en: 'Switch to another built-in look', zh: '换一个内置形象' })}
         >
-          <Text style={styles.chipText}>换一个</Text>
+          <Text style={styles.chipText}>{t({ en: 'Another', zh: '换一个' })}</Text>
         </Pressable>
         <Pressable
           style={styles.chip}
           onPress={handleCameraGenerate}
           accessibilityRole="button"
-          accessibilityLabel="拍一张生成形象"
+          accessibilityLabel={t({ en: 'Take a photo to make a look', zh: '拍一张生成形象' })}
         >
-          <Text style={styles.chipText}>拍一张</Text>
+          <Text style={styles.chipText}>{t({ en: 'Photo', zh: '拍一张' })}</Text>
         </Pressable>
         <Pressable
           style={styles.chip}
           onPress={handleGoMarket}
           accessibilityRole="button"
-          accessibilityLabel="去市场选形象"
+          accessibilityLabel={t({ en: 'Pick a look in the market', zh: '去市场选形象' })}
         >
-          <Text style={styles.chipText}>去市场选</Text>
+          <Text style={styles.chipText}>{t({ en: 'Market', zh: '去市场选' })}</Text>
         </Pressable>
       </View>
 
@@ -370,10 +399,10 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
         style={styles.primaryBtn}
         onPress={runProvision}
         accessibilityRole="button"
-        accessibilityLabel="赋予它灵魂"
-        accessibilityHint="确认名字和形象，在云端唤醒它"
+        accessibilityLabel={giveSoul}
+        accessibilityHint={t({ en: 'Confirms the name and look and wakes it up in the cloud', zh: '确认名字和形象，在云端唤醒它' })}
       >
-        <Text style={styles.primaryBtnText}>赋予它灵魂</Text>
+        <Text style={styles.primaryBtnText}>{giveSoul}</Text>
       </Pressable>
     </StepScaffold>
   );

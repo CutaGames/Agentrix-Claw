@@ -1,7 +1,9 @@
 import { describe, it, expect } from '@jest/globals';
+import * as fs from 'fs';
+import * as path from 'path';
 import type { HttpRequestV1, HttpTransportV1 } from '../../../shared/client/transport';
 import { TWIN_HUDDLE_KINDS_V0, TWIN_HUDDLE_REFUSAL_CODES_V0, TWIN_HUDDLE_SCHEMA_VERSION_V0, type TwinHuddleRequestV0 } from '../../../shared/types/twin-huddle';
-import { TWIN_HUDDLE_FAILURE_COPY, TWIN_HUDDLE_REFUSAL_COPY, TwinHuddleError, createMobileTwinHuddleClient, isTwinHuddleMobileEnabled } from '../twinHuddle';
+import { TWIN_HUDDLE_FAILURE_COPY, TWIN_HUDDLE_REFUSAL_COPY, TwinHuddleError, createMobileTwinHuddleClient, isTwinHuddleMobileEnabled, twinHuddleRefusalWords } from '../twinHuddle';
 
 const BASE = 'https://api.example/api';
 const ID = '0b6f3c1e-2d4a-4f5b-8c9d-1e2f3a4b5c6d';
@@ -159,5 +161,32 @@ describe('twin huddle on the phone', () => {
       expect(copy.en.length).toBeGreaterThan(0);
       expect(copy.zh).toMatch(CJK);
     }
+  });
+});
+describe('why a plan could not be started (C-77 #2 ②)', () => {
+  it('says the weekly limit when everyone picked is capped, and the old line otherwise', () => {
+    expect(twinHuddleRefusalWords({ code: 'none_available', why: 'pair_weekly_limit' }).zh).toContain('5 次');
+    expect(twinHuddleRefusalWords({ code: 'none_available', why: 'pair_weekly_limit' }).zh).toContain('过几天再约');
+    expect(twinHuddleRefusalWords({ code: 'none_available' })).toBe(TWIN_HUDDLE_REFUSAL_COPY.none_available);
+    expect(twinHuddleRefusalWords({ code: 'friend_count', why: 'pair_weekly_limit' })).toBe(TWIN_HUDDLE_REFUSAL_COPY.friend_count);
+  });
+  it('with one person picked it says 「约他」, not 「他们每个人」 (C-86 #5), in both languages', () => {
+    const one = twinHuddleRefusalWords({ code: 'none_available', why: 'pair_weekly_limit' }, 1);
+    expect(one.zh).toBe('这周你已经约他 5 次了，是一周的上限，过几天再约。');
+    expect(one.zh).not.toContain('每个人');
+    expect(one.en).toContain('this person');
+    expect(one.en).not.toContain('each of them');
+    // Two or more, or the count not given, keep the line about everyone.
+    expect(twinHuddleRefusalWords({ code: 'none_available', why: 'pair_weekly_limit' }, 2).zh).toContain('每个人');
+    expect(twinHuddleRefusalWords({ code: 'none_available', why: 'pair_weekly_limit' }, 0).zh).toContain('每个人');
+    // Other refusals do not depend on the count.
+    expect(twinHuddleRefusalWords({ code: 'friend_count' }, 1)).toBe(TWIN_HUDDLE_REFUSAL_COPY.friend_count);
+  });
+  it('the client hands the reason on, and the start page shows it', async () => {
+    const { client } = scripted({ status: 201, body: { data: { started: false, code: 'none_available', why: 'pair_weekly_limit' } } });
+    const outcome = await client.start(REQUEST);
+    expect(outcome).toEqual({ started: false, code: 'none_available', why: 'pair_weekly_limit' });
+    const screen = fs.readFileSync(path.join(__dirname, '../../screens/four-zone/TwinHuddleStartScreen.tsx'), 'utf8');
+    expect(screen).toContain('t(twinHuddleRefusalWords(refused, friendRefs.length))');
   });
 });

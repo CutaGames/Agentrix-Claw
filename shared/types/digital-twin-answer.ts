@@ -930,6 +930,11 @@ export function renderDigitalTwinNoAnswerTextV1(input: {
   const zh = input.language === 'zh-CN';
   const reason = NO_ANSWER_REASON_TEXT[input.language][input.reason] ?? (zh ? '分身不能替本人回答' : 'the twin cannot answer for the person');
   const handoff = input.handoffDefaults.filter((line) => line.trim()).slice(0, 2).join(zh ? '；' : '; ');
+  // C-86 #1: no model could answer just now. That is not the twin refusing for the person, so it is said as it is.
+  if (input.reason === 'model_outage' || input.reason === 'provider_unavailable') {
+    if (zh) return `我现在答不了，过一会儿再问吧。${handoff ? `急的话可以联系本人：${handoff}` : ''}`;
+    return `I can't answer right now. Please ask again in a little while.${handoff ? ` If it's urgent, reach them: ${handoff}` : ''}`;
+  }
   if (zh) {
     return `这个问题我作为 AI 分身不能替本人回答：${reason}。${handoff ? `要联系本人：${handoff}` : '请直接联系本人。'}`;
   }

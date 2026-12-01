@@ -67,7 +67,10 @@ export const TWIN_HUDDLE_MONEY_TEST_ONLY_CODE_V0 = 'test_mode_only' as const;
 
 /**
  * 站内通知的固定句式。不带金额、不带任何人的名字：金额只在本人打开商量单时看得到。
- * `ask` 发给单上每一位等确认的人；`held`、`declined` 发给发起人；`capped` 发给分身在上限内替他同意了的人（这时不发 `ask`）。
+ * `ask` 发给单上每一位等确认的人；`held`、`declined` 发给发起人；`capped` 发给分身在上限内替他同意了的人（这时不发 `ask`）；
+ * `cancelled` 发给取消时还没答的人（M-45 ②）。
+ * 这一张是不说哪一种单的写法；通知实际发的是 `twinHuddleMoneyPhraseV0` 带上单的种类的那一句（M-45 ②：同一张商量单上
+ * 订位定金和分摊两张单的通知不再一模一样）。
  */
 export const TWIN_HUDDLE_MONEY_FIXED_PHRASES_V0 = {
   ask: { zh: '有一张记账单等你确认自己那份（只记账，不会扣钱）。', en: 'A bookkeeping sheet is waiting for you to confirm your part (records only, no money moves).' },
@@ -77,7 +80,45 @@ export const TWIN_HUDDLE_MONEY_FIXED_PHRASES_V0 = {
     zh: '分身在你设的上限内替你同意了一份记账单（只记账，没有扣钱）。',
     en: 'Your twin agreed to your part of a bookkeeping sheet within the limit you set (records only, no money moved).',
   },
+  cancelled: {
+    zh: '发起人取消了记账单，不用再确认了（只记账，没有扣钱）。',
+    en: 'The organizer cancelled the bookkeeping sheet, so there is nothing left to confirm (records only, no money moved).',
+  },
 } as const;
+
+/** 通知里叫单的种类的名字，和手机上卡片里的叫法一样（`订位定金`、`AA 分摊`）。 */
+export const TWIN_HUDDLE_MONEY_KIND_WORDS_V0: Readonly<Record<TwinHuddleMoneyKindV0, { zh: string; en: string }>> = {
+  deposit: { zh: '订位定金', en: 'booking-deposit' },
+  split: { zh: 'AA 分摊', en: 'bill-split' },
+};
+
+/**
+ * 一条通知的句子，说明是哪一种单。种类不认识（或没给）时回到 `TWIN_HUDDLE_MONEY_FIXED_PHRASES_V0` 里不分种类的那句。
+ * 和那张表一样：没有数字、没有金额和币种、没有「已付」「到账」一类的话。
+ */
+export function twinHuddleMoneyPhraseV0(node: keyof typeof TWIN_HUDDLE_MONEY_FIXED_PHRASES_V0, kind?: string | null): { zh: string; en: string } {
+  const words = kind !== undefined && kind !== null && (TWIN_HUDDLE_MONEY_KINDS_V0 as readonly string[]).includes(kind) ? TWIN_HUDDLE_MONEY_KIND_WORDS_V0[kind as TwinHuddleMoneyKindV0] : null;
+  if (!words) return TWIN_HUDDLE_MONEY_FIXED_PHRASES_V0[node];
+  const sheet = `「${words.zh}」的记账单`;
+  switch (node) {
+    case 'ask':
+      return { zh: `有一张${sheet}等你确认自己那份（只记账，不会扣钱）。`, en: `A ${words.en} sheet is waiting for you to confirm your part (records only, no money moves).` };
+    case 'held':
+      return { zh: `${sheet}上每个人都确认了（只记账，没有扣钱）。`, en: `Everyone confirmed their part of the ${words.en} sheet (records only, no money moved).` };
+    case 'declined':
+      return { zh: `${sheet}上有人不同意自己那份。`, en: `Someone did not agree to their part of the ${words.en} sheet.` };
+    case 'capped':
+      return {
+        zh: `分身在你设的上限内替你同意了一份${sheet}（只记账，没有扣钱）。`,
+        en: `Your twin agreed to your part of a ${words.en} sheet within the limit you set (records only, no money moved).`,
+      };
+    case 'cancelled':
+      return {
+        zh: `发起人取消了${sheet}，不用再确认了（只记账，没有扣钱）。`,
+        en: `The organizer cancelled the ${words.en} sheet, so there is nothing left to confirm (records only, no money moved).`,
+      };
+  }
+}
 
 /** 金额：最小单位的十进制字符串、币种、两位小数（和 `trust-loop-primitives.ts` 的 `Money` 同形）。 */
 export interface TwinHuddleMoneyAmountV0 {

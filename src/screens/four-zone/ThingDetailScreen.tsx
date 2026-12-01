@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { APP_URL } from '../../config/env';
 import { joinWebUrl } from '../../services/webHandoff';
 import {
@@ -137,7 +138,7 @@ export function ThingDetailScreen({ route }: { route?: { params?: { assetRef?: s
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10, paddingBottom: 40 },
+    content: { padding: 20, gap: 10, paddingBottom: 40 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800', marginBottom: 6 },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 8 },
     notice: { backgroundColor: c.bgCard, borderColor: c.warning, borderWidth: 1, borderRadius: 14, padding: 14 },

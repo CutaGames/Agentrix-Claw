@@ -28,7 +28,7 @@
  * 检测到已离开「外出」屏即调 `resume()`,覆盖层在**同一步**原样恢复。`suspended` 为瞬态、
  * 不持久化(见 store),且恢复判定"仅在外出屏隐藏",从设计上不会卡死隐藏(主线必达)。
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, AppState } from 'react-native';
 import { useAuthStore } from '../../stores/authStore';
 import {
@@ -38,6 +38,7 @@ import {
 } from '../../stores/soulBirthStore';
 import { addRouteChangeListener, getCurrentRouteName } from '../../navigation/navigationRef';
 import { fetchExternalFacts } from './externalFacts';
+import { fetchOwnsAgent } from './ownedAgent';
 import { firstRunCompleted } from './m0FirstRun';
 import type { SoulBirthStepProps } from './types';
 import { BirthStep } from './steps/BirthStep';
@@ -103,22 +104,30 @@ export function SoulBirthHost() {
   // 失败默认 false 且不阻塞(主线必达 Property 1)。仅在本会话内回填一次。
   // 「重看引导」重放期间(replaying)跳过回填:用户仍持有实例,回填会跳过 birth,
   // 违反 R1.7「从 birth 重新开始」(store.recompute 亦有同样防护,此处顺带省去无谓取数)。
-  const didRecompute = useRef(false);
+  // C-86 #11: once per signed-in account, not once per mount: the host stays mounted when the account changes.
+  const recomputedFor = useRef<string | null>(null);
+  // W-19: 诞生你的 AI waits until this account's facts are in, so an account that already has an Agent never sees it.
+  const [factsFor, setFactsFor] = useState<string | null>(null);
   useEffect(() => {
-    if (!active || replaying || didRecompute.current) return;
-    didRecompute.current = true;
+    if (!active || replaying || !userId || recomputedFor.current === userId) return;
+    recomputedFor.current = userId;
     let cancelled = false;
-    fetchExternalFacts()
-      .then((facts) => {
-        if (!cancelled) recompute(facts);
+    Promise.all([fetchExternalFacts(), fetchOwnsAgent()])
+      .then(([facts, hasAgent]) => {
+        if (!cancelled) recompute({ ...facts, hasAgent });
       })
       .catch(() => {
         /* 事实拉取整体失败也不阻塞:保持各步骤现状,主线照常推进。 */
+      })
+      .finally(() => {
+        if (!cancelled) setFactsFor(userId);
       });
     return () => {
       cancelled = true;
+      // Not finished for this account: the next run of the effect asks again.
+      if (recomputedFor.current === userId) recomputedFor.current = null;
     };
-  }, [active, replaying, recompute]);
+  }, [active, replaying, userId, recompute]);
 
   // 全部步骤完成 → 终止,不再自动挂载(R1.6 / C9)。在 effect 中触发,避免渲染期副作用。
   useEffect(() => {
@@ -156,6 +165,7 @@ export function SoulBirthHost() {
 
   // 挂起期间临时让出全屏(返回 null),使目标屏(相机/市场)不被不透明覆盖层遮挡(task 3.3)。
   if (!active || step == null || suspended) return null;
+  if (step === 'birth' && !replaying && factsFor !== userId) return null;
 
   const StepComponent = STEP_REGISTRY[step];
   return (

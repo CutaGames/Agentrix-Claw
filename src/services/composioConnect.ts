@@ -57,6 +57,23 @@ export const COMPOSIO_CONNECT_FAILURE_COPY: Readonly<Record<ComposioConnectFailu
   no_session: { zh: '请先登录。', en: 'Please sign in first.' },
 };
 
+/**
+ * C-83 #5 ⑥: reading the list of connections answered 404 for an account with none (or with the feature not open for it) and the page
+ * said 「找不到这个连接。」 in red, which is about one connection, not the list. For the list that answer reads as no connections yet.
+ */
+export function composioListFailureWords(failure: ComposioConnectFailureV0): { zh: string; en: string } {
+  return failure === 'not_found'
+    ? { zh: '还没有连接任何应用。这项功能还没对你的账号开放。', en: 'No apps connected yet. This is not open for your account yet.' }
+    : COMPOSIO_CONNECT_FAILURE_COPY[failure];
+}
+/**
+ * C-85 #3 ⑥: the paragraph about signing in on Composio's page and pulling to refresh afterwards is for someone who can connect
+ * an app. An account the feature is not open for (the list answers not_found) or a server with no connection set up has
+ * nothing to connect, so the page says only that, in one line.
+ */
+export function composioConnectionsIntroShown(failure: ComposioConnectFailureV0 | null, configured: boolean | undefined): boolean {
+  return failure !== 'not_found' && configured !== false;
+}
 export interface MobileComposioConnectClientV0 {
   list(): Promise<ComposioConnectionListV0>;
   connect(toolkit: ComposioToolkitV0): Promise<ComposioConnectInitiateResultV0>;

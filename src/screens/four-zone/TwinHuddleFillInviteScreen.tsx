@@ -10,6 +10,7 @@ import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { TWIN_HUDDLE_FILL_LIMITS_V0, type TwinHuddleFillInviteV0 } from '../../../shared/types/twin-huddle-fill';
 import { TwinHuddleError } from '../../services/twinHuddle';
 import {
@@ -179,7 +180,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     alert: { color: c.accent, fontSize: 14, fontWeight: '700' },

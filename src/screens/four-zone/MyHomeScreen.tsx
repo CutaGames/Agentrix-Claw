@@ -3,7 +3,7 @@
  *
  * Replaces the legacy Profile menu (38 routes, product doc 5.1) with the
  * catalog's `my` tabs only. Product doc 5.4: the first three are 带入与备份,
- * 设备 and 钱包. Tabs not built on the phone open the honest notice.
+ * 设备 and 钱包. Tabs not built on the phone are not listed (M-08, `myHomeTabOrder`).
  */
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -15,12 +15,14 @@ import { NAV_CATALOG } from '../../navigation/navCatalog';
 import { ZONE_UNAVAILABLE_ROUTE, fourZoneTarget } from '../../navigation/four-zone/fourZoneRoutes';
 import { MY_HOME_FEATURED_TABS, myHomeTabOrder } from '../../navigation/four-zone/myHome';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { SignInCard } from '../../components/SignInRequired';
 
 export function MyHomeScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<any>();
   const user = useAuthStore((state) => state.user);
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
   const tabs = myHomeTabOrder();
 
   const open = (tab: string) => {
@@ -41,6 +43,15 @@ export function MyHomeScreen() {
         {t(NAV_CATALOG.my.label)}
       </Text>
       {user?.email || user?.nickname ? <Text style={styles.meta}>{user?.nickname || user?.email}</Text> : null}
+      {!signedIn ? (
+        <SignInCard
+          text={{
+            en: 'You are looking around without an account. Sign in, and your devices, wallet and things are here.',
+            zh: '你现在是先逛逛。登录后，设备、钱包和你的东西都在这里。',
+          }}
+          testID="my-home-guest"
+        />
+      ) : null}
       {tabs.map((tab) => {
         const featured = featuredIds.includes(tab.id);
         return (

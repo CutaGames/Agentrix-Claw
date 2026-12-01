@@ -28,6 +28,8 @@ interface NotificationState {
   clearNotifications: () => void;
   setPushToken: (token: string | null) => void;
   setApprovalCount: (count: number) => void;
+  /** The 通知 page sets this from the server's list once it has read it (M-09). */
+  setUnreadCount: (count: number) => void;
 }
 
 export const useNotificationStore = create<NotificationState>()(
@@ -39,6 +41,7 @@ export const useNotificationStore = create<NotificationState>()(
       pushToken: null,
 
       setApprovalCount: (count) => set({ approvalCount: count }),
+      setUnreadCount: (count) => set({ unreadCount: Math.max(0, count) }),
 
       addNotification: (item) => {
         const notification: AppNotification = {

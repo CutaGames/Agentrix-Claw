@@ -18,14 +18,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '../../theme/useTheme';
 import { useI18n } from '../../stores/i18nStore';
 import { useNotificationStore } from '../../stores/notificationStore';
+import { useAuthStore } from '../../stores/authStore';
 import { SummonStackNavigator } from '../SummonStackNavigator';
 import { WorldStackNavigator } from '../WorldStackNavigator';
 import { PlazaStackNavigator } from '../PlazaStackNavigator';
 import { MeStackNavigator } from '../MeStackNavigator';
 import { NAV_CATALOG } from '../navCatalog';
-import { FOUR_ZONE_HIDDEN_TAB_OPTIONS } from './fourZoneRoutes';
+import { FOUR_ZONE_HIDDEN_TAB_OPTIONS, FOUR_ZONE_TAB_BACK_BEHAVIOR } from './fourZoneRoutes';
 import { DesktopControlScreen } from '../../screens/agent/DesktopControlScreen';
 import { MattersHomeScreen } from '../../screens/four-zone/MattersHomeScreen';
+import { MattersScheduleScreen } from '../../screens/four-zone/MattersScheduleScreen';
 import { TwinHomeScreen } from '../../screens/four-zone/TwinHomeScreen';
 import { TwinIncomeScreen } from '../../screens/four-zone/TwinIncomeScreen';
 import { TwinPassportScreen } from '../../screens/four-zone/TwinPassportScreen';
@@ -40,7 +42,17 @@ import { TWIN_VOICE_ENABLED } from '../../services/twinVoice';
 import { TwinQrScreen, type TwinQrParams } from '../../screens/four-zone/TwinQrScreen';
 import { TwinAnswersScreen } from '../../screens/four-zone/TwinAnswersScreen';
 import { BuyerOrdersScreen } from '../../screens/four-zone/BuyerOrdersScreen';
-import { MOBILE_M0_ENABLED, MOBILE_M0_NEEDS_YOU_LABEL, MOBILE_M0_TAB_ICONS, mobileM0Registers } from '../../services/mobileM0';
+import { TwinEveryoneEditScreen } from '../../screens/four-zone/TwinEveryoneEditScreen';
+import { TwinEveryoneReviewScreen } from '../../screens/four-zone/TwinEveryoneReviewScreen';
+import { TwinEveryonePublishScreen } from '../../screens/four-zone/TwinEveryonePublishScreen';
+import { TwinLeadsScreen } from '../../screens/four-zone/TwinLeadsScreen';
+import {
+  MOBILE_M0_ENABLED,
+  MOBILE_M0_NEEDS_YOU_LABEL,
+  MOBILE_M0_TAB_ICONS,
+  mobileM0NeedsYouTabLabel,
+  mobileM0Registers,
+} from '../../services/mobileM0';
 import { GLOBAL_PTT_ENABLED } from '../../services/pushToTalk';
 import { AGENT_MAILBOX_ENABLED } from '../../services/agentMailbox';
 import { TwinMailboxScreen } from '../../screens/four-zone/TwinMailboxScreen';
@@ -52,6 +64,7 @@ import { TwinHuddleDetailScreen } from '../../screens/four-zone/TwinHuddleDetail
 import { TwinHuddleListScreen } from '../../screens/four-zone/TwinHuddleListScreen';
 import { TwinHuddleSettingsScreen } from '../../screens/four-zone/TwinHuddleSettingsScreen';
 import { TwinHuddleStartScreen } from '../../screens/four-zone/TwinHuddleStartScreen';
+import { TwinFriendInviteScreen } from '../../screens/four-zone/TwinFriendInviteScreen';
 import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
 import type { TwinHuddleStartPreset } from '../../services/twinHuddleView';
 import { TwinHuddleSeriesDetailScreen } from '../../screens/four-zone/TwinHuddleSeriesDetailScreen';
@@ -69,7 +82,18 @@ import { TwinFindStartScreen } from '../../screens/four-zone/TwinFindStartScreen
 import { TwinFindDetailScreen } from '../../screens/four-zone/TwinFindDetailScreen';
 import { TwinFindIntroScreen } from '../../screens/four-zone/TwinFindIntroScreen';
 import { TWIN_FIND_ENABLED } from '../../services/twinFind';
+import { TwinReferralsScreen } from '../../screens/four-zone/TwinReferralsScreen';
+import { TwinReferralStartScreen } from '../../screens/four-zone/TwinReferralStartScreen';
+import { TwinPeersScreen } from '../../screens/four-zone/TwinPeersScreen';
+import { TwinPrechatSettingsScreen } from '../../screens/four-zone/TwinPrechatSettingsScreen';
+import { TWIN_PRECHAT_ENABLED } from '../../services/twinPrechat';
+import { INTRODUCTIONS_ENABLED } from '../../services/introductions';
 import { GlobalPushToTalk } from '../../components/GlobalPushToTalk';
+import { tabPageLayout } from '../../components/ScreenShell';
+import { accountOnlyLayout } from '../accountOnly';
+import { TwinPageBack } from './TwinPageBack';
+import { useNeedsYouBadge } from './useNeedsYouBadge';
+import type { TwinBackTo } from './twinBackTo';
 
 type FourZoneTabParamList = {
   Companion: undefined;
@@ -82,31 +106,44 @@ type FourZoneTabParamList = {
   Me: undefined;
 };
 type CompanionStackParamList = { CompanionHome: undefined };
-type MattersStackParamList = { MattersHome: { tab?: string; ref?: string } | undefined; MattersDesktop: { tab?: string; ref?: string } | undefined };
+type MattersStackParamList = {
+  MattersHome: { tab?: string; ref?: string } | undefined;
+  MattersDesktop: { tab?: string; ref?: string } | undefined;
+  MattersSchedule: { tab?: string; ref?: string } | undefined;
+};
 type TwinStackParamList = {
   TwinHome: { tab?: string; ref?: string } | undefined;
-  TwinPassport: { tab?: string; ref?: string } | undefined;
-  TwinStatus: { tab?: string; ref?: string } | undefined;
+  TwinPassport: { tab?: string; ref?: string; focus?: 'requests' } | undefined;
+  TwinStatus: { tab?: string; ref?: string; back?: TwinBackTo } | undefined;
   TwinIncome: { tab?: string; ref?: string } | undefined;
+  TwinEveryoneEdit: undefined;
+  TwinEveryoneReview: { back?: TwinBackTo } | undefined;
+  TwinEveryonePublish: undefined;
+  TwinLeads: { back?: TwinBackTo } | undefined;
   TwinVoice: undefined;
   TwinMailbox: undefined;
   TwinRelationships: undefined;
-  TwinCardExchange: undefined;
+  TwinCardExchange: { back?: TwinBackTo } | undefined;
   TwinHuddles: undefined;
   TwinHuddleStart: { preset?: TwinHuddleStartPreset } | undefined;
-  TwinHuddleDetail: { id: string };
+  TwinFriendInvite: undefined;
+  TwinHuddleDetail: { id: string; back?: TwinBackTo };
   TwinHuddleSettings: undefined;
   TwinHuddleSeriesStart: undefined;
-  TwinHuddleSeriesDetail: { id: string };
-  TwinHuddleFillInvite: { personId: string };
+  TwinHuddleSeriesDetail: { id: string; back?: TwinBackTo };
+  TwinHuddleFillInvite: { personId: string; back?: TwinBackTo };
   TwinAsks: undefined;
   TwinAskStart: undefined;
-  TwinAskDetail: { id: string };
+  TwinAskDetail: { id: string; back?: TwinBackTo };
   TwinAskSettings: undefined;
   TwinFinds: undefined;
   TwinFindStart: undefined;
-  TwinFindDetail: { id: string };
-  TwinFindIntro: { bridgeId: string };
+  TwinFindDetail: { id: string; back?: TwinBackTo };
+  TwinFindIntro: { bridgeId: string; back?: TwinBackTo };
+  TwinReferrals: { back?: TwinBackTo; id?: string } | undefined;
+  TwinReferralStart: undefined;
+  TwinPeers: undefined;
+  TwinPrechatSettings: undefined;
   TwinQr: TwinQrParams;
   TwinAnswers: undefined;
   BuyerOrders: { ref?: string } | undefined;
@@ -116,6 +153,11 @@ const Tab = createBottomTabNavigator<FourZoneTabParamList>();
 const CompanionStack = createNativeStackNavigator<CompanionStackParamList>();
 const MattersStack = createNativeStackNavigator<MattersStackParamList>();
 const TwinStack = createNativeStackNavigator<TwinStackParamList>();
+/** Every page under 需要你 and 分身 except the home pages (their own tabPageLayout) needs an account. */
+const accountOnlyScreens = accountOnlyLayout([]);
+/** M-21: a 分身 page opened from 需要你 or 通知 goes back there (TwinPageBack). */
+const twinScreens = ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
+  accountOnlyScreens({ route, children: <TwinPageBack>{children}</TwinPageBack> });
 
 function stackOptions(c: ReturnType<typeof useColors>) {
   return {
@@ -123,6 +165,8 @@ function stackOptions(c: ReturnType<typeof useColors>) {
     headerTintColor: c.textPrimary,
     contentStyle: { backgroundColor: c.bgPrimary },
     headerShadowVisible: false,
+    // C-80 #4 ③: iOS wrote the previous page's route name (「MyHome」) next to the back arrow of a page opened from a page with no title.
+    headerBackButtonDisplayMode: 'minimal',
   } as const;
 }
 
@@ -139,13 +183,15 @@ function MattersNavigator() {
   const c = useColors();
   const { t } = useI18n();
   return (
-    <MattersStack.Navigator id={undefined} screenOptions={stackOptions(c)}>
-      <MattersStack.Screen name="MattersHome" component={MattersHomeScreen} options={{ headerShown: false }} />
+    <MattersStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={accountOnlyScreens}>
+      {/* M-01: no header, so the shell keeps the page below the status bar. */}
+      <MattersStack.Screen name="MattersHome" component={MattersHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
       <MattersStack.Screen
         name="MattersDesktop"
         component={DesktopControlScreen}
         options={{ title: t({ en: 'On your computer', zh: '电脑上' }) }}
       />
+      <MattersStack.Screen name="MattersSchedule" component={MattersScheduleScreen} options={{ title: t({ en: 'Calendar', zh: '日程' }) }} />
     </MattersStack.Navigator>
   );
 }
@@ -154,11 +200,17 @@ function TwinNavigator() {
   const c = useColors();
   const { t } = useI18n();
   return (
-    <TwinStack.Navigator id={undefined} screenOptions={stackOptions(c)}>
-      <TwinStack.Screen name="TwinHome" component={TwinHomeScreen} options={{ headerShown: false }} />
+    <TwinStack.Navigator id={undefined} screenOptions={stackOptions(c)} screenLayout={twinScreens}>
+      <TwinStack.Screen name="TwinHome" component={TwinHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
       <TwinStack.Screen name="TwinPassport" component={TwinPassportScreen} options={{ title: t({ en: 'Agent passport', zh: 'Agent 护照' }) }} />
       <TwinStack.Screen name="TwinStatus" component={TwinStatusScreen} options={{ title: t({ en: 'Visibility', zh: '公开状态' }) }} />
       <TwinStack.Screen name="TwinIncome" component={TwinIncomeScreen} options={{ title: t({ en: 'Income', zh: '收入与回执' }) }} />
+      {/* A3 (M-12): the one-tap twin's add / review / publish pages. In every build; account only like the rest of this stack. */}
+      <TwinStack.Screen name="TwinEveryoneEdit" component={TwinEveryoneEditScreen} options={{ title: t({ en: 'Add to it', zh: '补充' }) }} />
+      <TwinStack.Screen name="TwinEveryoneReview" component={TwinEveryoneReviewScreen} options={{ title: t({ en: 'Review', zh: '复核' }) }} />
+      <TwinStack.Screen name="TwinEveryonePublish" component={TwinEveryonePublishScreen} options={{ title: t({ en: 'Public card', zh: '公开名片' }) }} />
+      {/* M-15: the contacts Visitors left, for every twin (one-tap or professional). */}
+      <TwinStack.Screen name="TwinLeads" component={TwinLeadsScreen} options={{ title: t({ en: 'Contacts left for you', zh: '留言' }) }} />
       {/* A2 channel inbox (E98): registered only in builds with EXPO_PUBLIC_CHANNEL_INBOX=1. */}
       {CHANNEL_INBOX_ENABLED ? (
         <>
@@ -193,6 +245,9 @@ function TwinNavigator() {
       ) : null}
       {TWIN_HUDDLE_ENABLED ? (
         <TwinStack.Screen name="TwinHuddleStart" component={TwinHuddleStartScreen} options={{ title: t({ en: 'Start a plan', zh: '发起商量' }) }} />
+      ) : null}
+      {TWIN_HUDDLE_ENABLED ? (
+        <TwinStack.Screen name="TwinFriendInvite" component={TwinFriendInviteScreen} options={{ title: t({ en: 'Invite a friend', zh: '邀请朋友' }) }} />
       ) : null}
       {TWIN_HUDDLE_ENABLED ? (
         <TwinStack.Screen name="TwinHuddleDetail" component={TwinHuddleDetailScreen} options={{ title: t({ en: 'Plan', zh: '商量详情' }) }} />
@@ -236,6 +291,20 @@ function TwinNavigator() {
       ) : null}
       {TWIN_FIND_ENABLED ? (
         <TwinStack.Screen name="TwinFindIntro" component={TwinFindIntroScreen} options={{ title: t({ en: 'An introduction', zh: '有人想介绍你' }) }} />
+      ) : null}
+      {/* A5 referrals, the owner's side: registered only in builds with EXPO_PUBLIC_INTRODUCTIONS=1. */}
+      {INTRODUCTIONS_ENABLED ? (
+        <TwinStack.Screen name="TwinReferrals" component={TwinReferralsScreen} options={{ title: t({ en: 'Referrals', zh: '转介' }) }} />
+      ) : null}
+      {INTRODUCTIONS_ENABLED ? (
+        <TwinStack.Screen name="TwinReferralStart" component={TwinReferralStartScreen} options={{ title: t({ en: 'Start a referral', zh: '发起一次转介' }) }} />
+      ) : null}
+      {INTRODUCTIONS_ENABLED ? (
+        <TwinStack.Screen name="TwinPeers" component={TwinPeersScreen} options={{ title: t({ en: 'Trusted peers', zh: '信得过的同行' }) }} />
+      ) : null}
+      {/* Twins talk first: only in builds that also set EXPO_PUBLIC_TWIN_PRECHAT=1. */}
+      {TWIN_PRECHAT_ENABLED ? (
+        <TwinStack.Screen name="TwinPrechatSettings" component={TwinPrechatSettingsScreen} options={{ title: t({ en: 'Twins talk first', zh: '分身先聊' }) }} />
       ) : null}
       {MOBILE_M0_ENABLED || CARD_EXCHANGE_ENABLED ? <TwinStack.Screen name="TwinQr" component={TwinQrScreen} options={{ headerShown: false, presentation: 'fullScreenModal' }} /> : null}
       {/* M0: the answers visitors meet and the card's services, edited natively. */}
@@ -297,18 +366,24 @@ export function FourZoneTabNavigator() {
   const { width, fontScale } = useWindowDimensions();
   const approvals = useNotificationStore((state) => state.approvalCount);
   const unread = useNotificationStore((state) => state.unreadCount);
+  // M-13: in M0 builds 需要你 carries the one number, approvals waiting plus unread notifications, and 我的 none.
+  const needsYou = useNeedsYouBadge();
   const compact = width < 360 || fontScale > 1.2;
   const bottomInset = Math.max(insets.bottom, compact ? 6 : 8);
   // T7 r1 (10-16): at 54 the label row was squeezed to 9 px under the 26 px icon and its lower half was cut;
   // 4 more px and an explicit line height give an 11 px label its full line.
   const contentHeight = compact ? 54 : 58;
-  const [activeTab, setActiveTab] = React.useState<string>(MOBILE_M0_ENABLED ? 'Matters' : 'Companion');
+  // A guest has nothing on 需要你 (Q-10); 伙伴 says what the Agent is and offers sign-in (C-14 F-4).
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
+  const firstTab = MOBILE_M0_ENABLED && signedIn ? 'Matters' : 'Companion';
+  const [activeTab, setActiveTab] = React.useState<string>(firstTab);
 
   return (
     <View style={{ flex: 1 }}>
       <Tab.Navigator
         id={undefined}
-        initialRouteName={MOBILE_M0_ENABLED ? 'Matters' : 'Companion'}
+        initialRouteName={firstTab}
+        backBehavior={FOUR_ZONE_TAB_BACK_BEHAVIOR}
         screenListeners={GLOBAL_PTT_ENABLED ? ({ route }) => ({ focus: () => setActiveTab(route.name) }) : undefined}
         screenOptions={{
           headerShown: false,
@@ -344,10 +419,17 @@ export function FourZoneTabNavigator() {
           component={MattersNavigator}
           options={{
             title: MOBILE_M0_ENABLED ? t(MOBILE_M0_NEEDS_YOU_LABEL) : t(NAV_CATALOG.matters.label),
-            tabBarAccessibilityLabel: MOBILE_M0_ENABLED ? t(MOBILE_M0_NEEDS_YOU_LABEL) : t(NAV_CATALOG.matters.label),
+            tabBarAccessibilityLabel: MOBILE_M0_ENABLED ? t(mobileM0NeedsYouTabLabel(needsYou)) : t(NAV_CATALOG.matters.label),
             tabBarButtonTestID: 'tab-matters',
             tabBarIcon: ({ focused, color }) => (
-              <TabIcon glyph="✓" focused={focused} color={color} badge={approvals} icon={MOBILE_M0_ENABLED ? MOBILE_M0_TAB_ICONS.Matters : undefined} testID="tab-matters-icon" />
+              <TabIcon
+                glyph="✓"
+                focused={focused}
+                color={color}
+                badge={MOBILE_M0_ENABLED ? needsYou : approvals}
+                icon={MOBILE_M0_ENABLED ? MOBILE_M0_TAB_ICONS.Matters : undefined}
+                testID="tab-matters-icon"
+              />
             ),
           }}
         />
@@ -371,7 +453,14 @@ export function FourZoneTabNavigator() {
             tabBarAccessibilityLabel: t(NAV_CATALOG.my.label),
             tabBarButtonTestID: 'tab-my',
             tabBarIcon: ({ focused, color }) => (
-              <TabIcon glyph="●" focused={focused} color={color} badge={unread} icon={MOBILE_M0_ENABLED ? MOBILE_M0_TAB_ICONS.My : undefined} testID="tab-my-icon" />
+              <TabIcon
+                glyph="●"
+                focused={focused}
+                color={color}
+                badge={MOBILE_M0_ENABLED ? undefined : unread}
+                icon={MOBILE_M0_ENABLED ? MOBILE_M0_TAB_ICONS.My : undefined}
+                testID="tab-my-icon"
+              />
             ),
           }}
         />
@@ -381,7 +470,8 @@ export function FourZoneTabNavigator() {
         {mobileM0Registers('Plaza') ? <Tab.Screen name="Plaza" component={PlazaStackNavigator} options={hiddenTabOptions} /> : null}
         <Tab.Screen name="Me" component={MeStackNavigator} options={hiddenTabOptions} />
       </Tab.Navigator>
-      {GLOBAL_PTT_ENABLED && activeTab !== 'Companion' ? <GlobalPushToTalk bottomOffset={contentHeight + bottomInset + 16} /> : null}
+      {/* No mic for a guest on any tab (b14): it has no Agent to send the words to. */}
+      {GLOBAL_PTT_ENABLED && signedIn && activeTab !== 'Companion' ? <GlobalPushToTalk bottomOffset={contentHeight + bottomInset + 16} /> : null}
     </View>
   );
 }

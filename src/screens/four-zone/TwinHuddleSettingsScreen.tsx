@@ -1,13 +1,15 @@
 /**
  * TwinHuddleSettingsScreen — 分身 → 约个时间 → 设置 (twinHuddle.ts, twinHuddleView.ts). Only in builds with
  * `EXPO_PUBLIC_TWIN_HUDDLE=1`. Whether your twin plans for you, how many times a day friends may ask, and the diet and
- * budget your twin may pass on, merged with everyone else's and without names, to whoever starts a plan.
+ * budget your twin may pass on, merged with everyone else's and without names, to whoever starts a plan. With the switch
+ * on, the space under it says when the 代表范围 lacks something the twin needs to plan for you (M-29).
  */
 import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_HUDDLE_BUDGET_BANDS_V0,
   TWIN_HUDDLE_BUDGET_LABELS_V0,
@@ -26,21 +28,23 @@ import {
   type TwinHuddleWords,
 } from '../../services/twinHuddleView';
 import { TwinHuddleChip } from './TwinHuddleChip';
+import { twinHuddleProfileQuery } from './twinHuddleProfileQuery';
+import { TwinRepresentationHint } from './TwinRepresentationHint';
+import { TwinCalendarRow } from './TwinCalendarRow';
 
-const PROFILE_KEY = ['twin-huddle', 'profile'];
 const OPT_IN_WORDS: TwinHuddleWords = { en: 'Let my twin plan for me', zh: '让分身替我商量' };
 
 export function TwinHuddleSettingsScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
-  const saved = useQuery({ queryKey: PROFILE_KEY, queryFn: () => mobileTwinHuddleClient().profile() });
+  const saved = useQuery(twinHuddleProfileQuery);
   const [draft, setDraft] = useState<TwinHuddleProfileV0 | null>(null);
   const [notice, setNotice] = useState<{ words: TwinHuddleWords; ok: boolean } | null>(null);
   const save = useMutation({
     mutationFn: (patch: Partial<TwinHuddleProfileV0>) => mobileTwinHuddleClient().updateProfile(patch),
     onSuccess: (profile) => {
-      queryClient.setQueryData(PROFILE_KEY, profile);
+      queryClient.setQueryData(twinHuddleProfileQuery.queryKey, profile);
       setDraft(null);
       setNotice({ words: { en: 'Saved.', zh: '已保存。' }, ok: true });
     },
@@ -93,6 +97,8 @@ export function TwinHuddleSettingsScreen() {
         </View>
         <Switch value={current.optIn} onValueChange={(optIn) => change({ optIn })} accessibilityLabel={t(OPT_IN_WORDS)} testID="twin-huddle-opt-in" />
       </View>
+      <TwinRepresentationHint use="huddle" on={current.optIn} />
+      <TwinCalendarRow />
 
       <Text style={styles.label}>{t({ en: 'Times a day friends may ask', zh: '每天最多被约几次' })}</Text>
       <View style={styles.chips}>
@@ -141,7 +147,7 @@ const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
     center: { alignItems: 'center', justifyContent: 'center' },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     body: { color: c.textPrimary, fontSize: 15, fontWeight: '600' },

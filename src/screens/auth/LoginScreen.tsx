@@ -9,7 +9,7 @@
  * sign-in function as before. Colours come from the theme (light by default, E83).
  */
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useI18n } from '../../stores/i18nStore';
@@ -30,6 +30,7 @@ import {
 import {
   EMAIL_CODE_RESEND_SECONDS,
   LOGIN_LEGAL_URLS,
+  emailCodeOffered,
   frozenSignInText,
   isLoginCode,
   isLoginEmail,
@@ -39,9 +40,14 @@ import {
   type LoginMethodId,
 } from '../../services/loginOptions';
 import { readAuthProviders } from '../../services/authProviders';
+import { onReconnect } from '../../services/connectivity';
 import type { AuthProvidersResponseV1 } from '../../../shared/types/auth-providers';
 import type { AuthStackParamList } from '../../navigation/types';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { useSessionNotice } from '../../components/SessionNoticeBanner';
+import { SESSION_NOTICE_TEXT } from '../../services/sessionNotice';
+import { STAGING_SWITCH_BUILD } from '../../config/stagingMode';
+import { StagingSwitchModal } from '../../components/StagingSwitchModal';
 
 type Nav = NativeStackNavigationProp<AuthStackParamList, 'Login'>;
 type Mode = 'choose' | 'email_code' | 'email_password' | 'openclaw';
@@ -58,6 +64,7 @@ export function LoginScreen() {
   const navigation = useNavigation<Nav>();
   const { t, language } = useI18n();
   const styles = useThemedStyles(makeStyles);
+  const sessionNotice = useSessionNotice();
   const [mode, setMode] = useState<Mode>('choose');
   const [showMore, setShowMore] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -68,8 +75,13 @@ export function LoginScreen() {
   const [codeSent, setCodeSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [instanceUrl, setInstanceUrl] = useState('');
-  // E86: which methods this server can serve. Read once per open (the service keeps a good answer 60 s).
+  // E86: which methods this server can serve. Read once per open (the service keeps a good answer 60 s); a read that
+  // failed is tried again once the server answers again (M-26) or the app comes back to the front, without a spinner.
   const [providers, setProviders] = useState<{ kind: 'loading' } | { kind: 'ready'; value: AuthProvidersResponseV1 | null }>({ kind: 'loading' });
+  const [providersAttempt, setProvidersAttempt] = useState(0);
+  // Preview builds only (EXPO_PUBLIC_STAGING_SWITCH=1): a long press on the logo opens 「连接 staging」 before any
+  // sign-in, so a tester never has to go through production to reach it (C-14 F-1).
+  const [stagingSwitchOpen, setStagingSwitchOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -79,7 +91,20 @@ export function LoginScreen() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [providersAttempt]);
+  const providersFailed = providers.kind === 'ready' && providers.value === null;
+  useEffect(() => {
+    if (!providersFailed) return undefined;
+    const again = () => setProvidersAttempt((n) => n + 1);
+    const stopReconnect = onReconnect(again);
+    const front = AppState.addEventListener('change', (state) => {
+      if (state === 'active') again();
+    });
+    return () => {
+      stopReconnect();
+      front.remove();
+    };
+  }, [providersFailed]);
 
   const layout = loginLayout(providers.kind === 'ready' ? providers.value : null, Platform.OS);
   // The first main button is solid; with no main method the first usable 更多方式 one is promoted (T7 r1).
@@ -191,6 +216,13 @@ export function LoginScreen() {
   const guest = () =>
     void run('guest', () => loginAsGuest(), { en: 'Could not start', zh: '无法开始' }, { en: 'Please check your connection and try again.', zh: '请检查网络后重试。' });
 
+  // M-28: the server has no password reset; an email code signs the same address in without a password.
+  const forgotPassword = () => {
+    setPassword('');
+    setIsSignUp(false);
+    setMode('email_code');
+  };
+
   const back = () => {
     setMode('choose');
     setCode('');
@@ -219,9 +251,26 @@ export function LoginScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="login-screen">
       <View style={styles.header}>
-        <Image source={require('../../../Agentrix Logo/agentrix_logo_square_transparent.png')} style={styles.logo} resizeMode="contain" />
+        <TouchableOpacity
+          activeOpacity={1}
+          disabled={!STAGING_SWITCH_BUILD}
+          onLongPress={() => setStagingSwitchOpen(true)}
+          testID="login-logo"
+        >
+          <Image source={require('../../../Agentrix Logo/agentrix_logo_square_transparent.png')} style={styles.logo} resizeMode="contain" />
+        </TouchableOpacity>
         <Text style={styles.brand}>Agentrix Claw</Text>
       </View>
+      {STAGING_SWITCH_BUILD ? <StagingSwitchModal visible={stagingSwitchOpen} onClose={() => setStagingSwitchOpen(false)} /> : null}
+
+      {/* M-25: why the user is back on this page. Stays until a sign-in works. */}
+      {sessionNotice === 'expired' ? (
+        <View style={styles.notice} testID="login-session-expired">
+          <Text style={styles.noticeText} accessibilityRole="alert">
+            {t(SESSION_NOTICE_TEXT.expired)}
+          </Text>
+        </View>
+      ) : null}
 
       {mode === 'choose' ? (
         <View style={styles.section}>
@@ -318,6 +367,11 @@ export function LoginScreen() {
           <Text style={styles.title} accessibilityRole="header">
             {isSignUp ? t({ en: 'Create an account', zh: '注册账号' }) : t({ en: 'Email and password', zh: '邮箱和密码' })}
           </Text>
+          {isSignUp ? null : (
+            <Text style={styles.sub} testID="login-email-password-hint">
+              {t({ en: 'For accounts that already have a password.', zh: '已经设过密码的账号在这里登录。' })}
+            </Text>
+          )}
           <TextInput
             style={styles.input}
             placeholder={t({ en: 'Email', zh: '邮箱' })}
@@ -351,6 +405,11 @@ export function LoginScreen() {
               {isSignUp ? t({ en: 'Already have an account? Sign in', zh: '已有账号？登录' }) : t({ en: 'No account yet? Sign up', zh: '没有账号？注册' })}
             </Text>
           </TouchableOpacity>
+          {!isSignUp && emailCodeOffered(layout) ? (
+            <TouchableOpacity style={styles.linkButton} onPress={forgotPassword} accessibilityRole="button" testID="login-email-password-forgot">
+              <Text style={styles.linkText}>{t({ en: 'Forgot your password? Sign in with an email code', zh: '忘记密码？用邮箱验证码登录' })}</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity style={styles.back} onPress={back} accessibilityRole="button">
             <Text style={styles.backText}>{t({ en: '← Other ways', zh: '← 其他方式' })}</Text>
           </TouchableOpacity>
@@ -408,6 +467,8 @@ const makeStyles = (c: Palette) =>
     // The mark is a dark square tile; rounded, it reads as the app icon on the light page (E83).
     logo: { width: 72, height: 72, borderRadius: 16 },
     brand: { color: c.textPrimary, fontSize: 15, fontWeight: '800', letterSpacing: 0.3 },
+    notice: { borderRadius: 12, borderWidth: 1, borderColor: c.warning, backgroundColor: c.bgCard, paddingVertical: 10, paddingHorizontal: 14 },
+    noticeText: { color: c.textPrimary, fontSize: 14, lineHeight: 20, textAlign: 'center' },
     section: { gap: 12 },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800', textAlign: 'center' },
     sub: { color: c.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 8 },

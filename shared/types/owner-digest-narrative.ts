@@ -141,7 +141,7 @@ export function ownerDigestNeedPathV1(kind: OwnerDigestNeedKindV1, agentId: stri
     case 'review_queue':
       return `/agents/${agent}/twin#twin-block-review-content`;
     case 'twin_lead':
-      return `/agents/${agent}/twin`;
+      return `/agents/${agent}/twin#twin-block-services`;
     default:
       return '/agents';
   }

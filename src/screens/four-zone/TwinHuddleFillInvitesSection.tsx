@@ -11,8 +11,7 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
 import { TWIN_HUDDLE_FILL_INVITE_COPY, twinHuddleFillStartWords } from '../../services/twinHuddleFill';
-import { mobileTwinHuddleFillClient } from '../../services/twinHuddleFillSession';
-import { TWIN_HUDDLE_FILL_INVITES_QUERY_KEY } from './TwinHuddleFillInviteScreen';
+import { twinHuddleFillInvitesQuery } from './twinWaitingQueries';
 
 type InviteNavigation = { navigate(name: 'TwinHuddleFillInvite', params: { personId: string }): void };
 
@@ -20,7 +19,8 @@ export function TwinHuddleFillInvitesSection() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<InviteNavigation>();
-  const invites = useQuery({ queryKey: TWIN_HUDDLE_FILL_INVITES_QUERY_KEY, queryFn: () => mobileTwinHuddleFillClient().invites(), retry: false });
+  // One read with 需要你 → 待我处理 and the number on the tab (M-43).
+  const invites = useQuery(twinHuddleFillInvitesQuery);
   if (!invites.isSuccess || invites.data.length === 0) return null;
   const now = new Date();
 

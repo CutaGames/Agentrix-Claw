@@ -1,7 +1,7 @@
 /**
  * TwinHuddleSeriesStartScreen — 分身 → 约个时间 → 每周固定 → 发起 (twinHuddleSeries.ts, twinHuddleSeriesView.ts). Only in builds
  * with `EXPO_PUBLIC_TWIN_HUDDLE_SERIES=1`. Pick what it is, the first time (it repeats every seven days), the budget and
- * friends from the relationship book. Friends are invited once; each week's plan only asks the ones who joined.
+ * people you have given a tier (twinPickablePeople.ts). Friends are invited once; each week's plan only asks the ones who joined.
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -9,6 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_HUDDLE_BUDGET_BANDS_V0,
   TWIN_HUDDLE_BUDGET_LABELS_V0,
@@ -31,7 +32,13 @@ import {
   twinHuddleSeriesWeeklyWords,
 } from '../../services/twinHuddleSeriesView';
 import { TWIN_HUDDLE_DAY_PARTS, twinHuddleDayWords, twinHuddleFailureWords, type TwinHuddleDayPart, type TwinHuddleSlotOption, type TwinHuddleWords } from '../../services/twinHuddleView';
+import { TWIN_NO_ONE_TO_PICK_LEAD, twinFriendPickLabels } from '../../services/twinPickablePeople';
 import { TwinHuddleChip as Chip } from './TwinHuddleChip';
+import { TwinHuddleOptInNotice } from './TwinHuddleOptInNotice';
+import { TwinFormFrame } from './TwinFormFrame';
+import { TwinNoOneToPick } from './TwinNoOneToPick';
+import { TwinInviteFriendButton } from './TwinInviteFriendButton';
+import { twinHuddleProfileQuery } from './twinHuddleProfileQuery';
 
 const LIMITS = TWIN_HUDDLE_SERIES_LIMITS_V0;
 
@@ -65,17 +72,23 @@ export function TwinHuddleSeriesStartScreen() {
   const [auto, setAuto] = useState(false);
   const [problem, setProblem] = useState<TwinHuddleWords | null>(null);
 
-  const friends = useQuery({ queryKey: ['twin-huddle', 'friends'], queryFn: () => mobileTwinHuddleClient().friends() });
+  const friends = useQuery({ queryKey: ['twin-huddle', 'friends'], queryFn: () => mobileTwinHuddleClient().friends(), select: (list) => twinFriendPickLabels(list, t) });
+  const planningOn = useQuery(twinHuddleProfileQuery).data?.optIn === true;
   const start = useMutation({
     mutationFn: (request: TwinHuddleSeriesRequestV0) => mobileTwinHuddleSeriesClient().start(request),
     onSuccess: (outcome) => {
-      if (outcome.started) void queryClient.invalidateQueries({ queryKey: ['twin-huddle-series', 'list'] });
+      if (outcome.started === true) void queryClient.invalidateQueries({ queryKey: ['twin-huddle-series', 'list'] });
+      else if (outcome.code === 'initiator_not_opted_in') void queryClient.invalidateQueries({ queryKey: twinHuddleProfileQuery.queryKey });
     },
     onError: (error) => setProblem(twinHuddleSeriesFailureWords(error)),
   });
 
   const full = friendRefs.length >= LIMITS.friendsMax;
   const outcome = start.data;
+  // 每周固定 has no names to type in: with no one to pick, nothing can be sent, so say it on entry and before anything else.
+  const nobody = friends.data !== undefined && friends.data.length === 0;
+  // Turned on since, here or in 约时间设置: that refusal no longer holds.
+  const refusal = outcome && outcome.started === false && !(outcome.code === 'initiator_not_opted_in' && planningOn) ? outcome.code : null;
 
   const pickFriend = (ref: string): void => {
     if (friendRefs.includes(ref)) setFriendRefs(friendRefs.filter((item) => item !== ref));
@@ -83,6 +96,10 @@ export function TwinHuddleSeriesStartScreen() {
   };
 
   const submit = (): void => {
+    if (nobody) {
+      setProblem(TWIN_NO_ONE_TO_PICK_LEAD.weekly);
+      return;
+    }
     const request = twinHuddleSeriesRequestFromForm({ kind, budget, first: first ? first.slot : null, friendRefs, note, auto }, new Date());
     if (request.ok === false) {
       setProblem(twinHuddleSeriesProblemWords(request.reasonCode, request.field));
@@ -111,7 +128,7 @@ export function TwinHuddleSeriesStartScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-series-start-screen" keyboardShouldPersistTaps="handled">
+    <TwinFormFrame style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-series-start-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Set up a weekly plan', zh: '发起每周固定' })}</Text>
       <Text style={styles.muted}>
         {t({
@@ -119,6 +136,9 @@ export function TwinHuddleSeriesStartScreen() {
           zh: `每周同一个时间、同一拨朋友，一期 ${LIMITS.occurrencesPerTerm} 周。分身每周替你开商量；朋友点了加入才会被约。`,
         })}
       </Text>
+      {nobody ? <TwinNoOneToPick verb="weekly" friendsKey={['twin-huddle', 'friends']} testID="twin-huddle-series-no-friends" /> : null}
+      {friends.data ? <TwinInviteFriendButton testID="twin-huddle-series-invite-friend" /> : null}
+      <TwinHuddleOptInNotice />
 
       <Text style={styles.label}>{t({ en: 'What', zh: '做什么' })}</Text>
       <View style={styles.chips}>
@@ -160,11 +180,6 @@ export function TwinHuddleSeriesStartScreen() {
       <Text style={styles.label}>{t({ en: `Who (${friendRefs.length}/${LIMITS.friendsMax})`, zh: `约谁（${friendRefs.length}/${LIMITS.friendsMax}）` })}</Text>
       {friends.isPending ? <ActivityIndicator /> : null}
       {friends.isError ? <Text style={styles.muted}>{t(twinHuddleFailureWords(friends.error))}</Text> : null}
-      {friends.data && friends.data.length === 0 ? (
-        <Text style={styles.muted} testID="twin-huddle-series-no-friends">
-          {t({ en: 'No one in your relationship book to invite yet.', zh: '关系簿里还没有能约的人。' })}
-        </Text>
-      ) : null}
       <View style={styles.chips}>
         {(friends.data ?? []).map((friend) => (
           <Chip
@@ -201,10 +216,8 @@ export function TwinHuddleSeriesStartScreen() {
       </View>
 
       {problem ? <Text style={styles.problem} testID="twin-huddle-series-problem">{t(problem)}</Text> : null}
-      {outcome && outcome.started === false ? (
-        <Text style={styles.problem} testID="twin-huddle-series-refusal">{t(TWIN_HUDDLE_SERIES_REFUSAL_COPY[outcome.code])}</Text>
-      ) : null}
-      {outcome && outcome.started === false && outcome.code === 'initiator_not_opted_in' ? (
+      {refusal ? <Text style={styles.problem} testID="twin-huddle-series-refusal">{t(TWIN_HUDDLE_SERIES_REFUSAL_COPY[refusal])}</Text> : null}
+      {refusal === 'initiator_not_opted_in' ? (
         <TouchableOpacity style={styles.secondary} onPress={() => navigation.navigate('TwinHuddleSettings')} accessibilityRole="button" testID="twin-huddle-series-open-settings">
           <Text style={styles.secondaryText}>{t({ en: 'Open settings', zh: '去设置' })}</Text>
         </TouchableOpacity>
@@ -212,14 +225,14 @@ export function TwinHuddleSeriesStartScreen() {
       <TouchableOpacity style={[styles.button, start.isPending && styles.dim]} onPress={submit} disabled={start.isPending} accessibilityRole="button" testID="twin-huddle-series-start">
         {start.isPending ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t({ en: 'Invite them', zh: '邀请他们' })}</Text>}
       </TouchableOpacity>
-    </ScrollView>
+    </TwinFormFrame>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     label: { color: c.textSecondary, fontSize: 13, fontWeight: '600', marginTop: 6 },

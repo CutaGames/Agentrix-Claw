@@ -399,12 +399,15 @@ export function decodeIntroductionReceiptClaimsV1(value: unknown): IntroductionD
 // 新流程的顺序：proposed → c_consented（客户在同意页自己输入联系方式并同意）→ a_approved（A 批准）→ active
 // （B 接受，联系方式此刻才给 B）。另有 c_declined（客户不同意）、withdrawn（客户撤回或删除）。
 // 开关：`INTRODUCTIONS_CUSTOMER_FIRST_V1_ENABLED`（P1-1）、`INTRODUCTIONS_GUEST_B_V1_ENABLED`（P1-2），都要在
-// `INTRODUCTIONS_V1_ENABLED` 开着的前提下才生效，只认精确的 `'1'`，默认关。分成在新流程里恒为 0。
+// `INTRODUCTIONS_V1_ENABLED` 开着的前提下才生效，只认精确的 `'1'`，默认关。新流程的 `shareBps` 恒为 0。
+// `INTRODUCTIONS_CUSTOMER_FIRST_SHARE_V1_ENABLED` 开着时，客户留的是邮箱就另记一份订单那边的邮箱指纹，客户用这个邮箱付的
+// 定金才认得出是这次转介的；比例按双方点的「要」（`INTRODUCTION_SHARE_OPTIN_V1_ENABLED`）。登录买家不认：账号邮箱没有验证。
 // 免登录接口一律用 POST 加请求体里的令牌，令牌不进网址，不进访问日志；失效、不存在、格式不对统一 404。
 // ═══════════════════════════════════════════════════════════════════════════════════════
 
 export const INTRODUCTIONS_CUSTOMER_FIRST_FLAG_V1 = 'INTRODUCTIONS_CUSTOMER_FIRST_V1_ENABLED';
 export const INTRODUCTIONS_GUEST_B_FLAG_V1 = 'INTRODUCTIONS_GUEST_B_V1_ENABLED';
+export const INTRODUCTIONS_CUSTOMER_FIRST_SHARE_FLAG_V1 = 'INTRODUCTIONS_CUSTOMER_FIRST_SHARE_V1_ENABLED';
 
 /** 同意页文案版本；客户同意时服务端记下，换文案时改这个值。 */
 export const INTRODUCTION_CONSENT_VERSION_V1 = '2026-10-31.1';
@@ -559,24 +562,92 @@ export interface IntroductionNeedCardV1 {
   note: string;
 }
 
-const NOTE_PERSONAL_PATTERNS: readonly RegExp[] = [
-  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/i,
-  /\b[a-z][a-z0-9+.-]*:\/\/\S+/i,
-  /\bwww\.\S+/i,
-  /\b(?:my|our)\s+(?:son|daughter|child|kid|boy|girl)\s*(?:is|,|named|called)?\s*(?!(?:Primary|Secondary|Sec|Pri|JC|Year|Grade)\b)[A-Z][a-z]{1,}/,
-  /\b(?:name\s+is|named|called)\s+[A-Z][a-z]{1,}/,
-  /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\s+(?:Primary|Secondary|Junior College|Polytechnic|International School|High School|Kindergarten)\b/,
-  /(?:孩子|儿子|女儿|小孩|宝宝|学生)\s*(?:叫|名叫|名字是|姓名是)\s*[\u4e00-\u9fa5]{2,4}/,
-  /我\s*(?:叫|名叫|名字是)\s*[\u4e00-\u9fa5]{2,4}/,
-  /[\u4e00-\u9fa5]{2,}(?:小学|中学|学校|书院|幼儿园|学院|初中|高中)/,
+/** 一条个人信息规则指出来的一段算哪一类（`introductionNeedNotePersonalDataPartV1`）。 */
+export type IntroductionNeedNotePartKindV1 = 'contact' | 'link' | 'name' | 'school';
+
+/**
+ * 「想找小学数学老师」「想给初中生找老师」「读高中的孩子」说的是年级，不是校名（W-38）。校名是「名字 + 学校字样」，
+ * 字样前面紧挨着的那个字不会是动词、量词或虚词；是这些字时不算校名。「育才中学」「就读于育才中学」照拦。
+ */
+const NOT_END_OF_SCHOOL_NAME = '想找给读上在念教补为让是的跟带送去到从对把被要需请升考个位所家名这那哪某该本也都还就再又很最更比入进完导习办问选换挑看有无不没别另每各近';
+
+function schoolNameMatch(match: RegExpExecArray): boolean {
+  const before = match[0].slice(0, match[0].length - match[1].length);
+  return !NOT_END_OF_SCHOOL_NAME.includes(before.charAt(before.length - 1));
+}
+
+const NOTE_PERSONAL_RULES: readonly { pattern: RegExp; kind: IntroductionNeedNotePartKindV1; accept?: (match: RegExpExecArray) => boolean }[] = [
+  { pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/i, kind: 'contact' },
+  { pattern: /\b[a-z][a-z0-9+.-]*:\/\/\S+/i, kind: 'link' },
+  { pattern: /\bwww\.\S+/i, kind: 'link' },
+  { pattern: /\b(?:my|our)\s+(?:son|daughter|child|kid|boy|girl)\s*(?:is|,|named|called)?\s*(?!(?:Primary|Secondary|Sec|Pri|JC|Year|Grade)\b)[A-Z][a-z]{1,}/, kind: 'name' },
+  { pattern: /\b(?:name\s+is|named|called)\s+[A-Z][a-z]{1,}/, kind: 'name' },
+  { pattern: /\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\s+(?:Primary|Secondary|Junior College|Polytechnic|International School|High School|Kindergarten)\b/, kind: 'school' },
+  { pattern: /(?:孩子|儿子|女儿|小孩|宝宝|学生)\s*(?:叫|名叫|名字是|姓名是)\s*[\u4e00-\u9fa5]{2,4}/, kind: 'name' },
+  { pattern: /我\s*(?:叫|名叫|名字是)\s*[\u4e00-\u9fa5]{2,4}/, kind: 'name' },
+  // 中文学校名：两个字以上加学校字样；前面紧挨着的是「想找、给、读、上、的」这类词，说的是年级不是校名（W-38），见 `schoolNameMatch`。
+  { pattern: /[\u4e00-\u9fa5]{2,}?(小学|中学|学校|书院|幼儿园|学院|初中|高中)/g, kind: 'school', accept: schoolNameMatch },
 ];
+/** 一条规则在原文里最靠前的、过得了它自己 `accept` 的那一处；全局规则每次从头找，被 `accept` 否掉的那一处往后挪一个字再找。 */
+function firstRuleMatch(rule: { pattern: RegExp; accept?: (match: RegExpExecArray) => boolean }, note: string): RegExpExecArray | null {
+  const { pattern, accept } = rule;
+  pattern.lastIndex = 0;
+  let match = pattern.exec(note);
+  while (match !== null && accept !== undefined && !accept(match)) {
+    pattern.lastIndex = match.index + 1;
+    match = pattern.exec(note);
+  }
+  pattern.lastIndex = 0;
+  return match;
+}
+const NOTE_ISO_DATE = /\b\d{4}-\d{1,2}-\d{1,2}\b/g;
+const NOTE_DAY_MONTH_DATE = /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g;
+const NOTE_PHONE_RUN = /(?:\+?\d[\s\-().]?){8,}/;
 
 /** 一句话里有没有明显的姓名、学校、号码、链接模式。尽力而为，不保证；误报比漏报好。 */
 export function introductionNeedNoteHasPersonalDataV1(note: string): boolean {
-  if (NOTE_PERSONAL_PATTERNS.some((pattern) => pattern.test(note))) return true;
+  if (NOTE_PERSONAL_RULES.some((rule) => firstRuleMatch(rule, note) !== null)) return true;
   // 8 位以上的数字串（可夹空格、横线、括号）像电话号码；先去掉日期，免得「2026-11-05」被当成号码。
-  const withoutDates = note.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ').replace(/\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, ' ');
-  return /(?:\+?\d[\s\-().]?){8,}/.test(withoutDates);
+  const withoutDates = note.replace(NOTE_ISO_DATE, ' ').replace(NOTE_DAY_MONTH_DATE, ' ');
+  return NOTE_PHONE_RUN.test(withoutDates);
+}
+
+/**
+ * 最靠前的、让 `introductionNeedNoteHasPersonalDataV1` 拦下的那一段、它在原文里的位置和算哪一类，给提示指出来用；
+ * 拦不拦还是那个函数说了算。日期换成等长的空格再找号码，位置和原文对得上。
+ */
+export function introductionNeedNotePersonalDataPartV1(note: string): { kind: IntroductionNeedNotePartKindV1; index: number; part: string } | null {
+  let found: { kind: IntroductionNeedNotePartKindV1; index: number; part: string } | null = null;
+  for (const rule of NOTE_PERSONAL_RULES) {
+    const match = firstRuleMatch(rule, note);
+    if (match !== null && (found === null || match.index < found.index)) found = { kind: rule.kind, index: match.index, part: match[0] };
+  }
+  const blank = (date: string): string => ' '.repeat(date.length);
+  const phone = NOTE_PHONE_RUN.exec(note.replace(NOTE_ISO_DATE, blank).replace(NOTE_DAY_MONTH_DATE, blank));
+  if (phone !== null && (found === null || phone.index < found.index)) found = { kind: 'contact', index: phone.index, part: phone[0] };
+  return found;
+}
+
+const NOTE_PART_WORDS: Readonly<Record<IntroductionNeedNotePartKindV1, { zh: string; en: string }>> = {
+  contact: { zh: '联系方式', en: 'contact details' },
+  link: { zh: '链接', en: 'a link' },
+  name: { zh: '名字', en: 'a name' },
+  school: { zh: '学校名', en: 'a school name' },
+};
+const NOTE_SHOWN_PART_MAX = 12;
+
+/**
+ * 一句话被个人信息规则拦下时，指出是哪一段、算哪一类，网页和手机说同一句（W-38，和问朋友那边的「会被当成……」同一个说法）。
+ * 没拦就回 null。
+ */
+export function introductionNeedNoteBlockedWordsV1(note: string): { zh: string; en: string } | null {
+  const hit = introductionNeedNotePersonalDataPartV1(note);
+  if (hit === null) return null;
+  const chars = Array.from(hit.part.trim());
+  // 学校名那一段从句首的字开始算，只给最后几个字（名字加学校字样）。
+  const shown = (hit.kind === 'school' ? chars.slice(-NOTE_SHOWN_PART_MAX) : chars.slice(0, NOTE_SHOWN_PART_MAX)).join('');
+  const kind = NOTE_PART_WORDS[hit.kind];
+  return { zh: `「${shown}」会被当成${kind.zh}，请换个说法或去掉。`, en: `"${shown}" reads as ${kind.en}. Please say it another way or leave it out.` };
 }
 
 const NOTE_MONEY_PATTERN =

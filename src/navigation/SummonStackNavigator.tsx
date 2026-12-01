@@ -96,6 +96,8 @@ export function SummonStackNavigator() {
         headerTintColor: colors.textPrimary,
         contentStyle: { backgroundColor: colors.bgPrimary },
         headerShadowVisible: false,
+        // C-80 #4 ③: iOS wrote the previous page's route name (「MyHome」) next to the back arrow of a page opened from a page with no title.
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
       <Stack.Screen

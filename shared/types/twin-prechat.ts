@@ -26,6 +26,7 @@ import {
   decodeIntroductionNeedCardV1,
   introductionNeedNoteHasPersonalDataV1,
   introductionNeedNoteMentionsMoneyV1,
+  introductionNeedNotePersonalDataPartV1,
   type IntroductionAnyStatusV1,
   type IntroductionFlowV1,
   type IntroductionNeedCardV1,
@@ -242,6 +243,52 @@ export function twinPrechatTextViolationsV0(raw: string): TwinPrechatViolationV0
   if (LINK.some((p) => p.test(text))) out.push('link');
   if (Array.from(raw).length > TWIN_PRECHAT_LIMITS_V0.textMax) out.push('too_long');
   return out;
+}
+
+/** 指出来的一段算哪一类：前四种就是过滤的那几类；`name`、`school` 是人名和学校名，过滤时算在 `contact` 里。 */
+export type TwinPrechatTextPartKindV0 = 'money' | 'contact' | 'address' | 'link' | 'name' | 'school';
+
+export interface TwinPrechatTextPartV0 {
+  kind: TwinPrechatTextPartKindV0;
+  /** 折过的原文里的那一段（全角字母会变成半角），去掉了规则顺带吃进的边界字符。 */
+  part: string;
+}
+
+const MONEY_PATTERNS: readonly RegExp[] = [MONEY_WORDS_ZH, MONEY_WORDS_EN, ...MONEY_AMOUNTS];
+
+/**
+ * 一段文字里最靠前的、让 `twinPrechatTextViolationsV0` 记下 `violations` 里某一类的那一段，给客户端在提示里说出是哪个词。
+ * 拦不拦还是 `twinPrechatTextViolationsV0` 说了算；指不出来（比如只提到转介费）就回 null，提示照旧笼统地说。
+ */
+export function twinPrechatTextViolationPartV0(raw: string, violations: readonly TwinPrechatViolationV0[]): TwinPrechatTextPartV0 | null {
+  const text = raw.normalize('NFKC').replace(INVISIBLE, '');
+  const rules: [TwinPrechatTextPartKindV0, readonly RegExp[]][] = [];
+  if (violations.includes('money')) rules.push(['money', MONEY_PATTERNS]);
+  if (violations.includes('contact')) rules.push(['contact', CONTACT]);
+  if (violations.includes('address')) rules.push(['address', ADDRESS]);
+  if (violations.includes('link')) rules.push(['link', LINK]);
+  let found: { kind: TwinPrechatTextPartKindV0; index: number; part: string } | null = null;
+  for (const [kind, patterns] of rules) {
+    for (const pattern of patterns) {
+      const match = pattern.exec(text);
+      if (match !== null && (found === null || match.index < found.index)) found = { kind, index: match.index, part: match[0] };
+    }
+  }
+  const personal = violations.includes('contact') ? introductionNeedNotePersonalDataPartV1(text) : null;
+  if (personal !== null && (found === null || personal.index < found.index)) found = personal;
+  if (found === null) return null;
+  const part = shownTextPart(found.kind, found.part, text.slice(found.index + found.part.length));
+  return part === '' ? null : { kind: found.kind, part };
+}
+
+/** 去掉「@账号」和六位邮编前后的边界字；链接只到第一个非 ASCII 字符为止；「$5」这样的金额带上后面的数字。 */
+function shownTextPart(kind: TwinPrechatTextPartKindV0, matched: string, after: string): string {
+  let part = matched;
+  if (kind === 'money' && /\d$/.test(part)) part += /^[\d,.]*/.exec(after)?.[0] ?? '';
+  if (kind === 'link') part = part.replace(/[^\x21-\x7e][\s\S]*$/, '');
+  if (kind === 'contact') part = part.replace(/^[\s\S]*?[^\w.](?=@)/, '');
+  if (kind === 'address') part = /^\D?(\d{6})\D?$/.exec(part)?.[1] ?? part;
+  return part.trim().replace(/[\s.,;:!?'"()[\]{}-]+$/, '');
 }
 
 /** 固定句：分身自己说的话只有这些，其余都是本人原话或结构化的空档。每一句都得能过 `twinPrechatTextViolationsV0`。 */

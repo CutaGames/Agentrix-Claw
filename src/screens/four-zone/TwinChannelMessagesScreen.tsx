@@ -14,6 +14,7 @@ import { useRoute } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { agentChannelWhatsAppCanReplyV0, type AgentChannelMessageViewV0 } from '../../../shared/types/agent-channel';
 import {
   CHANNEL_INBOX_FAILURE_COPY,
@@ -164,7 +165,7 @@ export function TwinChannelMessagesScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     muted: { color: c.textMuted, fontSize: 13 },
     problem: { color: c.danger, fontSize: 13 },
     hint: { color: c.textMuted, fontSize: 12, lineHeight: 17 },

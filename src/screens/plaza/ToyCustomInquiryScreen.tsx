@@ -101,7 +101,7 @@ export function ToyCustomInquiryScreen() {
           en: `ID: ${result.inquiry_id}. Our hardware team will review within 48h.`,
           zh: `编号：${result.inquiry_id}。硬件团队将在 48 小时内回复。`,
         }),
-        [{ text: 'OK', onPress: () => navigation.goBack() }],
+        [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }],
       );
     },
     onError: (err: any) => {

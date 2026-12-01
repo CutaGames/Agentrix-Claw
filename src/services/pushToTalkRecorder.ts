@@ -4,7 +4,7 @@
  * the rest of the app is unaffected.
  */
 import { Audio } from 'expo-av';
-import type { PttRecorder } from './pushToTalk';
+import { micPermissionFrom, type PttRecorder } from './pushToTalk';
 
 export function createExpoAvPttRecorder(): PttRecorder {
   let recording: Audio.Recording | null = null;
@@ -24,6 +24,12 @@ export function createExpoAvPttRecorder(): PttRecorder {
   };
 
   return {
+    async permission() {
+      return micPermissionFrom(await Audio.getPermissionsAsync());
+    },
+    async requestPermission() {
+      return micPermissionFrom(await Audio.requestPermissionsAsync());
+    },
     async start() {
       const permission = await Audio.requestPermissionsAsync();
       if (!permission.granted) return 'denied';

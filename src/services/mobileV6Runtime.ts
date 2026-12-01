@@ -1,6 +1,7 @@
 import type { HttpRequestV1, HttpResponseV1, HttpTransportV1 } from '../../shared/client';
 import { getApiConfig } from './api';
 import { appInstallHeadersForV1 } from './appInstallHeaders';
+import { isNetworkFailure, markReachable, markUnreachable } from './connectivity';
 import { createMobileV6SharedClientSet, MobileV6QueryFacade } from './mobileV6Client';
 
 function responseHeaders(headers: Headers): Record<string, string> {
@@ -31,12 +32,19 @@ export const mobileV6HttpTransport: HttpTransportV1 = {
       headers['Content-Type'] = headers['Content-Type'] ?? 'application/json';
       body = JSON.stringify(request.body);
     }
-    const response = await fetch(request.path, {
-      method: request.method,
-      headers,
-      body,
-      signal: request.signal as AbortSignal | undefined,
-    });
+    let response: Response;
+    try {
+      response = await fetch(request.path, {
+        method: request.method,
+        headers,
+        body,
+        signal: request.signal as AbortSignal | undefined,
+      });
+    } catch (error) {
+      if (isNetworkFailure(error)) markUnreachable(getApiConfig().baseUrl);
+      throw error;
+    }
+    markReachable(getApiConfig().baseUrl);
     return {
       status: response.status,
       headers: responseHeaders(response.headers),

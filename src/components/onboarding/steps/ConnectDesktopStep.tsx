@@ -11,29 +11,25 @@
  *   - R7.6:banner 的「稍后连接」(onLater)→ `onComplete()`(`complete('connect_desktop')`)
  *     并继续推进到 `settle_aeon`。banner 在主界面继续常驻——它已由 Task 4.1 挂在
  *     ProfileScreen 上,此处无需改动;onLater 仅映射为完成本步。
- *   - R7.7 + R8.1:首次配对成功(onPaired)→ **先建立 presence,再完成本步**。
- *     建立 presence:对配对出的实例发一次 `sendHeartbeat({ instanceId, device:'mobile' })`,
- *     即创建该 Claw_Instance 的跨端在线关系(R8.1)。banner 已自行把实例登记进 authStore。
- *   - 弹性(Correctness Property 1 · 主线必达):presence 建立**绝不阻塞完成**——心跳
- *     以 fire-and-forget 发起并吞掉失败,随后立即 `onComplete()`;心跳失败不影响推进
- *     (主界面常驻心跳会后续重试)。
+ *   - 这一步不在手机上配对:banner 只给步骤(装桌面端,用这个账号登录),不传 `onScan`——
+ *     引导盖在导航上面,从这里打开的扫码页会被挡住。
  *
  * 跳过语义区分(镜像 FirstWordsStep):
  *   - 顶部 StepScaffold「跳过」= `onSkip` → 结束整条 Soul_Birth 主线(R1.5)。
  *   - banner 内「稍后连接」= `onLater` → 仅完成本步并推进到 settle_aeon(R7.6)。
  *
- * 复用(不重写):`DesktopBanner`(Task 4.1,QR 配对 + presence 视图)、
- *   `sendHeartbeat`(presence.service,跨端在线上报)、`StepScaffold`(统一外壳 + 全局跳过)。
+ * 复用(不重写):`DesktopBanner`(Task 4.1,步骤 + presence 视图)、`StepScaffold`(统一外壳 + 全局跳过)。
  */
 import React, { useCallback, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { StepScaffold } from '../StepScaffold';
 import type { SoulBirthStepProps } from '../types';
 import { DesktopBanner } from '../../desktop/DesktopBanner';
-import { sendHeartbeat } from '../../../services/presence.service';
-import type { OpenClawInstanceInfo } from '../../../services/openclaw.service';
+import { useI18n } from '../../../stores/i18nStore';
 
 export function ConnectDesktopStep({ onComplete, onSkip }: SoulBirthStepProps) {
-  // 防重入:onPaired / onLater 多路触发只生效一次,避免重复推进。
+  const { t } = useI18n();
+  // 防重入:「稍后连接」「完成」重复点只生效一次,避免重复推进。
   const completedRef = useRef(false);
 
   const advance = useCallback(() => {
@@ -47,35 +43,28 @@ export function ConnectDesktopStep({ onComplete, onSkip }: SoulBirthStepProps) {
     advance();
   }, [advance]);
 
-  // R7.7 + R8.1:首次配对成功 → 先建立 presence,再完成本步。
-  const handlePaired = useCallback(
-    (instance: OpenClawInstanceInfo) => {
-      const instanceId = instance?.id ?? null;
-      if (instanceId) {
-        // 建立跨端在线关系(R8.1):fire-and-forget 一次心跳,吞掉失败。
-        // 绝不 hard-await——presence 失败不得阻塞本步完成(Property 1 主线必达)。
-        void sendHeartbeat({ instanceId, device: 'mobile' }).catch(() => {
-          /* presence 建立失败:主界面常驻心跳会后续重试,此处不阻塞推进。 */
-        });
-      }
-      // R7.7:配对成功即完成 `connect_desktop`。
-      advance();
-    },
-    [advance],
-  );
-
   return (
     <StepScaffold
-      title="连接你的电脑"
-      subtitle="电脑上也是同一个它：能帮你操作电脑、写代码，你们聊过的事它都记得。"
+      title={t({ en: 'Connect your computer', zh: '连接你的电脑' })}
+      subtitle={t({
+        en: "On your computer it's the same one: it can work your computer and write code, and it remembers everything you have talked about.",
+        zh: '电脑上也是同一个它：能帮你操作电脑、写代码，你们聊过的事它都记得。',
+      })}
       onSkip={onSkip}
     >
       {/* R7.5:内嵌 DesktopBanner 首连引导(embedded:自动展开,直接呈现介绍 + 首连引导;
-          已配对过则直接展示跨端状态)。banner 内部复用 createBindSession / pollBindSession
-          完成 QR 配对,确认后自行 addInstance 登记实例,再回调 onPaired。 */}
-      <DesktopBanner variant="embedded" onPaired={handlePaired} onLater={handleLater} />
+          已配对过则直接展示跨端状态)。 */}
+      <View style={styles.card}>
+        <DesktopBanner variant="embedded" onLater={handleLater} />
+      </View>
     </StepScaffold>
   );
 }
+
+// The scaffold centres what it holds, which makes a child as wide as its widest line. Sized that way the
+// card's two feature rows wrapped after its height was settled, and the line under them ran into the button.
+const styles = StyleSheet.create({
+  card: { alignSelf: 'stretch' },
+});
 
 export default ConnectDesktopStep;

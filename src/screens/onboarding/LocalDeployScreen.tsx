@@ -9,7 +9,7 @@ import { colors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { bindOpenClaw, confirmDesktopPairWithApiBase, mapRawInstance } from '../../services/auth';
-import { isDesktopPairSignInRequiredError } from '../../services/desktopPairConfirm';
+import { looksLikeDesktopPairCode, readDesktopPairCode, signInComputerFromCode } from '../../services/desktopPairSignIn';
 import { registerLocalRelayAgent } from '../../services/openclaw.service';
 import { themedStyles } from '../../theme/useTheme';
 
@@ -102,43 +102,17 @@ export function LocalDeployScreen() {
           } catch {
             throw new Error('QR code format not recognized. Please try again.');
           }
-        } else if (
-          scanText.includes('agentrix.top/pair') ||
-          scanText.includes('platform=desktop')
-        ) {
-          // Desktop pairing QR code — extract session ID and confirm
-          const pairUrl = new URL(scanText);
-          const pairSession = pairUrl.searchParams.get('session');
-          const pairApiBase = pairUrl.searchParams.get('api') || undefined;
-          if (!pairSession) throw new Error('Desktop QR code missing session. Please refresh and try again.');
-
-          let lastErr: any;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            try {
-              await confirmDesktopPairWithApiBase(pairSession, pairApiBase);
-              lastErr = null;
-              break;
-            } catch (error: any) {
-              lastErr = error;
-              // REQ-backend-049: the phone's token is not a sign-in; retrying cannot help.
-              if (isDesktopPairSignInRequiredError(error)) break;
-              if (attempt < 2) {
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-              }
-            }
+        } else if (looksLikeDesktopPairCode(scanText)) {
+          // Desktop / web sign-in code: asks before signing that computer in (M-48).
+          const code = readDesktopPairCode(scanText);
+          if ((await signInComputerFromCode(code, t, { confirm: confirmDesktopPairWithApiBase })) === 'signed_in') {
+            Alert.alert(
+              t({ en: 'Paired!', zh: '配对成功！' }),
+              code.platform === 'web'
+                ? t({ en: 'Web is now logged in with your account.', zh: '网页端已使用你的账号登录。' })
+                : t({ en: 'Desktop is now logged in with your account.', zh: '桌面端已使用你的账号登录。' }),
+            );
           }
-
-          if (lastErr && isDesktopPairSignInRequiredError(lastErr)) {
-            throw new Error(t({ en: 'Sign in again on this phone, then scan the code again.', zh: '请重新登录后再扫码。' }));
-          }
-          if (lastErr) {
-            throw lastErr;
-          }
-
-          Alert.alert(
-            t({ en: 'Paired!', zh: '配对成功！' }),
-            t({ en: 'Desktop is now logged in with your account.', zh: '桌面端已使用你的账号登录。' }),
-          );
           setStep('choose');
           setScanned(false);
           return;

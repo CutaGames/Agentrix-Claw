@@ -39,12 +39,16 @@ describe('error words', () => {
     expect(phoneDeviceKeyErrorText(undefined).en.length).toBeGreaterThan(0);
   });
 
-  it('every hardware kind and every label has both languages; the explanation does not promise approvals', () => {
+  it('every hardware kind and every label has both languages; the key confirms it is you and never approves by itself', () => {
     for (const copy of [...Object.values(PHONE_KEY_HARDWARE_COPY), ...Object.values(PHONE_DEVICE_KEY_COPY)]) {
       expect(copy.zh.length).toBeGreaterThan(0);
       expect(copy.en.length).toBeGreaterThan(0);
     }
-    expect(PHONE_DEVICE_KEY_COPY.explain.zh).toContain('不能替你批准');
+    // C-15 F-11: publishing the twin card already confirms the owner with this key, so "only registers" was wrong.
+    expect(PHONE_DEVICE_KEY_COPY.explain.zh).toContain('公开分身名片这类要确认是你本人的事');
+    expect(PHONE_DEVICE_KEY_COPY.explain.zh).toContain('它不会自己替你批准任何事');
+    expect(PHONE_DEVICE_KEY_COPY.explain.zh).not.toContain('只用来登记设备');
+    expect(PHONE_DEVICE_KEY_COPY.explain.en).toContain('it never approves anything by itself');
   });
 });
 

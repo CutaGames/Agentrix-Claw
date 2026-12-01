@@ -22,7 +22,8 @@
  *   lowering saves at once, raising confirms identity on the spot first.
  */
 import React from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native';
+import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAgentPassport } from '../../hooks/useAgentPassport';
 import { buildMobileAgentPassportCard, type AgentPassportReadState } from '../../services/agentPassport';
@@ -59,6 +60,7 @@ import { TwinPassportVisitors } from './TwinPassportVisitors';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import type { AgentPassportFact, PassportFactTone } from '../../../shared/types/agent-passport-card';
 import type { PassportShareField } from '../../../shared/types/agent-passport';
 
@@ -76,6 +78,7 @@ const FIELD_TEXT: Record<PassportShareField, { zh: string; en: string }> = {
 };
 
 type Lang = 'zh' | 'en';
+type PassportRoute = RouteProp<{ TwinPassport: { focus?: 'requests' } | undefined }, 'TwinPassport'>;
 
 function readStateCopy(state: AgentPassportReadState, lang: Lang): { title: string; detail: string } | null {
   const pick = (zh: string, en: string) => (lang === 'zh' ? zh : en);
@@ -122,6 +125,15 @@ export function TwinPassportScreen() {
   );
   const notice = readStateCopy(state, lang);
   const [visitorsOpen, setVisitorsOpen] = React.useState<string | null>(null);
+
+  // 「去分档」 on a start form opens the page on the requests. The cards above them load one by one and push them down,
+  // so follow them until the owner scrolls.
+  const toRequests = useRoute<PassportRoute>().params?.focus === 'requests';
+  const scroll = React.useRef<ScrollView>(null);
+  const ownerScrolled = React.useRef(false);
+  const landOnRequests = (event: LayoutChangeEvent) => {
+    if (!ownerScrolled.current) scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: false });
+  };
 
   const sharesKey = ['four-zone', 'passport-shares', agentAccountId];
   const shares = useQuery({
@@ -186,7 +198,15 @@ export function TwinPassportScreen() {
   const pastShares = (shares.data ?? []).filter((share) => share.status !== 'active');
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-passport-screen">
+    <ScrollView
+      ref={scroll}
+      onScrollBeginDrag={() => {
+        ownerScrolled.current = true;
+      }}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      testID="twin-passport-screen"
+    >
       <Text style={styles.title} accessibilityRole="header">
         {t({ en: 'Agent passport', zh: 'Agent 护照' })}
       </Text>
@@ -232,7 +252,7 @@ export function TwinPassportScreen() {
       {TRUST_LADDER_ENABLED && agentAccountId ? <TrustLadderCard agentAccountId={agentAccountId} /> : null}
       {SEED_INVITES_ENABLED ? <SeedInvitesCard /> : null}
       {OWNER_GOALS_ENABLED ? <OwnerGoalsCard /> : null}
-      {AGENT_COLLABORATION_ENABLED ? <AgentRequestsCard /> : null}
+      {AGENT_COLLABORATION_ENABLED ? <AgentRequestsCard onLayout={toRequests ? landOnRequests : undefined} /> : null}
       {AGENT_PASS_ENABLED ? <AgentPassCard /> : null}
       {AGENTRIX_OAUTH_ENABLED ? <SignInAppsCard /> : null}
       {STANDING_GOALS_ENABLED ? <StandingGoalsCard /> : null}
@@ -339,7 +359,7 @@ export function TwinPassportScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 18, paddingBottom: 48, gap: 14 },
+    content: { padding: 18, paddingBottom: 48 + GLOBAL_PTT_SCROLL_INSET, gap: 14 },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800' },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 4 },
     notice: { backgroundColor: c.bgCard, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: c.warning, gap: 4 },

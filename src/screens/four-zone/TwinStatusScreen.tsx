@@ -10,6 +10,8 @@
  *   re-reads the status instead of assuming the result.
  * - Publishing and resuming open access again, so they open the Web twin
  *   workspace (`getTwinWebUrl`), where the exact preview and confirmation live.
+ *   A one-tap twin (E116) publishes its card on 公开名片 instead, as on the twin home: on the phone where the phone
+ *   key is on (`TWIN_EVERYONE_PUBLISH_ON_PHONE`); otherwise that page links to the one-tap twin's own web page.
  * - M0 builds with the phone key (D16, owner 10-07): after 撤回公开 the twin can be put back with the same topics from
  *   here: the screen shows what goes public, and face / fingerprint + the device key confirm it (twinRepublish.ts).
  */
@@ -20,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchTwinStatus,
   tightenTwin,
+  twinPublishedOn,
   type MobileTwinStatus,
   type TwinCommandOutcome,
   type TwinStatusReadState,
@@ -31,10 +34,14 @@ import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import { PHONE_DEVICE_KEY_ENABLED } from '../../services/phoneDeviceKeyNative';
 import { previewTwinRepublish, republishTwin, twinRepublishTopics, type TwinRepublishOutcome, type TwinRepublishPreview } from '../../services/twinRepublish';
 import { deviceKeyStepUpDeps } from '../../services/deviceKeyStepUpSession';
+import { fetchTwinEveryoneHome } from '../../services/twinEveryone';
+import { TWIN_EVERYONE_QUERY_KEY, TWIN_EVERYONE_ROUTES } from '../../services/twinEveryonePages';
 import { TwinMandateSection } from './TwinMandateSection';
+import { TWIN_EVERYONE_PUBLISH_ON_PHONE } from './TwinEveryonePublishScreen';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import type { DigitalTwinStopTargetIdV1, DigitalTwinStopTargetStatusV1 } from '../../../shared/types/digital-twin-stop';
 
 type Lang = 'zh' | 'en';
@@ -51,20 +58,29 @@ const TARGET_LABELS: Record<DigitalTwinStopTargetIdV1, { zh: string; en: string 
   projection_cache: { zh: '公开页缓存', en: 'Public page cache' },
 };
 
-function targetStatusLabel(status: DigitalTwinStopTargetStatusV1, lang: Lang): string {
+function targetStatusLabel(status: DigitalTwinStopTargetStatusV1, stopped: boolean, lang: Lang): string {
+  if (status === 'not_applicable') return pick(lang, '不适用', 'not applicable');
+  // Before a stop the list says what one would cover: the server's `converged` there does not mean stopped.
+  if (!stopped) return pick(lang, '会停止', 'would stop');
   if (status === 'converged') return pick(lang, '已停止', 'stopped');
   if (status === 'pending') return pick(lang, '进行中', 'in progress');
-  if (status === 'not_applicable') return pick(lang, '不适用', 'not applicable');
   return pick(lang, '未确认', 'unconfirmed');
 }
 
-function visibilityCopy(status: MobileTwinStatus, lang: Lang): { label: string; detail: string } {
+/** `cardOnPhone`: a one-tap twin, in a build that publishes its card on the phone. */
+function visibilityCopy(status: MobileTwinStatus, lang: Lang, cardOnPhone: boolean): { label: string; detail: string } {
   const byState: Record<TwinVisibility, { label: string; detail: string }> = {
     private: {
       label: pick(lang, '私密', 'Private'),
-      detail: status.publicAvailable
-        ? pick(lang, '只有你能和分身对话。公开要在网页上完成，每一项都要你确认。', 'Only you can talk to the twin. Publishing happens on the web, where you confirm each item.')
-        : pick(lang, '只有你能和分身对话。公开页暂未开放。', 'Only you can talk to the twin. The public page is not open yet.'),
+      detail: !status.publicAvailable
+        ? pick(lang, '只有你能和分身对话。公开页暂未开放。', 'Only you can talk to the twin. The public page is not open yet.')
+        : cardOnPhone
+          ? pick(
+              lang,
+              '只有你能和分身对话。公开在「公开名片」里做，公开前先给你看访客会看到的名片。',
+              'Only you can talk to the twin. Publish it from "Public card", which first shows you the card as visitors will see it.',
+            )
+          : pick(lang, '只有你能和分身对话。公开要在网页上完成，每一项都要你确认。', 'Only you can talk to the twin. Publishing happens on the web, where you confirm each item.'),
     },
     public: {
       label: pick(lang, '公开', 'Public'),
@@ -167,6 +183,12 @@ export function TwinStatusScreen() {
     enabled: Boolean(token),
     retry: 0,
   });
+  const signedIn = useAuthStore((state) => state.isAuthenticated);
+  // The twin home's query: a one-tap twin publishes on 公开名片, not in the web twin workspace.
+  const everyone = useQuery({ queryKey: TWIN_EVERYONE_QUERY_KEY, queryFn: () => fetchTwinEveryoneHome(), enabled: signedIn, retry: 0, staleTime: 30_000 });
+  const everyoneHome = everyone.data?.kind === 'ready' ? everyone.data.home : null;
+  const everyoneTwin = everyoneHome?.status === 'ready' ? everyoneHome.twin ?? null : null;
+  const cardOnPhone = Boolean(everyoneTwin) && TWIN_EVERYONE_PUBLISH_ON_PHONE;
   const state: TwinStatusReadState = !token
     ? { kind: 'unauthorized', reason: 'authentication_required' }
     : query.data ?? (query.isError ? { kind: 'error', retryable: true, reason: 'unexpected' } : { kind: 'unknown', reason: 'loading' });
@@ -235,8 +257,9 @@ export function TwinStatusScreen() {
 
   const notice = readStateCopy(state, lang);
   const status = state.kind === 'ready' ? state.data : null;
-  const copy = status ? visibilityCopy(status, lang) : null;
+  const copy = status ? visibilityCopy(status, lang, cardOnPhone) : null;
   const stopped = status ? status.visibility === 'paused' || status.visibility === 'stopping' : false;
+  const publishedOn = status?.visibility === 'public' && status.publishedAt ? twinPublishedOn(status.publishedAt) : '';
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-status-screen">
@@ -270,9 +293,7 @@ export function TwinStatusScreen() {
           >
             <Text style={styles.stateLabel}>{copy.label}</Text>
             <Text style={styles.stateDetail}>{copy.detail}</Text>
-            {status.visibility === 'public' && status.publishedAt ? (
-              <Text style={styles.muted}>{`${t({ en: 'Public since', zh: '公开于' })} ${status.publishedAt.slice(0, 10)}`}</Text>
-            ) : null}
+            {publishedOn ? <Text style={styles.muted}>{`${t({ en: 'Public since', zh: '公开于' })} ${publishedOn}`}</Text> : null}
           </View>
           {!stopped ? (
             <TouchableOpacity
@@ -339,8 +360,18 @@ export function TwinStatusScreen() {
             {status.targets.map((target) => (
               <View key={target.target} style={styles.targetRow}>
                 <Text style={styles.targetLabel}>{TARGET_LABELS[target.target][lang]}</Text>
-                <Text style={target.status === 'converged' ? styles.toneReady : target.status === 'not_applicable' ? styles.toneMuted : styles.toneTodo}>
-                  {targetStatusLabel(target.status, lang)}
+                <Text
+                  style={
+                    target.status === 'not_applicable'
+                      ? styles.toneMuted
+                      : !stopped
+                        ? styles.tonePlain
+                        : target.status === 'converged'
+                          ? styles.toneReady
+                          : styles.toneTodo
+                  }
+                >
+                  {targetStatusLabel(target.status, stopped, lang)}
                 </Text>
               </View>
             ))}
@@ -349,18 +380,34 @@ export function TwinStatusScreen() {
           <TwinMandateSection agentAccountId={agentAccountId} />
         </>
       ) : null}
-      <TouchableOpacity style={styles.secondaryButton} onPress={openWeb} accessibilityRole="button" testID="twin-status-open-web">
-        <Text style={styles.secondaryButtonText}>
-          {stopped
-            ? t({ en: 'Resume on the web', zh: '到网页上恢复' })
-            : t({ en: 'Publish or change on the web', zh: '到网页上公开或修改' })}
-        </Text>
-      </TouchableOpacity>
+      {everyoneTwin && !stopped ? (
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          onPress={() => navigation.navigate(TWIN_EVERYONE_ROUTES.publish)}
+          accessibilityRole="button"
+          testID="twin-status-public-card"
+        >
+          <Text style={styles.secondaryButtonText}>{t({ en: 'Public card', zh: '公开名片' })}</Text>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity style={styles.secondaryButton} onPress={openWeb} accessibilityRole="button" testID="twin-status-open-web">
+          <Text style={styles.secondaryButtonText}>
+            {stopped
+              ? t({ en: 'Resume on the web', zh: '到网页上恢复' })
+              : t({ en: 'Publish or change on the web', zh: '到网页上公开或修改' })}
+          </Text>
+        </TouchableOpacity>
+      )}
       <Text style={styles.helper}>
-        {t({
-          en: 'On the phone you can only narrow: stop the twin, take it off the public page, or narrow or revoke what it may do for you. Publishing, resuming and widening need the web preview and confirmation.',
-          zh: '手机上只能收紧：停止分身、撤回公开、收窄或撤销代表范围。公开、恢复和放宽要在网页上预览并确认。',
-        })}
+        {cardOnPhone
+          ? t({
+              en: 'On the phone you can stop the twin, take it off the public page, narrow or revoke what it may do for you, and publish its card from "Public card". Resuming and widening what it may do need the web preview and confirmation.',
+              zh: '手机上能停止分身、撤回公开、收窄或撤销代表范围，名片也能在「公开名片」里公开。恢复和放宽代表范围要在网页上预览并确认。',
+            })
+          : t({
+              en: 'On the phone you can only narrow: stop the twin, take it off the public page, or narrow or revoke what it may do for you. Publishing, resuming and widening need the web preview and confirmation.',
+              zh: '手机上只能收紧：停止分身、撤回公开、收窄或撤销代表范围。公开、恢复和放宽要在网页上预览并确认。',
+            })}
       </Text>
     </ScrollView>
   );
@@ -369,7 +416,7 @@ export function TwinStatusScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 18, paddingBottom: 48, gap: 14 },
+    content: { padding: 18, paddingBottom: 48 + GLOBAL_PTT_SCROLL_INSET, gap: 14 },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800' },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 4 },
     notice: { backgroundColor: c.bgCard, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: c.warning, gap: 4 },
@@ -390,6 +437,7 @@ const makeStyles = (c: Palette) =>
     toneReady: { color: c.success, fontSize: 12, fontWeight: '800' },
     toneTodo: { color: c.warning, fontSize: 12, fontWeight: '800' },
     toneMuted: { color: c.textMuted, fontSize: 12, fontWeight: '700' },
+    tonePlain: { color: c.textSecondary, fontSize: 12, fontWeight: '700' },
     secondaryButton: { minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.border },
     secondaryButtonText: { color: c.textPrimary, fontSize: 15, fontWeight: '700' },
     helper: { color: c.textMuted, fontSize: 12, lineHeight: 17, textAlign: 'center' },

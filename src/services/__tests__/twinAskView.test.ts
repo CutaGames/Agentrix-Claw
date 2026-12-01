@@ -122,6 +122,8 @@ describe('twinAskView', () => {
     expect(twinAskFailureWords(new TwinAskError('invalid'))).toBe(TWIN_ASK_FAILURE_COPY.invalid);
   });
 
+  // As the server answers (twin-ask.service.ts `start`): `routes` has the friends only, and a name typed in is only in
+  // `links`, after the friends' links.
   it('names everyone the question went to and keeps each link with its person', () => {
     const outcome: Extract<MobileTwinAskStartOutcome, { started: true }> = {
       started: true,
@@ -129,13 +131,12 @@ describe('twinAskView', () => {
       routes: [
         { ref: 'rel:1', route: 'app' },
         { ref: 'rel:2', route: 'link' },
-        { ref: 'guest:1', route: 'link' },
         { ref: 'rel:3', route: 'pair_weekly_limit' },
         { ref: 'rel:9', route: 'unavailable' },
       ],
       links: [
-        { ref: 'guest:1', url: 'https://web.example/ask#G' },
         { ref: 'rel:2', url: 'https://web.example/ask#R' },
+        { ref: 'guest:1', url: 'https://web.example/ask#G' },
       ],
     };
     const friends = [
@@ -146,12 +147,28 @@ describe('twinAskView', () => {
     expect(twinAskStartedPeople(outcome, friends, ['阿梅'])).toEqual([
       { ref: 'rel:1', label: '阿强', route: 'app', url: null },
       { ref: 'rel:2', label: '小美', route: 'link', url: 'https://web.example/ask#R' },
-      { ref: 'guest:1', label: '阿梅', route: 'link', url: 'https://web.example/ask#G' },
       { ref: 'rel:3', label: '老周', route: 'pair_weekly_limit', url: null },
       { ref: 'rel:9', label: 'rel:9', route: 'unavailable', url: null },
+      { ref: 'guest:1', label: '阿梅', route: 'link', url: 'https://web.example/ask#G' },
     ]);
     expect(twinAskRefLabel('guest:2', friends, ['阿梅', '老王'])).toBe('老王');
     expect(twinAskRefLabel('guest:3', friends, ['阿梅', '老王'])).toBe('guest:3');
+  });
+
+  it('asking only people by a name typed in still gives a link to forward for each of them (C-32 M-22)', () => {
+    const outcome: Extract<MobileTwinAskStartOutcome, { started: true }> = {
+      started: true,
+      askId: '0b9e3a52-6f1d-4c2e-9a57-3d1f6b8c2e10',
+      routes: [],
+      links: [
+        { ref: 'guest:1', url: 'https://web.example/ask#A' },
+        { ref: 'guest:2', url: 'https://web.example/ask#B' },
+      ],
+    };
+    expect(twinAskStartedPeople(outcome, [], ['LaoWang', '阿梅'])).toEqual([
+      { ref: 'guest:1', label: 'LaoWang', route: 'link', url: 'https://web.example/ask#A' },
+      { ref: 'guest:2', label: '阿梅', route: 'link', url: 'https://web.example/ask#B' },
+    ]);
   });
 
   it('has words for every route, the forwarded link and the owner-only rule', () => {

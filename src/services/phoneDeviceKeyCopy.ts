@@ -10,8 +10,8 @@ export type PhoneKeyCopyV1 = { zh: string; en: string };
 export const PHONE_DEVICE_KEY_COPY = {
   section: { zh: '这台手机', en: 'This phone' },
   explain: {
-    zh: '登记以后，这台手机有一把只存在手机安全芯片里的钥匙，用来证明"是你的这台手机"。每次用钥匙都要你本人确认（指纹、面容或锁屏密码）。现在只用来登记设备，不能替你批准任何事。',
-    en: 'Once registered, this phone has a key that stays in its secure hardware and proves "this is your phone". Every use asks you (fingerprint, face or the screen lock). For now it only registers the device; it cannot approve anything for you.',
+    zh: '登记以后，这台手机有一把只存在手机安全芯片里的钥匙，用来证明"是你的这台手机"。公开分身名片这类要确认是你本人的事，可以直接在手机上用它确认。每次用钥匙都要你本人确认（指纹、面容或锁屏密码），它不会自己替你批准任何事。',
+    en: 'Once registered, this phone has a key that stays in its secure hardware and proves "this is your phone". Steps that need to know it is you, such as publishing your twin card, can then be confirmed right on the phone. Every use asks you (fingerprint, face or the screen lock); it never approves anything by itself.',
   },
   enroll: { zh: '把这台手机登记为你的设备', en: 'Register this phone as your device' },
   enrolling: { zh: '正在登记…', en: 'Registering…' },

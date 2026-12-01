@@ -40,8 +40,16 @@ describe('fourZoneStateFromPath', () => {
   });
 
   it('an unbuilt tab opens the notice over Main', () => {
-    expect(fourZoneStateFromPath('/twin/visitors')).toEqual({
-      routes: [{ name: 'Main' }, { name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'visitors' } }],
+    expect(fourZoneStateFromPath('/twin/bookings')).toEqual({
+      routes: [{ name: 'Main' }, { name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'bookings' } }],
+    });
+  });
+
+  it('twin/visitors lands on the contacts Visitors left (M-14)', () => {
+    const state = fourZoneStateFromPath('agentrix://twin/visitors');
+    expect(state?.routes[0].state?.routes[0]).toEqual({
+      name: 'Twin',
+      state: { routes: [{ name: 'TwinLeads', params: { tab: 'visitors' } }] },
     });
   });
   it('matters/on-computer opens 电脑上 even without a paired computer (the tab is hidden, the page is not; Maestro 91)', () => {
@@ -84,10 +92,23 @@ describe('push taps in four-zone mode', () => {
   });
 
   it('an unbuilt destination opens the notice', () => {
-    expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'twin_digest', ref: 'd-1' }), { fourZone: true })).toEqual({
+    expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'booking_new', ref: 'b-1' }), { fourZone: true })).toEqual({
       name: 'ZoneUnavailable',
-      params: { zone: 'twin', tab: 'visitors' },
+      params: { zone: 'twin', tab: 'bookings' },
     });
+  });
+
+  it('新留言, the twin digest and a share-page reply open the contacts Visitors left (M-14)', () => {
+    expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'twin_lead', ref: 'lead-1' }), { fourZone: true })).toEqual({
+      name: 'Main',
+      params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'lead-1' } } },
+    });
+    for (const type of ['twin_digest', 'share_reply'] as const) {
+      expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type, ref: 'r-1' }), { fourZone: true })).toEqual({
+        name: 'Main',
+        params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'r-1' } } },
+      });
+    }
   });
 
   it('legacy and malformed payloads still open the inbox', () => {

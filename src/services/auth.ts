@@ -12,6 +12,7 @@ import { bindOpenClaw, BindPayload, pollBindSession, createBindSession, getMyIns
 import { peekPendingRef, clearPendingRef } from './referralAttribution';
 import { desktopPairConfirmError } from './desktopPairConfirm';
 import { readAuthProviders } from './authProviders';
+import { withSignInTimeout } from './loginOptions';
 import {
   MOBILE_HANDOFF_PROVIDERS,
   MobileHandoffSignInError,
@@ -64,6 +65,11 @@ function normalizeApiBase(baseUrl?: string): string | undefined {
 function isAgentrixHostedApiBase(baseUrl?: string): boolean {
   const parsed = parseApiBase(baseUrl);
   if (!parsed) {
+    return false;
+  }
+
+  // The phone sends its sign-in token to a scanned code's `api`, so only HTTPS is honoured there (M-48).
+  if (parsed.protocol !== 'https:') {
     return false;
   }
 
@@ -423,18 +429,24 @@ export async function openWalletApp(walletKey: string): Promise<boolean> {
 // ========== 6) 邮箱验证码登录（注册+登录合一，无密码）==========
 
 export async function sendEmailCode(email: string): Promise<{ success: boolean; message: string }> {
-  return apiFetch('/auth/email/send-code', {
-    method: 'POST',
-    body: JSON.stringify({ email }),
-  });
+  return withSignInTimeout((signal) =>
+    apiFetch('/auth/email/send-code', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+      signal,
+    }),
+  );
 }
 
 export async function loginWithEmailCode(email: string, code: string): Promise<AuthUser> {
   const { ref, channel } = await peekPendingRef();
-  const loginResult = await apiFetch<LoginResponse>('/auth/email/verify-code', {
-    method: 'POST',
-    body: JSON.stringify({ email, code, ...(ref ? { ref, channel } : {}) }),
-  });
+  const loginResult = await withSignInTimeout((signal) =>
+    apiFetch<LoginResponse>('/auth/email/verify-code', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, ...(ref ? { ref, channel } : {}) }),
+      signal,
+    }),
+  );
   if (ref) { void clearPendingRef(); }
 
   return handleLoginResult(loginResult, 'email');
@@ -443,20 +455,26 @@ export async function loginWithEmailCode(email: string, code: string): Promise<A
 // ========== 兼容：邮箱密码登录（保留旧接口）==========
 
 export async function loginWithEmail(email: string, password: string): Promise<AuthUser> {
-  const loginResult = await apiFetch<LoginResponse>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
+  const loginResult = await withSignInTimeout((signal) =>
+    apiFetch<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+      signal,
+    }),
+  );
 
   return handleLoginResult(loginResult, 'email');
 }
 
 export async function registerWithEmail(email: string, password: string): Promise<AuthUser> {
   const { ref, channel } = await peekPendingRef();
-  const registerResult = await apiFetch<LoginResponse>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ email, password, ...(ref ? { ref, channel } : {}) }),
-  });
+  const registerResult = await withSignInTimeout((signal) =>
+    apiFetch<LoginResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, ...(ref ? { ref, channel } : {}) }),
+      signal,
+    }),
+  );
   if (ref) { void clearPendingRef(); }
 
   return handleLoginResult(registerResult, 'email');
@@ -490,10 +508,13 @@ async function getOrCreateDeviceId(): Promise<string> {
 export async function loginAsGuest(): Promise<{ token: string }> {
   const { setGuest } = useAuthStore.getState();
   const deviceId = await getOrCreateDeviceId();
-  const result = await apiFetch<{ access_token: string; isGuest: boolean }>('/auth/guest', {
-    method: 'POST',
-    body: JSON.stringify({ deviceId }),
-  });
+  const result = await withSignInTimeout((signal) =>
+    apiFetch<{ access_token: string; isGuest: boolean }>('/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId }),
+      signal,
+    }),
+  );
   const token = result?.access_token;
   if (!token) {
     throw new Error('Guest token not returned by server');
@@ -650,26 +671,31 @@ export function mapRawInstances(raw: any[]): OpenClawInstance[] {
 
 // ========== 获取当前用户 ==========
 
+/** The `/auth/me` answer as the app's user (the start-up session check fetches it itself, see App.tsx). */
+export function authUserFromMe(result: any): AuthUser {
+  // Map instances from the /auth/me response (now always included)
+  const openClawInstances = Array.isArray(result.openClawInstances)
+    ? mapRawInstances(result.openClawInstances)
+    : undefined;
+
+  return {
+    id: result.id,
+    agentrixId: result.agentrixId,
+    email: result.email,
+    nickname: result.nickname,
+    avatarUrl: result.avatarUrl,
+    walletAddress: result.walletAddress,
+    roles: result.roles || ['user'],
+    openClawInstances,
+  };
+}
+
+/** Null on any failure, no network included. To tell "signed out" from "no answer", use services/sessionGuard.ts. */
 export async function fetchCurrentUser(): Promise<AuthUser | null> {
   try {
     const result = await apiFetch<any>('/auth/me');
     if (!result?.id) return null;
-
-    // Map instances from the /auth/me response (now always included)
-    const openClawInstances = Array.isArray(result.openClawInstances)
-      ? mapRawInstances(result.openClawInstances)
-      : undefined;
-
-    return {
-      id: result.id,
-      agentrixId: result.agentrixId,
-      email: result.email,
-      nickname: result.nickname,
-      avatarUrl: result.avatarUrl,
-      walletAddress: result.walletAddress,
-      roles: result.roles || ['user'],
-      openClawInstances,
-    };
+    return authUserFromMe(result);
   } catch {
     return null;
   }

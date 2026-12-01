@@ -12,6 +12,7 @@ import {
   type TwinHuddleSeriesFriendRouteV0,
   type TwinHuddleSeriesListItemV0,
   type TwinHuddleSeriesNextV0,
+  type TwinHuddleSeriesPersonV0,
   type TwinHuddleSeriesRequestV0,
   type TwinHuddleSeriesRunV0,
 } from '../../shared/types/twin-huddle-series';
@@ -75,7 +76,7 @@ export function twinHuddleSeriesProblemWords(reasonCode: TwinHuddleReasonCodeV0 
     return { en: `Pick the first time, at least ${hours} hours from now.`, zh: `选一个第一次的时间，至少在 ${hours} 小时以后。` };
   }
   if (at.includes('friendRefs')) {
-    return { en: `Invite 1 to ${L.friendsMax} friends from your relationship book.`, zh: `要约 1 到 ${L.friendsMax} 位关系簿里的朋友。` };
+    return { en: `Invite 1 to ${L.friendsMax} of the people you have given a tier.`, zh: `要约 1 到 ${L.friendsMax} 位分过档的人。` };
   }
   return twinHuddleProblemWords(reasonCode, field);
 }
@@ -89,23 +90,47 @@ export function twinHuddleSeriesFailureWords(error: unknown): TwinHuddleWords {
   return error.failure === 'not_found' ? NOT_FOUND : TWIN_HUDDLE_FAILURE_COPY[error.failure];
 }
 
+const DETAIL_GONE: TwinHuddleWords = { en: 'You are not in this weekly plan, or it is gone.', zh: '你没有加入这个每周固定，或者它已经不在了。' };
+/** C-77 #2 ④: the page of one weekly plan. The list worked to get here, so "not found" means this one, not that the feature is off. */
+export function twinHuddleSeriesDetailFailureWords(error: unknown): TwinHuddleWords {
+  return error instanceof TwinHuddleError && error.failure === 'not_found' ? DETAIL_GONE : twinHuddleSeriesFailureWords(error);
+}
+/** Asking again does not bring back a weekly plan that is not there for me. */
+export function twinHuddleSeriesDetailCanRetry(error: unknown): boolean {
+  return !(error instanceof TwinHuddleError && error.failure === 'not_found');
+}
 /** One line for the list: what this weekly plan is waiting for. */
 export function twinHuddleSeriesStatusWords(item: Pick<TwinHuddleSeriesListItemV0, 'role' | 'status' | 'needsMe' | 'nextStartAt'>, now: Date): TwinHuddleWords {
   if (item.role === 'member' && item.needsMe) return { en: 'Join or not?', zh: '等你决定加不加入' };
   if (item.status === 'ended') return item.needsMe ? { en: 'The term is over. Renew?', zh: '这一期开完了，要不要续' } : { en: 'Ended', zh: '已结束' };
-  if (item.nextStartAt === null) return { en: 'No next time', zh: '没有下一次了' };
+  // M-44: a friend's list only holds the plans they joined or are still invited to, and an invitation waits for them, so one that
+  // does not is one they joined. Say so, as the organizer's row says how many joined.
+  const joined = item.role === 'member';
+  if (item.nextStartAt === null) return joined ? { en: 'Joined · No next time', zh: '已加入 · 没有下一次了' } : { en: 'No next time', zh: '没有下一次了' };
   const day = twinHuddleDayWords(new Date(item.nextStartAt), now);
-  return { en: `Next: ${day.en}`, zh: `下一次：${day.zh}` };
+  return joined ? { en: `Joined · Next: ${day.en}`, zh: `已加入 · 下一次：${day.zh}` } : { en: `Next: ${day.en}`, zh: `下一次：${day.zh}` };
 }
 
-/** The next time and when that week's plan opens. Once open, the plan itself is in the plans list. */
-export function twinHuddleSeriesNextWords(next: TwinHuddleSeriesNextV0 | null, now: Date): TwinHuddleWords {
+/**
+ * The next time and when that week's plan opens. Once open, the plan itself is in the plans list. `nobody` (only the
+ * initiator is told) means nobody on the list can come as things stand, so that week will not open.
+ */
+export function twinHuddleSeriesNextWords(next: TwinHuddleSeriesNextV0 | null, now: Date, nobody = false): TwinHuddleWords {
   if (next === null) return { en: 'There is no next time.', zh: '没有下一次了。' };
   const slot = twinHuddleSlotWords(next.slot, now);
+  if (nobody) return { en: `Next: ${slot.en}. As things stand nobody can come, so that week's plan will not open.`, zh: `下一次：${slot.zh}。照现在的名单没有人能来，那一周不会开商量。` };
   const opens = new Date(next.openAt);
   if (opens.getTime() <= now.getTime()) return { en: `Next: ${slot.en}. That week's plan opens soon.`, zh: `下一次：${slot.zh}。那一周的商量就快开了。` };
   const day = twinHuddleDayWords(opens, now);
   return { en: `Next: ${slot.en}. That week's plan opens ${day.en}.`, zh: `下一次：${slot.zh}。那一周的商量${day.zh}开。` };
+}
+
+/** One friend on the initiator's list. Declined, ignored and expired invitations all read "not joined"; leaving and skipping the next one show. */
+export function twinHuddleSeriesPersonWords(person: Pick<TwinHuddleSeriesPersonV0, 'joined' | 'away'>): TwinHuddleWords {
+  if (person.away === 'left') return { en: 'Left', zh: '已退出' };
+  if (!person.joined) return { en: 'Not joined', zh: '还没加入' };
+  if (person.away === 'skip_next') return { en: 'Joined · not coming this time', zh: '已加入 · 这次不来' };
+  return { en: 'Joined', zh: '已加入' };
 }
 
 /** One past week: the plan was opened, or why it was not. */
@@ -116,6 +141,19 @@ export function twinHuddleSeriesRunWords(run: Pick<TwinHuddleSeriesRunV0, 'start
   return { en: `${day.en}: skipped${why ? ` (${why.en})` : ''}`, zh: `${day.zh}：没开成${why ? `（${why.zh}）` : ''}` };
 }
 
+/**
+ * M-44: one week that opened a plan with the friend on it, on the friend's page: when it is, and that it opened. What the plan
+ * waits for from them (「等你选时间」 …) is the plan's own line (twinHuddleStatusWords), from the plans list.
+ */
+export function twinHuddleSeriesMemberRunWords(run: Pick<TwinHuddleSeriesRunV0, 'startAt'>, now: Date): TwinHuddleWords {
+  const start = new Date(run.startAt);
+  const day = twinHuddleDayWords(start, now);
+  return { en: `${day.en} ${clock(start)}: plan opened`, zh: `${day.zh} ${clock(start)}：开了商量` };
+}
+/** The title of a weekly plan the friend joined; the invitation's title (who would like it) is for before. */
+export function twinHuddleSeriesJoinedTitleWords(kind: TwinHuddleWords): TwinHuddleWords {
+  return { en: `${kind.en} every week · you joined`, zh: `每周${kind.zh} · 我加入了` };
+}
 /** Right after starting: how many invitations went out. Nobody is asked each week until they join. */
 export function twinHuddleSeriesStartedWords(routes: readonly { route: TwinHuddleSeriesFriendRouteV0 }[]): TwinHuddleWords {
   const invited = routes.filter((item) => item.route === 'invite').length;

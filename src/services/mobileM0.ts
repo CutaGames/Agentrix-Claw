@@ -13,6 +13,15 @@ export const MOBILE_M0_ENABLED = mobileM0Enabled(process.env.EXPO_PUBLIC_MOBILE_
 
 export const MOBILE_M0_NEEDS_YOU_LABEL = { zh: '需要你', en: 'Needs you' } as const;
 
+/** M-13: the 需要你 tab as a screen reader says it. The number on it is only drawn, so it is said here. */
+export function mobileM0NeedsYouTabLabel(count: number): { zh: string; en: string } {
+  if (count <= 0) return MOBILE_M0_NEEDS_YOU_LABEL;
+  return {
+    zh: `${MOBILE_M0_NEEDS_YOU_LABEL.zh}，有 ${count} 件事`,
+    en: `${MOBILE_M0_NEEDS_YOU_LABEL.en}, ${count} ${count === 1 ? 'thing' : 'things'}`,
+  };
+}
+
 /**
  * M0 tab icons (brief section 7: an icon set instead of emoji and text glyphs): Ionicons names from
  * @expo/vector-icons, which ships with Expo. Filled on the focused tab, outline otherwise; other builds keep the glyphs.

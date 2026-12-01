@@ -410,8 +410,8 @@ function installVoiceUiE2EFetchMock() {
       return createJsonResponse({ items: [] });
     }
 
-    if (normalizedPath === '/notifications/recent') {
-      return createJsonResponse({ notifications: [] });
+    if (normalizedPath === '/notifications') {
+      return createJsonResponse([]);
     }
 
     if (normalizedPath === '/agent-presence/agents/e2e-agent-account-1') {

@@ -10,8 +10,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
-import { mobileTwinHuddleSeriesClient } from '../../services/twinHuddleSeriesSession';
 import { twinHuddleSeriesFailureWords, twinHuddleSeriesStatusWords, twinHuddleSeriesWeeklyWords } from '../../services/twinHuddleSeriesView';
+import { twinHuddleSeriesListQuery } from './twinWaitingQueries';
 
 type SeriesNavigation = {
   navigate(name: 'TwinHuddleSeriesStart'): void;
@@ -22,7 +22,8 @@ export function TwinHuddleSeriesSection() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<SeriesNavigation>();
-  const series = useQuery({ queryKey: ['twin-huddle-series', 'list'], queryFn: () => mobileTwinHuddleSeriesClient().list() });
+  // One read with 需要你 → 待我处理 and the number on the tab (M-43).
+  const series = useQuery(twinHuddleSeriesListQuery);
   const now = new Date();
 
   return (

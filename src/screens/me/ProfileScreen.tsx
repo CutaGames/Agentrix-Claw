@@ -178,7 +178,7 @@ export function ProfileScreen() {
       </View>
 
       {/* ── Desktop cross-device banner (persistent entry, R7.1) ── */}
-      <DesktopBanner variant="persistent" />
+      <DesktopBanner variant="persistent" onScan={openScan} />
 
       {/* ── 1. Profile Header ───────────────────────── */}
       <View style={styles.profileHeader}>

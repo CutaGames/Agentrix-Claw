@@ -33,7 +33,7 @@
  *
  * 本文件只有常量、类型和纯函数：不读环境变量、不碰数据库、不调模型。
  */
-import { AGENT_PASS_TIER_PRESETS_V1, type AgentPassTierPresetV1 } from './agent-pass';
+import { isTwinContactTierV1, type TwinContactTierV1 } from './twin-friends';
 import { TWIN_ASK_TOPIC_LABELS_V0, TWIN_ASK_TOPICS_V0, twinAskTextViolationsV0 } from './twin-ask';
 
 export const TWIN_FIND_SCHEMA_VERSION_V0 = 'agentrix.twin-find.v0' as const;
@@ -293,8 +293,8 @@ export interface TwinFindFriendStateV0 {
   known: boolean;
   /** 对方已注册（并且在名单里）。 */
   inApp: boolean;
-  tierFromAsker: AgentPassTierPresetV1 | null;
-  tierToAsker: AgentPassTierPresetV1 | null;
+  tierFromAsker: TwinContactTierV1 | null;
+  tierToAsker: TwinContactTierV1 | null;
   /** 任何一方屏蔽了另一方。 */
   blocked: boolean;
   /** 对方今天已经被问了几次。 */
@@ -497,7 +497,8 @@ export function twinFindSuggestV0(question: string, entries: readonly TwinFindBo
 export interface TwinFindFriendOptionV0 {
   friendRef: string;
   label: string;
-  tier: AgentPassTierPresetV1;
+  /** 协作关系里的四档，或者邀请链接加的「朋友」（FR-2）。 */
+  tier: TwinContactTierV1;
 }
 
 /** 对方点头以后提问的人看到的：称呼和一句话是对方自己写的，介绍是朋友写的。 */
@@ -581,6 +582,8 @@ export interface TwinFindBridgeViewV0 {
   connectedAt: string | null;
   /** 只有 `connected`、服务端开着「牵上以后接着约」时才有。 */
   meet?: TwinFindMeetV0 | null;
+  /** C-82 #3：提问的人在这位朋友自己名单里的编号。选他会被拒（他就是在找人的那位），所以选人时不列。只在还能选人时有，查不到就没有。 */
+  askerListRef?: string;
 }
 
 export interface TwinFindIntroViewV0 {
@@ -715,6 +718,19 @@ export const TWIN_FIND_FIXED_PHRASES_V0 = {
   bridgeNext: { zh: '三方都同意了。接下来请你把他们拉到一起。', en: 'All three of you agreed. Please bring the two of them together.' },
 } as const;
 
+/**
+ * 知道那位朋友叫什么时（M-36，经 `twinNamedNoticeV0`）：发给牵线朋友的写提问的人，发给被介绍的人和提问的人的写牵线的朋友。
+ * 写的都是收到的人自己的朋友，不写被介绍的人；找对象的两句一样不说是找人、介绍人。英文不用 asking：
+ * `twinPrechatTextViolationsV0` 把它当成谈价钱，整句过不了检查就只会发不带名字的那句。
+ */
+export const TWIN_FIND_NAMED_PHRASES_V0 = {
+  asked: (name: string) => ({ zh: `${name}想请你帮忙找人`, en: `${name} would like your help finding someone.` }),
+  intro: (name: string) => ({ zh: `${name}想把你介绍给一位朋友，等你点头`, en: `${name} would like to introduce you to a friend of theirs. It is up to you.` }),
+  askedQuiet: (name: string) => ({ zh: `${name}想请你帮个忙`, en: `${name} would like a favour from you.` }),
+  introQuiet: (name: string) => ({ zh: `${name}想请你帮个忙，等你点头`, en: `${name} would like a favour from you. It is up to you.` }),
+  offered: (name: string) => ({ zh: `你找的人，${name}愿意帮你牵线了`, en: `${name} can introduce you to someone.` }),
+} as const;
+
 // ── 客户端读服务器的回答 ──────────────────────────────────────────────────────
 
 /*
@@ -828,7 +844,10 @@ function readBridgeView(value: Record<string, unknown>): TwinFindBridgeViewV0 | 
     if (meet === null) return null;
   }
   const view: TwinFindBridgeViewV0 = { ...common, id, role: 'bridge', askerName, createdAt, myState, picked, picksLeft, canPick, canDecline, canWithdraw, canRelink, suggestions, connectedAt };
-  return meet === null ? view : { ...view, meet };
+  const out = meet === null ? view : { ...view, meet };
+  // An older server sends none; a malformed one is left out, the picker then lists everyone as before.
+  const askerListRef = value.askerListRef;
+  return typeof askerListRef === 'string' && askerListRef.length > 0 && askerListRef.length <= 200 ? { ...out, askerListRef } : out;
 }
 
 export function decodeTwinFindViewV0(body: unknown): TwinFindAskerViewV0 | TwinFindBridgeViewV0 | null {
@@ -888,7 +907,7 @@ export function decodeTwinFindListV0(body: unknown): TwinFindListItemV0[] | null
 function readFriendOption(value: unknown): TwinFindFriendOptionV0 | null {
   if (!isRecord(value)) return null;
   const { friendRef, label, tier } = value;
-  if (typeof friendRef !== 'string' || typeof label !== 'string' || !isOneOf(AGENT_PASS_TIER_PRESETS_V1, tier)) return null;
+  if (typeof friendRef !== 'string' || typeof label !== 'string' || !isTwinContactTierV1(tier)) return null;
   return { friendRef, label, tier };
 }
 

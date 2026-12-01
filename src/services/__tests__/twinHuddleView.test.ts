@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { TWIN_HUDDLE_DIET_LABELS_V0, TWIN_HUDDLE_STATUSES_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_DIET_LABELS_V0, TWIN_HUDDLE_STATUSES_V0, type TwinHuddleListItemV0 } from '../../../shared/types/twin-huddle';
 import { TWIN_HUDDLE_FAILURE_COPY, TwinHuddleError } from '../twinHuddle';
 import {
   twinHuddleDailyCapWords,
@@ -15,6 +15,7 @@ import {
   twinHuddleProposalWords,
   twinHuddleReplyFromPicks,
   twinHuddleRequestFromForm,
+  twinHuddleRowWords,
   twinHuddleShareWords,
   twinHuddleSlotOptions,
   twinHuddleSlotWords,
@@ -36,6 +37,31 @@ const form = (patch: Partial<TwinHuddleStartForm> = {}): TwinHuddleStartForm => 
   guestLabels: ['  阿 May ', ''],
   note: '  ',
   ...patch,
+});
+
+describe('the plan line in 「待我处理」 (M-36)', () => {
+  const row = (patch: Partial<TwinHuddleListItemV0> = {}): TwinHuddleListItemV0 => ({
+    id: 'h-1',
+    role: 'invited',
+    kind: 'meal',
+    status: 'collecting',
+    stageEndsAt: null,
+    createdAt: at(18, 9),
+    needsMe: true,
+    ...patch,
+  });
+
+  it('an invited plan says who started it, as its page title does', () => {
+    expect(twinHuddleRowWords(row({ initiatorName: ' Alice ' }))).toEqual({ en: 'Alice invited you: Meal · Pick your times', zh: 'Alice约你吃饭 · 等你选时间' });
+  });
+
+  it.each([undefined, '', '   '])('with no name (%p) it is 「一位朋友」', (initiatorName) => {
+    expect(twinHuddleRowWords(row({ initiatorName }))).toEqual({ en: 'A friend invited you: Meal · Pick your times', zh: '一位朋友约你吃饭 · 等你选时间' });
+  });
+
+  it("the organizer's own plan says only what it is", () => {
+    expect(twinHuddleRowWords(row({ role: 'initiator', status: 'choosing', initiatorName: 'Alice' }))).toEqual({ en: 'Meal · Answers are in. Pick a time', zh: '吃饭 · 时间收齐了，等你选' });
+  });
 });
 
 describe('twin huddle screen helpers', () => {

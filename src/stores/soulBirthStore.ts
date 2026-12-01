@@ -55,6 +55,17 @@ export interface ExternalFacts {
   desktopPairedBefore: boolean;
   /** 已圈过地 → settle_aeon 视为完成。 */
   hasClaimedPlot: boolean;
+  /** W-19 (D-37): the account already has an Agent → birth and first_words count as done (ownedAgent.ts). */
+  hasAgent?: boolean;
+}
+
+/** How many accounts this phone remembers as having finished or skipped the first run. */
+export const SOUL_BIRTH_FINISHED_USERS_MAX = 20;
+
+/** `finished` with `userId` added once, newest last, at most SOUL_BIRTH_FINISHED_USERS_MAX. */
+export function rememberFinishedUser(finished: readonly string[], userId: string | null): string[] {
+  if (!userId) return [...finished];
+  return [...finished.filter((id) => id !== userId), userId].slice(-SOUL_BIRTH_FINISHED_USERS_MAX);
 }
 
 /** birth 段产出的可持久化信息。 */
@@ -112,6 +123,11 @@ interface SoulBirthState extends BirthArtifacts {
    * 避免升级用户在 birth 途中被误重置。
    */
   boundUserId: string | null;
+  /**
+   * C-86 #11: accounts that finished or skipped the first run on this phone. Switching accounts reset the progress, so
+   * G → B → G showed G 诞生你的 AI again; an account listed here starts terminated.
+   */
+  finishedUserIds: string[];
 
   /**
    * 将当前 Soul_Birth 进度绑定到指定用户。登录后由 `SoulBirthHost` 调用:
@@ -175,6 +191,7 @@ export const useSoulBirthStore = create<SoulBirthState>()(
       replaying: false,
       suspended: false,
       boundUserId: null,
+      finishedUserIds: [],
       instanceId: null,
       petName: null,
       avatarId: null,
@@ -185,16 +202,17 @@ export const useSoulBirthStore = create<SoulBirthState>()(
           // 全新安装 / 旧版本升级(从未绑定):只认领当前用户,保留既有进度,
           // 避免把正处于 birth 途中的升级用户误重置。
           if (s.boundUserId == null) {
-            return { boundUserId: userId };
+            return { boundUserId: userId, ...(s.terminated ? { finishedUserIds: rememberFinishedUser(s.finishedUserIds ?? [], userId) } : {}) };
           }
           // 同一用户重新进入:保留其 completed/terminated(完成后不再触发,R1.6/C9)。
           if (s.boundUserId === userId) return s;
           // 本机切换到另一账号:为新用户开启全新 Soul_Birth(R1.1),
           // 不沿用上一账号的 terminated/completed(这正是真机 Bug 的根因)。
+          // C-86 #11: an account that already finished or skipped it on this phone does not see it again.
           return {
             boundUserId: userId,
             completed: { ...EMPTY_COMPLETED },
-            terminated: false,
+            terminated: (s.finishedUserIds ?? []).includes(userId),
             replaying: false,
             suspended: false,
             instanceId: null,
@@ -220,12 +238,15 @@ export const useSoulBirthStore = create<SoulBirthState>()(
           ) {
             return s; // 无变化,保持引用稳定
           }
-          return { completed, terminated, replaying };
+          const finished = terminated && !s.terminated ? { finishedUserIds: rememberFinishedUser(s.finishedUserIds ?? [], s.boundUserId) } : {};
+          return { completed, terminated, replaying, ...finished };
         }),
 
-      skip: () => set({ terminated: true, replaying: false, suspended: false }),
+      skip: () =>
+        set((s) => ({ terminated: true, replaying: false, suspended: false, finishedUserIds: rememberFinishedUser(s.finishedUserIds ?? [], s.boundUserId) })),
 
-      markTerminated: () => set({ terminated: true, replaying: false, suspended: false }),
+      markTerminated: () =>
+        set((s) => ({ terminated: true, replaying: false, suspended: false, finishedUserIds: rememberFinishedUser(s.finishedUserIds ?? [], s.boundUserId) })),
 
       // 临时挂起/恢复覆盖层(瞬态)。挂起仅遮挡判定,不触碰 completed/terminated/产出,
       // 因此从相机/市场返回后由 host 调 resume() 即在同一步原样恢复(返回后名称/形象保留)。
@@ -252,6 +273,11 @@ export const useSoulBirthStore = create<SoulBirthState>()(
           // 单调回填:仅在事实为真时置真,绝不置假(保持 Property 3)。
           const completed = { ...s.completed };
           if (facts.hasInstance) completed.birth = true;
+          // W-19 (D-37): an account that already has an Agent is not asked to give birth to one or to meet it again.
+          if (facts.hasAgent) {
+            completed.birth = true;
+            completed.first_words = true;
+          }
           if (facts.desktopPairedBefore) completed.connect_desktop = true;
           if (facts.hasClaimedPlot) completed.settle_aeon = true;
           const changed = SOUL_BIRTH_STEPS.some(
@@ -276,6 +302,7 @@ export const useSoulBirthStore = create<SoulBirthState>()(
         terminated: s.terminated,
         replaying: s.replaying,
         boundUserId: s.boundUserId,
+        finishedUserIds: s.finishedUserIds,
         instanceId: s.instanceId,
         petName: s.petName,
         avatarId: s.avatarId,

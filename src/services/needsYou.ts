@@ -6,15 +6,18 @@
  * Order: payments waiting for approval (soonest expiry first), requests from other people's Agents (newest first),
  * leads waiting two days, unpaid deposits and bookings within 24 hours (soonest first), goal check-ins, then the 事项
  * items (computer approvals, twin review) in their own order. Requests have no handled state in v0, so only those from
- * the last 7 days are shown, at most 10.
+ * the last 7 days are shown, at most 10, and only while undecided (`undecidedAgentRequests`, M-28).
  */
-import type { AgentCollaborationRequestViewV0 } from '../../shared/types/agent-collaboration';
+import type { AgentCollaborationRelationshipViewV0, AgentCollaborationRequestViewV0 } from '../../shared/types/agent-collaboration';
 import type { OwnerFollowUpsV1, OwnerGoalsListV0 } from '../../shared/types/owner-goals';
 import { decodeSpendApprovalListV0, type SpendApprovalViewV0 } from '../../shared/types/spend-budget';
 import type { HttpTransportV1 } from '../../shared/client/transport';
 import type { MattersPendingItem } from './mattersPending';
 
 type Lang = 'zh' | 'en';
+
+/** 需要你's own read: payments, follow-ups and goals. Its requests come from the passport's read (AGENT_REQUESTS_QUERY_KEY). */
+export const NEEDS_YOU_QUERY_KEY = ['m0', 'needs-you'] as const;
 
 export type NeedsYouKindV0 =
   | 'spend_approval'
@@ -26,7 +29,17 @@ export type NeedsYouKindV0 =
   | 'client_no_booking'
   | 'goal_check_in'
   | 'computer_approval'
-  | 'twin_review';
+  | 'twin_review'
+  | 'twin_question'
+  | 'twin_lead'
+  | 'twin_huddle'
+  | 'twin_ask'
+  | 'twin_series'
+  | 'twin_find'
+  | 'twin_fill_invite'
+  | 'twin_fill'
+  | 'twin_money'
+  | 'twin_referral';
 
 export interface NeedsYouCardV0 {
   /** Unique across kinds: `<kind>:<id>`. */
@@ -117,6 +130,30 @@ export function buildNeedsYou(src: NeedsYouSourcesV0, nowMs: number): NeedsYouCa
   return [...approvals, ...requests, ...followUps, ...goals, ...matters];
 }
 
+/**
+ * M-28: the requests still waiting for the owner. A sender with a tier has been decided; so has one the owner left a
+ * stranger on this phone (`kept`: receiptId → when), because leaving someone a stranger writes nothing on the server.
+ */
+export function undecidedAgentRequests(
+  requests: readonly AgentCollaborationRequestViewV0[],
+  relationships: readonly AgentCollaborationRelationshipViewV0[],
+  kept: Readonly<Record<string, number>>,
+): AgentCollaborationRequestViewV0[] {
+  const tiered = new Set(relationships.map((r) => `${r.identity.kind}:${r.identity.value}`));
+  return requests.filter((r) => kept[r.receiptId] === undefined && !tiered.has(`${r.identity.kind}:${r.identity.value}`));
+}
+
+/** How many request cards 需要你 shows, for the number on its tab: the same window and cap as the cards. */
+export function needsYouAgentRequestCount(
+  requests: readonly AgentCollaborationRequestViewV0[],
+  relationships: readonly AgentCollaborationRelationshipViewV0[],
+  kept: Readonly<Record<string, number>>,
+  nowMs: number,
+): number {
+  const undecided = undecidedAgentRequests(requests, relationships, kept);
+  return buildNeedsYou({ approvals: null, requests: undecided, followUps: null, goals: null, matters: null }, nowMs).length;
+}
+
 export function needsYouCounts(cards: readonly NeedsYouCardV0[]): Partial<Record<NeedsYouKindV0, number>> {
   const out: Partial<Record<NeedsYouKindV0, number>> = {};
   for (const card of cards) out[card.kind] = (out[card.kind] ?? 0) + 1;
@@ -134,7 +171,8 @@ export function needsYouSummary(cards: readonly NeedsYouCardV0[], lang: Lang): s
   const followUpCount = (n.lead_no_reply ?? 0) + (n.deposit_unpaid ?? 0) + (n.booking_soon ?? 0) + (n.b_no_reply ?? 0) + (n.client_no_booking ?? 0);
   add(followUpCount || undefined, '件跟进', count1(followUpCount, 'follow-up', 'follow-ups'));
   add(n.goal_check_in, '个目标该复盘', count1(n.goal_check_in, 'goal to check in on', 'goals to check in on'));
-  add((n.computer_approval ?? 0) + (n.twin_review ?? 0) || undefined, '件电脑审批或分身复核', count1((n.computer_approval ?? 0) + (n.twin_review ?? 0), 'computer approval or twin review', 'computer approvals or twin reviews'));
+  const matterCount = (n.computer_approval ?? 0) + (n.twin_review ?? 0) + (n.twin_question ?? 0);
+  add(matterCount || undefined, '件电脑审批或分身复核', count1(matterCount, 'computer approval or twin review', 'computer approvals or twin reviews'));
   return lang === 'zh' ? `${cards.length} 件事要你拍板：${parts.join('，')}。` : `${cards.length} ${cards.length === 1 ? 'thing needs' : 'things need'} you: ${parts.join(', ')}.`;
 }
 

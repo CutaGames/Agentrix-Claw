@@ -109,6 +109,15 @@ export const DIGITAL_TWIN_EVERYONE_ATTESTATION_V1 = {
   en: 'I am 18 or older. This is my own twin, and I am responsible for the name and intro on its card.',
 } as const;
 
+/**
+ * The server names an Agent made by one tap "My Agent" (auth, agent-account and twin-everyone services) and pages show
+ * it as 我的 Agent. Neither is the owner's name: a twin is not titled after it and a card name never starts from it.
+ */
+export function digitalTwinEveryoneOwnerNameV1(displayName: string | null | undefined): string {
+  const name = typeof displayName === 'string' ? displayName.replace(/\s+/g, ' ').trim() : '';
+  return /^(my agent|我的 ?agent)$/i.test(name) ? '' : name;
+}
+
 /** Shown on every public card made through this flow: the platform did not verify who it is. */
 export const DIGITAL_TWIN_EVERYONE_UNVERIFIED_LABEL_V1 = {
   'zh-CN': '由本人创建，平台未核实身份',
@@ -338,6 +347,42 @@ export function isDigitalTwinPlainDateV1(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const ms = Date.parse(`${value}T00:00:00.000Z`);
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The day of a time on the reader's own calendar (`YYYY-MM-DD`); '' when it cannot be read. Times arrive in UTC, whose
+ * first ten characters are the day before in China until 8 a.m.; a plain date is already a day and is kept as it is.
+ */
+export function digitalTwinLocalDayV1(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return '';
+  if (value.length === 10) return isDigitalTwinPlainDateV1(value) ? value : '';
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return '';
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
+/**
+ * The same time's day on the UTC calendar, read like `digitalTwinLocalDayV1`. A server and a browser agree on it whatever
+ * their zones, so a server-rendered page can show it until the browser knows the reader's own day.
+ */
+export function digitalTwinUtcDayV1(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return '';
+  if (value.length === 10) return isDigitalTwinPlainDateV1(value) ? value : '';
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? '' : at.toISOString().slice(0, 10);
+}
+
+/**
+ * The owner's line under a published card. `used` (`visitorAnswersLast24h`) counts every Visitor question stored in the
+ * window, the ones the twin could not answer too, because the daily cap counts them all.
+ */
+export function digitalTwinEveryoneVisitorUsageV1(used: number, cap: number): { zh: string; en: string } {
+  const perNetwork = DIGITAL_TWIN_EVERYONE_LIMITS_V1.visitorPerNetworkDaily;
+  return {
+    zh: `过去 24 小时访客问了 ${used}/${cap} 个问题，答不上来的也算；同一个网络最多问 ${perNetwork} 个。满了以后，访客会被请去给你留言。`,
+    en: `Visitors asked ${used}/${cap} questions in the last 24 hours, unanswered ones included; at most ${perNetwork} from one network. After that, visitors are asked to leave you a message.`,
+  };
 }
 
 /**
@@ -708,7 +753,7 @@ export interface DigitalTwinEveryoneNoteCommandV1 {
   schemaVersion: typeof DIGITAL_TWIN_SCHEMA_VERSION;
   text: string;
   facet?: DigitalTwinEveryoneFacetV1;
-  /** Answering a pending Visitor question: that question leaves the pending list. */
+  /** Answering a pending Visitor question: that question leaves the pending list, with every open asking of the same words. */
   reviewRef?: string;
 }
 

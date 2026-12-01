@@ -274,10 +274,12 @@ export class DeviceBridgingService {
       // Fallback: album picker when camera is unavailable or crashed
       console.warn('Camera unavailable — falling back to photo album');
       const { Alert } = require('react-native');
+      const { getCurrentLanguage } = require('../stores/i18nStore');
+      const zh = getCurrentLanguage() === 'zh';
       Alert.alert(
         '📷',
-        'Camera unavailable — opening photo album instead.',
-        [{ text: 'OK' }],
+        zh ? '相机打不开，改为打开相册。' : 'Camera unavailable — opening photo album instead.',
+        [{ text: zh ? '确定' : 'OK' }],
       );
       return await DeviceBridgingService.pickImageAttachment();
     } catch (error: any) {

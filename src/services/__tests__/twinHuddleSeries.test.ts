@@ -1,6 +1,8 @@
 import { describe, it, expect } from '@jest/globals';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import type { HttpRequestV1, HttpTransportV1 } from '../../../shared/client/transport';
-import { TWIN_HUDDLE_KINDS_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_KINDS_V0, TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
 import {
   TWIN_HUDDLE_SERIES_LIMITS_V0,
   TWIN_HUDDLE_SERIES_REFUSAL_CODES_V0,
@@ -12,9 +14,14 @@ import {
 import { TWIN_HUDDLE_FAILURE_COPY, TwinHuddleError } from '../twinHuddle';
 import { TWIN_HUDDLE_SERIES_REFUSAL_COPY, createMobileTwinHuddleSeriesClient } from '../twinHuddleSeries';
 import {
+  twinHuddleSeriesDetailCanRetry,
+  twinHuddleSeriesDetailFailureWords,
   twinHuddleSeriesFailureWords,
   twinHuddleSeriesInviteWords,
+  twinHuddleSeriesJoinedTitleWords,
+  twinHuddleSeriesMemberRunWords,
   twinHuddleSeriesNextWords,
+  twinHuddleSeriesPersonWords,
   twinHuddleSeriesProblemWords,
   twinHuddleSeriesRequestFromForm,
   twinHuddleSeriesRunWords,
@@ -259,6 +266,27 @@ describe('weekly plans on the phone: the form and the words', () => {
     expect(twinHuddleSeriesNextWords({ occurrence: 0, slot: slot(20, 19, 21), openAt: at(17, 19) }, NOW).zh).toBe('下一次：11月20日 周五 19:00–21:00。那一周的商量就快开了。');
   });
 
+  it('tells the initiator ahead of time when nobody on the list can come next time (M-47)', () => {
+    const words = twinHuddleSeriesNextWords({ occurrence: 0, slot: FIRST, openAt: at(22, 19) }, NOW, true);
+    expect(words.zh).toBe('下一次：11月25日 周三 19:00–21:00。照现在的名单没有人能来，那一周不会开商量。');
+    expect(words.en).toContain('nobody can come');
+    expect(twinHuddleSeriesNextWords(null, NOW, true).zh).toBe('没有下一次了。');
+  });
+
+  it('shows the initiator who left and who is not coming this time, while saying no still reads "not joined" (M-47)', () => {
+    expect(twinHuddleSeriesPersonWords({ joined: true, away: null })).toEqual({ en: 'Joined', zh: '已加入' });
+    expect(twinHuddleSeriesPersonWords({ joined: true, away: 'skip_next' })).toEqual({ en: 'Joined · not coming this time', zh: '已加入 · 这次不来' });
+    expect(twinHuddleSeriesPersonWords({ joined: false, away: 'left' })).toEqual({ en: 'Left', zh: '已退出' });
+    expect(twinHuddleSeriesPersonWords({ joined: false, away: null })).toEqual({ en: 'Not joined', zh: '还没加入' });
+  });
+
+  it('puts those words on the detail screen, and only the initiator is told nobody can come (M-47)', () => {
+    const screen = readFileSync(join(__dirname, '../../screens/four-zone/TwinHuddleSeriesDetailScreen.tsx'), 'utf8');
+    expect(screen).toContain("t(twinHuddleSeriesNextWords(view.next, now, view.role === 'initiator' && view.nobodyNext))");
+    expect(screen).toContain('t(twinHuddleSeriesPersonWords(person))');
+    expect(screen).not.toContain("zh: '还没加入'");
+  });
+
   it('says what happened in a past week, with the reason when it was skipped', () => {
     expect(twinHuddleSeriesRunWords({ startAt: at(11, 19), outcome: 'opened', skipCode: null }, NOW).zh).toBe('11月11日 周三：开了商量');
     for (const code of TWIN_HUDDLE_SERIES_SKIP_CODES_V0) {
@@ -274,5 +302,73 @@ describe('weekly plans on the phone: the form and the words', () => {
     expect(twinHuddleSeriesStartedWords([{ route: 'invite' }, { route: 'unavailable' }]).zh).toBe('已邀请 1 位，1 位现在邀请不了。朋友点了加入，每周才会约他。');
     expect(twinHuddleSeriesInviteWords(null, NOW)).toBeNull();
     expect(twinHuddleSeriesInviteWords(at(19, 11), NOW)).toEqual({ en: 'The invitation lapses Tomorrow.', zh: '明天前不决定，邀请就作废。' });
+  });
+});
+
+// C-41 M-44: after A joined, the page still said 「想每周固定约你游戏」, the list row said nothing about it, and the plan the system
+// opened that day waited in the plans list until A found it. The friend's page and row now say it was joined, and list the
+// weeks that opened a plan with them on it.
+describe('weekly plans on the phone: a friend who joined (M-44)', () => {
+  const next = FIRST.startAt;
+  const JOINED = { ...MEMBER, myState: 'joined', inviteEndsAt: null, auto: true, canJoin: false, canLeave: true };
+  const WEEK = { occurrence: 1, startAt: at(19, 19), outcome: 'opened', huddleId: OTHER, skipCode: null };
+  const screen = readFileSync(join(__dirname, '../../screens/four-zone/TwinHuddleSeriesDetailScreen.tsx'), 'utf8').replace(/\r\n/g, '\n');
+
+  it('lists a plan the friend joined as joined; an invitation, an ended plan and the organizer\'s own row read as before', () => {
+    expect(twinHuddleSeriesStatusWords({ role: 'member', status: 'active', needsMe: false, nextStartAt: next }, NOW)).toEqual({ en: 'Joined · Next: Wed 25 Nov', zh: '已加入 · 下一次：11月25日 周三' });
+    expect(twinHuddleSeriesStatusWords({ role: 'member', status: 'active', needsMe: false, nextStartAt: null }, NOW)).toEqual({ en: 'Joined · No next time', zh: '已加入 · 没有下一次了' });
+    expect(twinHuddleSeriesStatusWords({ role: 'member', status: 'active', needsMe: true, nextStartAt: next }, NOW).zh).toBe('等你决定加不加入');
+    expect(twinHuddleSeriesStatusWords({ role: 'member', status: 'ended', needsMe: false, nextStartAt: null }, NOW).zh).toBe('已结束');
+    expect(twinHuddleSeriesStatusWords({ role: 'initiator', status: 'active', needsMe: false, nextStartAt: next }, NOW).zh).toBe('下一次：11月25日 周三');
+  });
+
+  it('titles a joined plan as joined, and says when a week opened a plan', () => {
+    expect(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_LABELS_V0.game)).toEqual({ en: 'Gaming every week · you joined', zh: '每周游戏 · 我加入了' });
+    expect(twinHuddleSeriesMemberRunWords({ startAt: at(19, 19) }, NOW)).toEqual({ en: 'Tomorrow 19:00: plan opened', zh: '明天 19:00：开了商量' });
+    expect(twinHuddleSeriesMemberRunWords({ startAt: at(11, 19) }, NOW)).toEqual({ en: 'Wed 11 Nov 19:00: plan opened', zh: '11月11日 周三 19:00：开了商量' });
+  });
+
+  it('reads the weeks from the server, none from an older one, and refuses weeks it cannot read', async () => {
+    const { client } = scripted(
+      { status: 200, body: { ...JOINED, runs: [WEEK] } },
+      { status: 200, body: JOINED },
+      { status: 200, body: { ...JOINED, runs: [{ ...WEEK, startAt: 'soon' }] } },
+    );
+    await expect(client.get(ID)).resolves.toMatchObject({ role: 'member', myState: 'joined', runs: [WEEK] });
+    await expect(client.get(ID)).resolves.not.toHaveProperty('runs');
+    expect((await failure(client.get(ID))).failure).toBe('unreadable');
+  });
+
+  it('puts it on the friend\'s page: the title, who started it, the weeks with what each waits for, and the way to the plan', () => {
+    expect(screen).toContain("? t(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]))");
+    expect(screen).toContain("view.myState === 'joined' ? <Text style={styles.muted}>{t({ en: `Started by ${organizer.en}`, zh: `发起人：${organizer.zh}` })}</Text> : null");
+    expect(screen).toContain('const weeks = view.runs ?? [];');
+    expect(screen).toContain('const plans = useInfiniteQuery({ ...twinHuddleListQuery, enabled: weeks.length > 0 });');
+    expect(screen).toContain('t(twinHuddleSeriesMemberRunWords(week, now))');
+    expect(screen).toContain('<Text style={plan.needsMe ? styles.rowGood : styles.rowHint}');
+    expect(screen).toContain('t(twinHuddleStatusWords(plan))');
+    expect(screen).toContain("onPress={() => navigation.navigate('TwinHuddleDetail', { id: huddleId })}");
+    // The plans list is the plans page's own read, so a plan answered there is answered here at once.
+    expect(readFileSync(join(__dirname, '../../screens/four-zone/twinHuddleListQuery.ts'), 'utf8')).toContain("queryKey: ['twin-huddle', 'list'],");
+  });
+});
+// C-77 #2 ④ and the invitation page: after 「不加入」 the notice opened 「每周固定还没开放，或者这一件已经不在了。」 and a 「重试」 that
+// could not help. The page of one weekly plan says it is not there for me and offers no retry; the invitation says who asked.
+describe('a weekly plan page that is not there for me (C-77 #2 ④)', () => {
+  it('says so and does not offer a retry, while other failures keep theirs', () => {
+    const gone = twinHuddleSeriesDetailFailureWords(new TwinHuddleError('not_found'));
+    expect(gone.zh).toBe('你没有加入这个每周固定，或者它已经不在了。');
+    expect(gone.zh).not.toContain('还没开放');
+    expect(twinHuddleSeriesDetailCanRetry(new TwinHuddleError('not_found'))).toBe(false);
+    expect(twinHuddleSeriesDetailCanRetry(new TwinHuddleError('unavailable'))).toBe(true);
+    expect(twinHuddleSeriesDetailCanRetry(new Error('boom'))).toBe(true);
+    expect(twinHuddleSeriesDetailFailureWords(new TwinHuddleError('changed'))).toEqual(TWIN_HUDDLE_FAILURE_COPY.changed);
+  });
+  it('the page uses them, and the invitation title carries the organizer name the server sends', () => {
+    const screen = readFileSync(join(__dirname, '../../screens/four-zone/TwinHuddleSeriesDetailScreen.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    expect(screen).toContain('t(twinHuddleSeriesDetailFailureWords(series.error))');
+    expect(screen).toContain('{twinHuddleSeriesDetailCanRetry(series.error) ? (');
+    expect(screen).toContain("twinPersonNameV0(view.role === 'member' ? view.initiatorName : '', TWIN_PERSON_A_FRIEND_V0)");
+    expect(screen).toContain('${initiator.zh}想每周固定约你${kind}');
   });
 });

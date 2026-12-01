@@ -8,27 +8,20 @@
  *   - 常驻入口(R7.1):移动端主界面常驻;`variant='persistent'` 折叠为一条卡片,点按展开。
  *   - 展开介绍多端特色(R7.2):手机端=陪伴/查询/管日程;桌面端=Computer Use、vibe coding;
  *     同一灵魂、同一份记忆跨端同步。
- *   - 首连(未配对过,R7.3 / R7.4):「连接电脑」→ 复用 `createBindSession()` 展示 QR +
- *     桌面端下载链接 + 配对步骤;轮询 `pollBindSession(sessionId)` 直至 `confirmed`。
- *     **复用既有 OpenClaw QR 配对协议,不新建**(C8)。
+ *   - 首连(未配对过):「连接电脑」→ 步骤 +「把下载地址发到电脑」/ 下载页:装桌面端,用这个账号登录。
+ *     手机上不出二维码:服务器的 bind-session 不回 `qrData`,也没有任何地方把它标成已确认,
+ *     桌面端也没有扫码的地方。方向是反的:桌面端登录页出二维码,手机「扫一扫」扫它
+ *     (`ScanScreen`),所以宿主页能打开扫码页时(`onScan`)再给一个「扫一扫」。
  *   - 已配对过(R7.3a):跳过首连引导,直接展示跨端状态/管理入口(presence 设备列表)。
  *
  * 复用(不重写):
- *   - `createBindSession` / `pollBindSession`(openclaw.service)——QR 配对链路(C8)。
- *   - `mapRawInstance` + `authStore.addInstance/setActiveInstance`——确认后登记新实例
- *     (镜像 OpenClawBindScreen 的既有 QR bind 流程)。
  *   - `detectDesktopPairedBefore`(onboarding/externalFacts)——与 Soul_Birth 编排器共用的
  *     单一「曾配对桌面端」检测路径(R7.3a)。
  *   - `queryPresence` / `subscribePresence`(presence.service)——已配对视图的设备在线列表
  *     (R8.5;失败/无 socket.io 静默降级)。
- *   - `QrCode`(common/QrCode)——QR 渲染(react-native-qrcode-svg,未装时文本占位)。
  *
- * 与编排器衔接(Task 4.2 拥有):本组件以 `variant='embedded'` + `onPaired` / `onLater` 暴露
- * 干净 API,供 `ConnectDesktopStep` 内嵌首连引导——本任务**不**改动 SoulBirthHost /
- * ConnectDesktopStep。
- *
- * 安全:QR/bind 会话为敏感配对流;下载链接与配对步骤可见,但**不**把 `qrData`/token 写入
- * 日志(R7.4 安全注记)。
+ * 与编排器衔接(Task 4.2 拥有):本组件以 `variant='embedded'` + `onLater` 暴露干净 API,
+ * 供 `ConnectDesktopStep` 内嵌首连引导。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -37,19 +30,12 @@ import {
   Pressable,
   StyleSheet,
   Linking,
-  ActivityIndicator,
   ScrollView,
+  Share,
 } from 'react-native';
 import { colors } from '../../theme/colors';
-import { QrCode } from '../common/QrCode';
 import { useAuthStore } from '../../stores/authStore';
 import { useSoulBirthStore } from '../../stores/soulBirthStore';
-import {
-  createBindSession,
-  pollBindSession,
-  type OpenClawInstanceInfo,
-} from '../../services/openclaw.service';
-import { mapRawInstance } from '../../services/auth';
 import { detectDesktopPairedBefore } from '../onboarding/externalFacts';
 import {
   queryPresence,
@@ -59,27 +45,42 @@ import {
   type PresenceSubscription,
 } from '../../services/presence.service';
 import { themedStyles } from '../../theme/useTheme';
+import { useI18n } from '../../stores/i18nStore';
 
-// ── Tuning constants ──────────────────────────────────────────────────────────
-/** pollBindSession 轮询间隔(ms)。与 OpenClawBindScreen 同量级,够灵敏又不过载。 */
-const POLL_INTERVAL_MS = 2_500;
-
-/** 桌面端下载入口(与 LocalDeployScreen / LocalConnectScreen 既有链接一致)。 */
+/** 桌面端下载页(与 LocalDeployScreen / LocalConnectScreen 既有链接一致)。 */
 const DOWNLOAD_PAGE_URL = 'https://agentrix.top/download';
-const DOWNLOAD_WIN_URL = 'https://api.agentrix.top/downloads/Agentrix-Claw-Setup.exe';
-const DOWNLOAD_MAC_URL = 'https://api.agentrix.top/downloads/agentrix-claw-mac';
+/** 手机上装不了桌面端安装包:经系统分享把下载页地址发到电脑(微信文件传输助手、邮件等)。 */
+const SEND_TO_COMPUTER = { zh: '把下载地址发到电脑', en: 'Send link to computer' };
+const SEND_TO_COMPUTER_MESSAGE = {
+  zh: `在电脑上打开这个地址，下载 Agentrix 桌面端：${DOWNLOAD_PAGE_URL}`,
+  en: `Open this on your computer to download the Agentrix desktop app: ${DOWNLOAD_PAGE_URL}`,
+};
 
-/** 首连配对步骤文案(R7.4:扫码 + 下载 + 配对步骤)。 */
-const PAIRING_STEPS: string[] = [
-  '在电脑上打开 agentrix.top/download,下载并安装 Agentrix 桌面端',
-  '打开桌面端,选择「连接手机 / 扫码登录」',
-  '用桌面端扫描下方二维码,完成跨端配对',
+/** 首连步骤:装桌面端,再用这个账号登录(桌面端登录页给的几种方式)。 */
+const PAIRING_STEPS: { zh: string; en: string }[] = [
+  {
+    zh: '在电脑上打开 agentrix.top/download，下载并安装 Agentrix 桌面端',
+    en: 'On your computer, open agentrix.top/download, then download and install the Agentrix desktop app',
+  },
+  {
+    zh: '打开桌面端，用这个账号登录：在浏览器里登录、用邮箱验证码都行',
+    en: 'Open the desktop app and sign in with this account, in your browser or with an email code',
+  },
 ];
 
+/** 宿主页能打开扫码页时多给的一步。 */
+const SCAN_STEP = {
+  zh: '也可以直接扫：点下面「扫一扫」，扫桌面端登录页上的二维码，桌面端就用这个账号登录了',
+  en: 'Or scan instead: tap Scan below and scan the QR code on the desktop sign-in page; the desktop app signs in with this account',
+};
+const SCAN = { zh: '扫一扫', en: 'Scan' };
+
 /** 多端特色介绍(R7.2)。 */
-const MOBILE_FEATURES = '陪伴 · 随时问答 · 管日程/邮件';
+const MOBILE_FEATURES = { zh: '陪伴 · 随时问答 · 管日程/邮件', en: 'Company · Answers anytime · Calendar and email' };
 // T7 r1 (10-16): plain words instead of "Computer Use · vibe coding" on a Chinese screen.
-const DESKTOP_FEATURES = '帮你操作电脑 · 写代码 · 处理文件';
+const DESKTOP_FEATURES = { zh: '帮你操作电脑 · 写代码 · 处理文件', en: 'Works your computer · Writes code · Handles files' };
+
+const CONNECT_LATER = { zh: '稍后连接', en: 'Connect later' };
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface DesktopBannerProps {
@@ -91,10 +92,10 @@ export interface DesktopBannerProps {
    */
   variant?: 'persistent' | 'embedded';
   /**
-   * 配对成功回调(pollBindSession → `confirmed`)。Task 4.2 据此建立 presence +
-   * 推进 `connect_desktop` 步骤(R7.7 / R8.1)。本组件已自行 addInstance 登记实例。
+   * 打开手机的扫码页,去扫桌面端登录页上的二维码。不传就不出「扫一扫」:首次引导盖在
+   * 导航上面,从那里打开的扫码页会被挡住。
    */
-  onPaired?: (instance: OpenClawInstanceInfo) => void;
+  onScan?: () => void;
   /**
    * 可选「稍后连接」入口。`embedded` 模式渲染为按钮(Task 4.2 接 `onComplete`,R7.6);
    * `persistent` 模式忽略。
@@ -108,25 +109,25 @@ export interface DesktopBannerProps {
 }
 
 /** banner 内部视图状态机。 */
-type Mode = 'collapsed' | 'intro' | 'connecting' | 'paired';
+type Mode = 'collapsed' | 'intro' | 'steps' | 'paired';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────
-const DEVICE_LABEL: Record<PresenceDevice, string> = {
-  mobile: '📱 手机',
-  desktop: '🖥 电脑',
+const DEVICE_LABEL: Record<PresenceDevice, { zh: string; en: string }> = {
+  mobile: { zh: '📱 手机', en: '📱 Phone' },
+  desktop: { zh: '🖥 电脑', en: '🖥 Computer' },
 };
 
 /** lastSeen(epoch ms)→ 人类可读相对时间。 */
-function formatLastSeen(lastSeen: number): string {
+function formatLastSeen(lastSeen: number, t: (desc: { zh: string; en: string }) => string): string {
   const diff = Date.now() - lastSeen;
-  if (!Number.isFinite(diff) || diff < 0) return '刚刚';
   const sec = Math.floor(diff / 1000);
-  if (sec < 60) return '刚刚';
+  if (!Number.isFinite(diff) || diff < 0 || sec < 60) return t({ en: 'just now', zh: '刚刚' });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 60) return t({ en: `${min} min ago`, zh: `${min} 分钟前` });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr} 小时前`;
-  return `${Math.floor(hr / 24)} 天前`;
+  if (hr < 24) return t({ en: `${hr} h ago`, zh: `${hr} 小时前` });
+  const days = Math.floor(hr / 24);
+  return t({ en: `${days} d ago`, zh: `${days} 天前` });
 }
 
 const openUrl = (url: string) => {
@@ -135,12 +136,19 @@ const openUrl = (url: string) => {
   });
 };
 
+const shareToComputer = (message: string) => {
+  void Share.share({ message }).catch(() => {
+    /* 分享面板打不开也静默:不阻塞 banner。 */
+  });
+};
+
 export function DesktopBanner({
   variant = 'persistent',
-  onPaired,
+  onScan,
   onLater,
   instanceId: instanceIdProp,
 }: DesktopBannerProps) {
+  const { t, language } = useI18n();
   // 有效实例 id:props 覆盖 → 活跃实例 → birth 段产出实例。
   const activeInstanceId = useAuthStore((s) => s.activeInstance?.id ?? null);
   const soulBirthInstanceId = useSoulBirthStore((s) => s.instanceId);
@@ -152,32 +160,17 @@ export function DesktopBanner({
   // 初始视图:persistent 折叠;embedded 直接展开介绍(检测完成后可能切到 paired)。
   const [mode, setMode] = useState<Mode>(variant === 'embedded' ? 'intro' : 'collapsed');
   const [pairedBefore, setPairedBefore] = useState<boolean>(false);
-  const [qr, setQr] = useState<{ sessionId: string; qrData: string } | null>(null);
-  const [qrExpired, setQrExpired] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [presences, setPresences] = useState<DevicePresence[]>([]);
 
-  // 生命周期守卫 + 资源句柄。
-  const disposedRef = useRef(false);
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const presenceSubRef = useRef<PresenceSubscription | null>(null);
 
-  const clearPoll = useCallback(() => {
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
-
-  // 卸载时彻底清理轮询与 presence 订阅,避免悬挂资源。
+  // 卸载时清理 presence 订阅,避免悬挂资源。
   useEffect(() => {
     return () => {
-      disposedRef.current = true;
-      clearPoll();
       presenceSubRef.current?.disconnect();
       presenceSubRef.current = null;
     };
-  }, [clearPoll]);
+  }, []);
 
   // ── 挂载时检测「曾配对桌面端」(R7.3a)。失败默认未配对,不阻塞(主线必达)。──────────
   useEffect(() => {
@@ -225,68 +218,9 @@ export function DesktopBanner({
     };
   }, [mode, effectiveInstanceId]);
 
-  // ── 配对确认:登记实例 + 切到已配对视图 + 通知父级(R7.7 衔接)。──────────────────────
-  const handleConfirmed = useCallback(
-    (raw: OpenClawInstanceInfo) => {
-      // 镜像 OpenClawBindScreen:把新实例登记进 authStore 并设为活跃。
-      try {
-        const mapped = mapRawInstance(raw);
-        const { addInstance, setActiveInstance } = useAuthStore.getState();
-        addInstance(mapped);
-        if (mapped.id) setActiveInstance(mapped.id);
-      } catch {
-        /* 映射/登记失败不阻塞:仍切到已配对视图并回调父级。 */
-      }
-      setPairedBefore(true);
-      setQr(null);
-      setQrExpired(false);
-      setMode('paired');
-      onPaired?.(raw);
-    },
-    [onPaired],
-  );
-
-  // ── 轮询 pollBindSession 直至 confirmed / expired(C8 复用)。────────────────────────
-  const beginPolling = useCallback(
-    (sessionId: string) => {
-      clearPoll();
-      pollTimerRef.current = setInterval(async () => {
-        try {
-          const res = await pollBindSession(sessionId);
-          if (disposedRef.current) return;
-          if (res.status === 'confirmed' && res.instance) {
-            clearPoll();
-            handleConfirmed(res.instance);
-          } else if (res.status === 'expired') {
-            clearPoll();
-            setQrExpired(true);
-          }
-        } catch {
-          /* 轮询瞬时失败:保持轮询,等待下一次(网络抖动不致命)。 */
-        }
-      }, POLL_INTERVAL_MS);
-    },
-    [clearPoll, handleConfirmed],
-  );
-
-  // ── 「连接电脑」:创建 bind 会话 → 展示 QR → 起轮询(R7.3 / R7.4)。──────────────────
-  const startConnect = useCallback(async () => {
-    setError(null);
-    setQrExpired(false);
-    setQr(null);
-    setMode('connecting');
-    try {
-      const session = await createBindSession();
-      if (disposedRef.current) return;
-      // 注意:qrData 含敏感配对载荷,只入 state 渲染,不写日志(R7.4 安全)。
-      setQr({ sessionId: session.sessionId, qrData: session.qrData });
-      beginPolling(session.sessionId);
-    } catch {
-      if (disposedRef.current) return;
-      setError('暂时无法生成配对二维码,请稍后重试。');
-      setMode('intro');
-    }
-  }, [beginPolling]);
+  const showSteps = useCallback(() => {
+    setMode('steps');
+  }, []);
 
   // 展开折叠条(persistent):已配对 → 直接跨端状态;否则 → 介绍 + 首连入口。
   const expand = useCallback(() => {
@@ -294,12 +228,8 @@ export function DesktopBanner({
   }, [pairedBefore]);
 
   const collapse = useCallback(() => {
-    clearPoll();
-    setQr(null);
-    setQrExpired(false);
-    setError(null);
     setMode('collapsed');
-  }, [clearPoll]);
+  }, []);
 
   // ── 渲染 ──────────────────────────────────────────────────────────────────────
 
@@ -310,13 +240,17 @@ export function DesktopBanner({
         style={styles.collapsedCard}
         onPress={expand}
         accessibilityRole="button"
-        accessibilityLabel="解锁专业能力,连接电脑"
+        accessibilityLabel={t({ en: 'Unlock pro features: connect your computer', zh: '解锁专业能力，连接电脑' })}
       >
         <Text style={styles.collapsedIcon}>🖥</Text>
         <View style={{ flex: 1 }}>
-          <Text style={styles.collapsedTitle}>解锁专业能力 · 连接电脑</Text>
+          <Text style={styles.collapsedTitle}>
+            {t({ en: 'Unlock pro features · Connect your computer', zh: '解锁专业能力 · 连接电脑' })}
+          </Text>
           <Text style={styles.collapsedSubtitle}>
-            {pairedBefore ? '查看跨端在线状态与管理' : '同一个灵魂跨到桌面端,记忆全程同步'}
+            {pairedBefore
+              ? t({ en: 'See and manage which devices are online', zh: '查看跨端在线状态与管理' })
+              : t({ en: 'The same soul on your computer, with every memory in sync', zh: '同一个灵魂跨到桌面端，记忆全程同步' })}
           </Text>
         </View>
         <Text style={styles.collapsedArrow}>›</Text>
@@ -324,14 +258,19 @@ export function DesktopBanner({
     );
   }
 
-  // 展开容器(intro / connecting / paired 共用外壳)。
+  // 展开容器(intro / steps / paired 共用外壳)。
   return (
     <View style={styles.expandedCard}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>🖥 连接你的电脑</Text>
+        <Text style={styles.headerTitle}>{t({ en: '🖥 Connect your computer', zh: '🖥 连接你的电脑' })}</Text>
         {variant === 'persistent' ? (
-          <Pressable onPress={collapse} hitSlop={10} accessibilityRole="button" accessibilityLabel="收起">
-            <Text style={styles.collapseText}>收起</Text>
+          <Pressable
+            onPress={collapse}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Hide', zh: '收起' })}
+          >
+            <Text style={styles.collapseText}>{t({ en: 'Hide', zh: '收起' })}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -339,32 +278,25 @@ export function DesktopBanner({
       {/* 多端特色介绍(R7.2)——所有展开视图都展示,强化「同一灵魂跨端」叙事。 */}
       <View style={styles.featureBlock}>
         <View style={styles.featureRow}>
-          <Text style={styles.featureDevice}>📱 手机</Text>
-          <Text style={styles.featureDesc}>{MOBILE_FEATURES}</Text>
+          <Text style={[styles.featureDevice, language === 'en' && styles.featureDeviceEn]}>
+            {t(DEVICE_LABEL.mobile)}
+          </Text>
+          <Text style={styles.featureDesc}>{t(MOBILE_FEATURES)}</Text>
         </View>
         <View style={styles.featureRow}>
-          <Text style={styles.featureDevice}>🖥 电脑</Text>
-          <Text style={styles.featureDesc}>{DESKTOP_FEATURES}</Text>
+          <Text style={[styles.featureDevice, language === 'en' && styles.featureDeviceEn]}>
+            {t(DEVICE_LABEL.desktop)}
+          </Text>
+          <Text style={styles.featureDesc}>{t(DESKTOP_FEATURES)}</Text>
         </View>
-        <Text style={styles.featureSync}>同一灵魂、同一份记忆,跨端实时同步。</Text>
+        <Text style={styles.featureSync}>
+          {t({ en: 'Same soul, same memories, synced live across devices.', zh: '同一灵魂、同一份记忆，跨端实时同步。' })}
+        </Text>
       </View>
 
-      {mode === 'intro' ? (
-        <IntroActions
-          error={error}
-          onConnect={startConnect}
-          onLater={onLater}
-        />
-      ) : null}
+      {mode === 'intro' ? <IntroActions onConnect={showSteps} onLater={onLater} /> : null}
 
-      {mode === 'connecting' ? (
-        <ConnectingView
-          qrData={qr?.qrData ?? null}
-          expired={qrExpired}
-          onRefresh={startConnect}
-          onLater={onLater}
-        />
-      ) : null}
+      {mode === 'steps' ? <StepsView onScan={onScan} onLater={onLater} /> : null}
 
       {mode === 'paired' ? (
         <PairedView
@@ -383,132 +315,101 @@ export default DesktopBanner;
 
 /** intro:介绍后的「连接电脑」CTA(R7.3 入口)。 */
 function IntroActions({
-  error,
   onConnect,
   onLater,
 }: {
-  error: string | null;
   onConnect: () => void;
   onLater?: () => void;
 }) {
+  const { t } = useI18n();
+  const connect = t({ en: 'Connect computer', zh: '连接电脑' });
   return (
     <View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
       <Pressable
         style={styles.primaryBtn}
         onPress={onConnect}
         accessibilityRole="button"
-        accessibilityLabel="连接电脑"
+        accessibilityLabel={connect}
       >
-        <Text style={styles.primaryBtnText}>连接电脑</Text>
+        <Text style={styles.primaryBtnText}>{connect}</Text>
       </Pressable>
       {onLater ? (
         <Pressable
           style={styles.laterBtn}
           onPress={onLater}
           accessibilityRole="button"
-          accessibilityLabel="稍后连接"
+          accessibilityLabel={t(CONNECT_LATER)}
         >
-          <Text style={styles.laterText}>稍后连接 →</Text>
+          <Text style={styles.laterText}>{t(CONNECT_LATER)} →</Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-/** connecting:QR + 下载链接 + 配对步骤 + 轮询等待(R7.3 / R7.4)。 */
-function ConnectingView({
-  qrData,
-  expired,
-  onRefresh,
+/** steps:步骤 + 下载链接;宿主能打开扫码页时再给「扫一扫」。 */
+function StepsView({
+  onScan,
   onLater,
 }: {
-  qrData: string | null;
-  expired: boolean;
-  onRefresh: () => void;
+  onScan?: () => void;
   onLater?: () => void;
 }) {
+  const { t } = useI18n();
+  const steps = onScan ? [...PAIRING_STEPS, SCAN_STEP] : PAIRING_STEPS;
   return (
     <ScrollView style={styles.connectScroll} contentContainerStyle={styles.connectContent}>
-      {/* 1) 配对步骤(R7.4)。 */}
+      {/* 1) 步骤。 */}
       <View style={styles.stepsBlock}>
-        {PAIRING_STEPS.map((step, i) => (
+        {steps.map((step, i) => (
           <View key={i} style={styles.stepRow}>
             <View style={styles.stepBadge}>
               <Text style={styles.stepBadgeText}>{i + 1}</Text>
             </View>
-            <Text style={styles.stepText}>{step}</Text>
+            <Text style={styles.stepText}>{t(step)}</Text>
           </View>
         ))}
       </View>
 
-      {/* 2) 下载链接(R7.4)。 */}
+      {/* 2) 下载(R7.4):发到电脑,或在手机上看下载页。 */}
       <View style={styles.downloadRow}>
         <Pressable
           style={styles.downloadBtn}
-          onPress={() => openUrl(DOWNLOAD_WIN_URL)}
+          onPress={() => shareToComputer(t(SEND_TO_COMPUTER_MESSAGE))}
           accessibilityRole="button"
-          accessibilityLabel="下载 Windows 版"
+          accessibilityLabel={t(SEND_TO_COMPUTER)}
         >
-          <Text style={styles.downloadText}>⊞ Windows</Text>
-        </Pressable>
-        <Pressable
-          style={styles.downloadBtn}
-          onPress={() => openUrl(DOWNLOAD_MAC_URL)}
-          accessibilityRole="button"
-          accessibilityLabel="下载 macOS 版"
-        >
-          <Text style={styles.downloadText}> macOS</Text>
+          <Text style={styles.downloadText}>{t(SEND_TO_COMPUTER)}</Text>
         </Pressable>
         <Pressable
           style={styles.downloadBtn}
           onPress={() => openUrl(DOWNLOAD_PAGE_URL)}
           accessibilityRole="button"
-          accessibilityLabel="打开下载页"
+          accessibilityLabel={t({ en: 'Open the download page', zh: '打开下载页' })}
         >
-          <Text style={styles.downloadText}>↗ 下载页</Text>
+          <Text style={styles.downloadText}>{t({ en: '↗ Downloads', zh: '↗ 下载页' })}</Text>
         </Pressable>
       </View>
 
-      {/* 3) QR + 状态(R7.3)。 */}
-      <View style={styles.qrWrap}>
-        {qrData ? (
-          <>
-            <View style={styles.qrBox}>
-              <QrCode value={qrData} size={180} bgColor={colors.bgCard} fgColor={colors.textPrimary} />
-            </View>
-            {expired ? (
-              <>
-                <Text style={styles.qrExpiredText}>二维码已过期</Text>
-                <Pressable
-                  style={styles.refreshBtn}
-                  onPress={onRefresh}
-                  accessibilityRole="button"
-                  accessibilityLabel="刷新二维码"
-                >
-                  <Text style={styles.refreshText}>🔄 刷新二维码</Text>
-                </Pressable>
-              </>
-            ) : (
-              <View style={styles.waitingRow}>
-                <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.waitingText}>等待电脑端扫码…</Text>
-              </View>
-            )}
-          </>
-        ) : (
-          <ActivityIndicator size="large" color={colors.accent} style={{ marginVertical: 24 }} />
-        )}
-      </View>
+      {onScan ? (
+        <Pressable
+          style={styles.primaryBtn}
+          onPress={onScan}
+          accessibilityRole="button"
+          accessibilityLabel={t(SCAN)}
+        >
+          <Text style={styles.primaryBtnText}>{t(SCAN)}</Text>
+        </Pressable>
+      ) : null}
 
       {onLater ? (
         <Pressable
           style={styles.laterBtn}
           onPress={onLater}
           accessibilityRole="button"
-          accessibilityLabel="稍后连接"
+          accessibilityLabel={t(CONNECT_LATER)}
         >
-          <Text style={styles.laterText}>稍后连接 →</Text>
+          <Text style={styles.laterText}>{t(CONNECT_LATER)} →</Text>
         </Pressable>
       ) : null}
     </ScrollView>
@@ -525,17 +426,23 @@ function PairedView({
   presences: DevicePresence[];
   onLater?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <View>
-      <Text style={styles.pairedHeading}>跨端状态</Text>
+      <Text style={styles.pairedHeading}>{t({ en: 'Device status', zh: '跨端状态' })}</Text>
       {!hasInstance ? (
-        <Text style={styles.mutedText}>暂未找到可用实例,稍后将自动同步跨端在线状态。</Text>
+        <Text style={styles.mutedText}>
+          {t({
+            en: 'No instance found yet. Device status will sync automatically later.',
+            zh: '暂未找到可用实例，稍后将自动同步跨端在线状态。',
+          })}
+        </Text>
       ) : presences.length === 0 ? (
-        <Text style={styles.mutedText}>正在同步设备在线状态…</Text>
+        <Text style={styles.mutedText}>{t({ en: 'Syncing device status…', zh: '正在同步设备在线状态…' })}</Text>
       ) : (
         presences.map((p) => (
           <View key={p.device} style={styles.presenceRow}>
-            <Text style={styles.presenceDevice}>{DEVICE_LABEL[p.device] ?? p.device}</Text>
+            <Text style={styles.presenceDevice}>{DEVICE_LABEL[p.device] ? t(DEVICE_LABEL[p.device]) : p.device}</Text>
             <View style={styles.presenceStatusWrap}>
               <View
                 style={[
@@ -544,7 +451,9 @@ function PairedView({
                 ]}
               />
               <Text style={[styles.presenceStatus, p.online && { color: colors.success }]}>
-                {p.online ? '在线' : `离线 · ${formatLastSeen(p.lastSeen)}`}
+                {p.online
+                  ? t({ en: 'Online', zh: '在线' })
+                  : `${t({ en: 'Offline', zh: '离线' })} · ${formatLastSeen(p.lastSeen, t)}`}
               </Text>
             </View>
           </View>
@@ -556,9 +465,9 @@ function PairedView({
           style={styles.primaryBtn}
           onPress={onLater}
           accessibilityRole="button"
-          accessibilityLabel="完成"
+          accessibilityLabel={t({ en: 'Done', zh: '完成' })}
         >
-          <Text style={styles.primaryBtnText}>完成</Text>
+          <Text style={styles.primaryBtnText}>{t({ en: 'Done', zh: '完成' })}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -609,6 +518,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   featureRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   featureDevice: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', width: 64 },
+  featureDeviceEn: { width: 92 },
   featureDesc: { color: colors.textSecondary, fontSize: 13, flex: 1 },
   featureSync: { color: colors.accent, fontSize: 12, fontWeight: '600', marginTop: 2 },
 
@@ -623,10 +533,10 @@ const styles = themedStyles(() => StyleSheet.create({
   primaryBtnText: { color: colors.onAccent, fontSize: 16, fontWeight: '700' },
   laterBtn: { marginTop: 12, paddingVertical: 10, alignItems: 'center' },
   laterText: { color: colors.textSecondary, fontSize: 14, fontWeight: '600' },
-  errorText: { color: colors.error, fontSize: 13, marginBottom: 10, textAlign: 'center' },
 
-  // connecting
-  connectScroll: { maxHeight: 520 },
+  // steps
+  // A scroll view takes all the height it is offered unless told not to grow: the card ends under its last button.
+  connectScroll: { maxHeight: 520, flexGrow: 0 },
   connectContent: { gap: 16 },
   stepsBlock: { gap: 10 },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
@@ -653,27 +563,7 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingVertical: 10,
     alignItems: 'center',
   },
-  downloadText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
-  qrWrap: { alignItems: 'center', gap: 12 },
-  qrBox: {
-    backgroundColor: colors.bgCard,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: colors.accent,
-    padding: 6,
-  },
-  waitingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  waitingText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  qrExpiredText: { color: colors.error, fontSize: 13, fontWeight: '600' },
-  refreshBtn: {
-    backgroundColor: colors.bgPrimary,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-  },
-  refreshText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
+  downloadText: { color: colors.textPrimary, fontSize: 12, fontWeight: '600', textAlign: 'center' },
 
   // paired
   pairedHeading: {

@@ -37,8 +37,14 @@ import {
   type AgentPassScopeV1,
   type AgentPassTierPresetV1,
 } from './agent-pass';
+import { isTwinContactTierV1, twinContactTierHasPassV1, type TwinContactTierV1 } from './twin-friends';
 import { sha256Hex, utf8Encode } from './trust-loop-primitives';
-import { twinPrechatTextViolationsV0 } from './twin-prechat';
+import {
+  twinPrechatTextViolationPartV0,
+  twinPrechatTextViolationsV0,
+  type TwinPrechatTextPartKindV0,
+  type TwinPrechatTextPartV0,
+} from './twin-prechat';
 
 export const TWIN_ASK_SCHEMA_VERSION_V0 = 'agentrix.twin-ask.v0' as const;
 export const TWIN_ASK_FLAG_V0 = 'TWIN_ASK_V0_ENABLED';
@@ -256,6 +262,35 @@ export function twinAskTextViolationsV0(text: string): ReturnType<typeof twinPre
   return twinPrechatTextViolationsV0(text.replace(SCHOOL_WORDS, '·'));
 }
 
+/**
+ * 问题、回复和称呼被拦时，最靠前的那一段（联系方式、地址或链接；和 `textBlocked` 一样不看钱）。指不出来时回 null。
+ */
+export function twinAskTextViolationPartV0(text: string): TwinPrechatTextPartV0 | null {
+  return twinPrechatTextViolationPartV0(text.replace(SCHOOL_WORDS, '·'), ['contact', 'address', 'link']);
+}
+
+const TEXT_PART_WORDS_V0: Readonly<Record<TwinPrechatTextPartKindV0, { zh: string; en: string }>> = {
+  money: { zh: '钱数', en: 'money' },
+  contact: { zh: '联系方式', en: 'contact details' },
+  address: { zh: '地址', en: 'an address' },
+  link: { zh: '链接', en: 'a link' },
+  name: { zh: '名字', en: 'a name' },
+  school: { zh: '学校名', en: 'a school name' },
+};
+const SHOWN_PART_MAX = 20;
+
+/**
+ * 被拦时说出是哪个词，手机和网页同一句：「「电话」会被当成联系方式，换个说法再发。」。指不出来时回 null，由客户端照旧笼统地说。
+ */
+export function twinAskTextViolationWordsV0(text: string): { zh: string; en: string } | null {
+  const hit = twinAskTextViolationPartV0(text);
+  if (hit === null) return null;
+  const chars = Array.from(hit.part);
+  const shown = chars.length > SHOWN_PART_MAX ? `${chars.slice(0, SHOWN_PART_MAX).join('')}…` : hit.part;
+  const kind = TEXT_PART_WORDS_V0[hit.kind];
+  return { zh: `「${shown}」会被当成${kind.zh}，换个说法再发。`, en: `"${shown}" reads as ${kind.en}. Say it another way and send it again.` };
+}
+
 /** 联系方式、地址、链接一律不许；`noMoney` 时提钱也不许。长度另算，不用过滤器的上限。 */
 function textBlocked(text: string, noMoney: boolean): boolean {
   return twinAskTextViolationsV0(text).some((violation) => violation !== 'too_long' && (noMoney || violation !== 'money'));
@@ -356,9 +391,9 @@ export interface TwinAskFriendStateV0 {
   /** 对方注册了，而且在当前开放名单里。 */
   inApp: boolean;
   /** 发起人给对方定的档。 */
-  tierFromAsker: AgentPassTierPresetV1 | null;
+  tierFromAsker: TwinContactTierV1 | null;
   /** 对方给发起人定的档。 */
-  tierToAsker: AgentPassTierPresetV1 | null;
+  tierToAsker: TwinContactTierV1 | null;
   optedIn: boolean;
   hasTwin: boolean;
   /** 任何一方屏蔽了另一方。 */
@@ -388,7 +423,8 @@ export function twinAskFriendRouteV0(friend: TwinAskFriendStateV0, ownerOnly: bo
   if (friend.inApp && friend.pairThisWeek >= L.perPairPerWeekMax) return 'pair_weekly_limit';
   const mutual = friend.tierFromAsker !== null && friend.tierToAsker !== null;
   if (!friend.inApp || !mutual || friend.blocked || friend.askedToday >= twinAskFriendDailyCapV0(friend.dailyCap)) return 'link';
-  return !ownerOnly && friend.optedIn && friend.hasTwin ? 'twin' : 'owner';
+  // FR-6: the friend tier (invite link) has no pass preset, so the twin never answers for it: the person answers in person.
+  return !ownerOnly && friend.optedIn && friend.hasTwin && twinContactTierHasPassV1(friend.tierToAsker) ? 'twin' : 'owner';
 }
 
 export function twinAskCanStartV0(input: TwinAskStartInputV0): TwinAskStartResultV0 {
@@ -668,7 +704,8 @@ export function twinAskScopesWithTopicsV0(scopes: readonly AgentPassScopeV1[], t
 export interface TwinAskFriendOptionV0 {
   friendRef: string;
   label: string;
-  tier: AgentPassTierPresetV1;
+  /** 协作关系里的四档，或者邀请链接加的「朋友」（FR-2）。 */
+  tier: TwinContactTierV1;
 }
 
 export interface TwinAskPersonV0 {
@@ -827,6 +864,15 @@ export const TWIN_ASK_FIXED_PHRASES_V0 = {
   closed: { zh: '你问的问题结束了，去看看大家的回答', en: 'Your question has closed. See the answers.' },
 } as const;
 
+/** 知道提问的人叫什么时（昵称或公开名片上的名字，M-36），发给被问的人的两条通知带上名字；没有名字时用上面原来的那句。 */
+export const TWIN_ASK_NAMED_PHRASES_V0 = {
+  asked: (name: string) => ({ zh: `${name}问了你一个问题`, en: `${name} asked you a question.` }),
+  twinAnswered: (name: string) => ({
+    zh: `你的分身替你回答了${name}的一个问题，可以去看看或撤回`,
+    en: `Your twin answered a question from ${name} for you. You can review or withdraw it.`,
+  }),
+} as const;
+
 // ── 客户端读服务器的回答 ──────────────────────────────────────────────────────
 
 /*
@@ -958,7 +1004,7 @@ export function decodeTwinAskProfileV0(body: unknown): TwinAskProfileV0 | null {
 function readFriendOption(value: unknown): TwinAskFriendOptionV0 | null {
   if (!isRecord(value)) return null;
   const { friendRef, label, tier } = value;
-  if (typeof friendRef !== 'string' || typeof label !== 'string' || !isOneOf(AGENT_PASS_TIER_PRESETS_V1, tier)) return null;
+  if (typeof friendRef !== 'string' || typeof label !== 'string' || !isTwinContactTierV1(tier)) return null;
   return { friendRef, label, tier };
 }
 

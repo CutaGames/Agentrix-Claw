@@ -4,7 +4,10 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { mmkvStorage } from './mmkvStorage';
 import * as SecureStore from 'expo-secure-store';
 import { CURRENT_TOKEN_ENV, TOKEN_ENV_STORE_KEY, tokenEnvMatches } from '../config/stagingMode';
-import { setApiConfig, setSessionRevokedHandler } from '../services/api';
+import { getApiConfig, setApiConfig, setSessionRevokedHandler, setUnauthorizedHandler } from '../services/api';
+import { createSessionGuard, startSessionProbe } from '../services/sessionGuard';
+import { createSessionRenewal, type SessionRenewOutcome } from '../services/sessionRenewal';
+import { registerSessionNoticePersistence, setSessionNotice } from '../services/sessionNotice';
 import { resolveAgentDisplayName } from '../utils/agentDisplayName';
 
 export type AuthProvider = 'google' | 'apple' | 'x' | 'telegram' | 'discord' | 'wallet' | 'email' | 'openclaw';
@@ -108,6 +111,8 @@ export const useAuthStore = create<AuthState>()(
       setAuth: async (user, token) => {
         // Sync token to api config immediately so apiFetch works in the same tick
         setApiConfig({ token });
+        // A new or confirmed sign-in: nothing left to say about the previous one (M-25).
+        setSessionNotice(null);
         try {
           await SecureStore.setItemAsync('clawlink_token', token);
           // Which environment issued it (I-046): a token is never used against the other one.
@@ -168,6 +173,7 @@ export const useAuthStore = create<AuthState>()(
       setGuest: (token) => {
         // Guest (local-trial) token: drives apiFetch but is NOT a real account.
         setApiConfig({ token });
+        setSessionNotice(null);
         set({ token, isGuest: true, isAuthenticated: false });
       },
       markGuestTrialUsed: () => set({ guestTrialUsed: true }),
@@ -284,6 +290,8 @@ export const useAuthStore = create<AuthState>()(
         hasValidInvitation: state.hasValidInvitation,
         activeInstance: state.activeInstance,
         guestTrialUsed: state.guestTrialUsed,
+        // Q-2: 「先逛逛」 survives a restart; App.tsx hands the saved guest token back to the API client.
+        isGuest: state.isGuest,
       }),
     }
   )
@@ -297,3 +305,69 @@ setSessionRevokedHandler(() => {
   setApiConfig({ token: undefined });
   void useAuthStore.getState().clearAuth();
 });
+
+// C-81 #4: 「登录已过期，请重新登录。」 is saved on the phone (MMKV, one flag, no token or account in it) until the next sign-in,
+// so a sign-in that ended while the app was in the background still explains itself when the app is opened again.
+const SESSION_EXPIRED_NOTICE_KEY = 'session-expired-notice';
+registerSessionNoticePersistence({
+  read: () => mmkvStorage.getItem(SESSION_EXPIRED_NOTICE_KEY) === '1',
+  write: (expired) => {
+    if (expired) mmkvStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, '1');
+    else mmkvStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY);
+  },
+});
+
+// Mobile audit M-25: the server no longer accepts the token this device holds (it expired, or the account is gone).
+// Same as above, plus one line on the sign-in page saying why the user is back there. Does nothing when the app has
+// moved on to another token meanwhile.
+export async function endExpiredSession(token: string): Promise<boolean> {
+  if (!token || getApiConfig().token !== token) return false;
+  setApiConfig({ token: undefined });
+  setSessionNotice('expired');
+  await useAuthStore.getState().clearAuth();
+  return true;
+}
+
+// An ordinary 401 while signed in: ask the server once whether the sign-in still works, and sign out only when it
+// says no (services/sessionGuard.ts). Before this, the app kept showing "signed in" while every request failed.
+const SESSION_GUARD_PROBE_WAIT_MS = 15_000;
+const sessionGuard = createSessionGuard({
+  isSignedIn: () => useAuthStore.getState().isAuthenticated,
+  currentToken: () => getApiConfig().token,
+  probe: () => startSessionProbe(SESSION_GUARD_PROBE_WAIT_MS).first,
+  expire: (token) => endExpiredSession(token),
+});
+setUnauthorizedHandler((event) => {
+  void sessionGuard.onUnauthorized(event);
+});
+
+// D-121: the renewed token replaces the old one where the app keeps it (API client, saved store, SecureStore). Nothing
+// else about the sign-in changes. Does nothing when the app has moved on to another token or is not signed in.
+export async function replaceSessionToken(oldToken: string, newToken: string): Promise<boolean> {
+  const state = useAuthStore.getState();
+  if (!oldToken || !newToken || getApiConfig().token !== oldToken || !state.isAuthenticated || state.isGuest) return false;
+  setApiConfig({ token: newToken });
+  useAuthStore.setState({ token: newToken });
+  try {
+    await SecureStore.setItemAsync('clawlink_token', newToken);
+    await SecureStore.setItemAsync(TOKEN_ENV_STORE_KEY, CURRENT_TOKEN_ENV);
+  } catch (e) {
+    // The old token stays saved and still works until it runs out; the next renewal saves again.
+    console.warn('Failed to save the renewed sign-in to SecureStore:', e);
+  }
+  return true;
+}
+
+// D-121 (owner 11-30): on start and on coming to the foreground, renew the sign-in when less than half of its lifetime is
+// left (services/sessionRenewal.ts). A failure keeps the current sign-in.
+const sessionRenewal = createSessionRenewal({
+  isSignedIn: () => {
+    const state = useAuthStore.getState();
+    return state.isAuthenticated && !state.isGuest;
+  },
+  currentToken: () => getApiConfig().token,
+  replaceToken: replaceSessionToken,
+});
+export function renewSessionIfDue(): Promise<SessionRenewOutcome> {
+  return sessionRenewal.maybeRenew();
+}

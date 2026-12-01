@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import type { AgentMailDraftViewV0 } from '../../../shared/types/agent-mailbox';
 import { AGENT_MAILBOX_FAILURE_COPY, AgentMailboxError } from '../../services/agentMailbox';
 import { mobileAgentMailboxClient } from '../../services/agentMailboxSession';
@@ -112,7 +113,7 @@ export function TwinMailboxScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10 },
+    content: { padding: 20, gap: 10, paddingBottom: 20 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 24, fontWeight: '800' },
     section: { color: c.textPrimary, fontSize: 16, fontWeight: '700', marginTop: 10 },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },

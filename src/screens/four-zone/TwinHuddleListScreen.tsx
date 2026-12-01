@@ -3,18 +3,21 @@
  * started or were invited to, newest first, each with what it is waiting for; a new plan and the settings start here.
  */
 import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
-import { TWIN_HUDDLE_KIND_LABELS_V0, type TwinHuddleListItemV0 } from '../../../shared/types/twin-huddle';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
 import { TWIN_HUDDLE_FILL_ENABLED } from '../../services/twinHuddleFill';
 import { TWIN_HUDDLE_SERIES_ENABLED } from '../../services/twinHuddleSeries';
-import { mobileTwinHuddleClient } from '../../services/twinHuddleSession';
 import { twinHuddleDayWords, twinHuddleFailureWords, twinHuddleStatusWords } from '../../services/twinHuddleView';
+import { TWIN_HUDDLE_FILL_INVITES_QUERY_KEY } from './TwinHuddleFillInviteScreen';
 import { TwinHuddleFillInvitesSection } from './TwinHuddleFillInvitesSection';
 import { TwinHuddleSeriesSection } from './TwinHuddleSeriesSection';
+import { twinHuddleListQuery } from './twinHuddleListQuery';
 
 type HuddleNavigation = {
   navigate(name: 'TwinHuddleStart' | 'TwinHuddleSettings'): void;
@@ -25,18 +28,13 @@ export function TwinHuddleListScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<HuddleNavigation>();
-  const plans = useInfiniteQuery({
-    queryKey: ['twin-huddle', 'list'],
-    queryFn: ({ pageParam }) => mobileTwinHuddleClient().list(pageParam),
-    initialPageParam: undefined as string | undefined,
-    // The server sends at most one page per call and an empty page once nothing older is left.
-    getNextPageParam: (page: TwinHuddleListItemV0[]) => (page.length > 0 ? page[page.length - 1].createdAt : undefined),
-  });
+  const plans = useInfiniteQuery(twinHuddleListQuery);
+  const { pulling, onPull } = useReadAgainOnFocus([['twin-huddle', 'list'], ['twin-huddle-series', 'list'], TWIN_HUDDLE_FILL_INVITES_QUERY_KEY]);
   const items = plans.data ? plans.data.pages.flat() : [];
   const now = new Date();
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-list-screen">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />} testID="twin-huddle-list-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Plan a time together', zh: '约个时间' })}</Text>
       <Text style={styles.muted}>{t({ en: "Your twin works it out with your friends' twins. You have the final say.", zh: '分身替你商量，最后你点头。' })}</Text>
       <View style={styles.actions}>
@@ -93,7 +91,7 @@ export function TwinHuddleListScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     actions: { flexDirection: 'row', gap: 8, marginTop: 4 },

@@ -44,14 +44,17 @@ describe('first-run words and touch targets', () => {
   it('no "Computer Use" or "vibe coding" on the connect-your-computer step', () => {
     const step = read('src/components/onboarding/steps/ConnectDesktopStep.tsx');
     const banner = read('src/components/desktop/DesktopBanner.tsx');
-    expect(step).not.toMatch(/subtitle="[^"]*(Computer Use|vibe coding)/);
-    expect(banner).not.toMatch(/const DESKTOP_FEATURES = '[^']*(Computer Use|vibe coding)/);
+    expect(step).toMatch(/subtitle=\{t\(\{/);
+    expect(step).not.toMatch(/subtitle=\{t\(\{[^}]*(Computer Use|vibe coding)/);
+    expect(banner).toMatch(/const DESKTOP_FEATURES = \{/);
+    expect(banner).not.toMatch(/const DESKTOP_FEATURES = \{[^}]*(Computer Use|vibe coding)/);
   });
 
   it('the birth step says what it shows and its chips are 44 px', () => {
     const birth = read('src/components/onboarding/steps/BirthStep.tsx');
     expect(birth).not.toContain('accessibilityLabel="确认并唤醒"');
-    expect(birth).toMatch(/accessibilityLabel="赋予它灵魂"[\s\S]{0,120}<Text style=\{styles\.primaryBtnText\}>赋予它灵魂<\/Text>/);
+    expect(birth).toContain("const giveSoul = t({ en: 'Give it a soul', zh: '赋予它灵魂' });");
+    expect(birth).toMatch(/accessibilityLabel=\{giveSoul\}[\s\S]{0,200}<Text style=\{styles\.primaryBtnText\}>\{giveSoul\}<\/Text>/);
     expect(birth).toMatch(/chip: \{[^}]*minHeight: 44/);
   });
 
@@ -61,12 +64,20 @@ describe('first-run words and touch targets', () => {
 });
 
 describe('chat header and tab bar', () => {
-  it('the two header icons have 44 px targets and spoken names, not test ids', () => {
+  it('the header icon has a 44 px target and a spoken name, not a test id', () => {
     const chat = read('src/screens/agent/AgentChatScreen.tsx');
     expect(chat).toContain('const CHAT_BAR_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;');
-    expect(chat).not.toContain('accessibilityLabel="agent-chat-drawer-button"');
     expect(chat).not.toContain('accessibilityLabel="agent-chat-settings-button"');
-    expect(chat).toMatch(/testID="agent-chat-drawer-button"[\s\S]{0,200}hitSlop=\{CHAT_BAR_HIT_SLOP\}/);
+    expect(chat).toMatch(/testID="agent-chat-settings-button"[\s\S]{0,200}hitSlop=\{CHAT_BAR_HIT_SLOP\}/);
+  });
+
+  it('the ☰ that opened the retired drawer is gone; an empty slot keeps the title centred (M-10)', () => {
+    const chat = read('src/screens/agent/AgentChatScreen.tsx');
+    expect(chat).not.toContain('agent-chat-drawer-button');
+    expect(chat).not.toMatch(/openDrawer|toggleDrawer/);
+    expect(chat).toMatch(/<View style=\{styles\.chatBarSpacer\} \/>\s*<Text style=\{styles\.chatBarTitle\}/);
+    expect(chat).toContain('chatBarSpacer: { width: 36, height: 36 },');
+    expect(chat).toContain("chatBarGearBtn: { width: 36, height: 36,");
   });
 
   it('four-zone tab labels get a full line', () => {

@@ -4,6 +4,8 @@
  * button. Hold it, speak, release: the words are transcribed through the same POST /voice/transcribe-json the chat's
  * hold-to-talk uses and handed to AgentChatScreen as a pending prefill that sends itself. A tap (shorter than
  * PTT_MIN_HOLD_MS) just opens the chat. Nothing is recorded before the press and the recording is dropped after upload.
+ * Before the microphone is allowed, a tap still just opens the chat and a hold first says why the microphone is
+ * needed; the system prompt comes only after that (mobile audit M-27).
  */
 export function globalPttEnabled(value: unknown): boolean {
   return value === '1';
@@ -81,7 +83,19 @@ export async function transcribePttRecording(uri: string, deps: PttTranscribeDep
   }
 }
 
+/** Whether the microphone may be used: allowed, not yet (the system can still ask), or refused for good. */
+export type PttMicPermission = 'granted' | 'can_ask' | 'blocked';
+
+export function micPermissionFrom(answer: { granted: boolean; canAskAgain?: boolean }): PttMicPermission {
+  if (answer.granted) return 'granted';
+  return answer.canAskAgain === false ? 'blocked' : 'can_ask';
+}
+
 export interface PttRecorder {
+  /** Reads the microphone permission without asking. */
+  permission?(): Promise<PttMicPermission>;
+  /** Shows the system prompt. */
+  requestPermission?(): Promise<PttMicPermission>;
   /** Asks for the microphone if needed and starts recording. */
   start(): Promise<'recording' | 'denied'>;
   /** Stops and returns the file URI (null when nothing was captured). */
@@ -90,7 +104,7 @@ export interface PttRecorder {
   cancel(): Promise<void>;
 }
 
-export type PttPhase = 'idle' | 'starting' | 'recording' | 'transcribing';
+export type PttPhase = 'idle' | 'starting' | 'recording' | 'transcribing' | 'unpermitted';
 export type PttNotice = 'mic_denied' | 'nothing_heard' | 'transcribe_failed' | 'signed_out';
 
 export interface PttControllerDeps {
@@ -101,6 +115,11 @@ export interface PttControllerDeps {
   /** A tap: open the chat without sending anything. */
   openChat(): void;
   notify(notice: PttNotice): void;
+  /**
+   * A hold before the microphone is allowed: say why it is needed (and offer the system prompt) instead of
+   * recording. Without it, start() asks the system straight away as before.
+   */
+  explainMic?(permission: Exclude<PttMicPermission, 'granted'>): void;
   onPhase?(phase: PttPhase): void;
   now?(): number;
 }
@@ -124,6 +143,7 @@ export function createPttController(deps: PttControllerDeps): PttController {
   let phase: PttPhase = 'idle';
   let startedAt = 0;
   let releasedWhileStarting = false;
+  let micNotAllowed: Exclude<PttMicPermission, 'granted'> = 'can_ask';
   const set = (next: PttPhase) => {
     phase = next;
     deps.onPhase?.(next);
@@ -150,6 +170,13 @@ export function createPttController(deps: PttControllerDeps): PttController {
     else deps.notify(NOTICE_FOR[result.reason]);
   };
 
+  const releaseWithoutMic = () => {
+    const held = now() - startedAt;
+    set('idle');
+    if (held < PTT_MIN_HOLD_MS) deps.openChat();
+    else deps.explainMic?.(micNotAllowed);
+  };
+
   return {
     phase: () => phase,
     async pressIn() {
@@ -157,6 +184,15 @@ export function createPttController(deps: PttControllerDeps): PttController {
       releasedWhileStarting = false;
       startedAt = now();
       set('starting');
+      if (deps.explainMic && deps.recorder.permission) {
+        const permission = await deps.recorder.permission().catch((): PttMicPermission => 'can_ask');
+        if (permission !== 'granted') {
+          micNotAllowed = permission;
+          set('unpermitted');
+          if (releasedWhileStarting) releaseWithoutMic();
+          return;
+        }
+      }
       const started = await deps.recorder.start().catch((): 'denied' => 'denied');
       if (started === 'denied') {
         set('idle');
@@ -169,6 +205,10 @@ export function createPttController(deps: PttControllerDeps): PttController {
     async pressOut() {
       if (phase === 'starting') {
         releasedWhileStarting = true;
+        return;
+      }
+      if (phase === 'unpermitted') {
+        releaseWithoutMic();
         return;
       }
       if (phase !== 'recording') return;

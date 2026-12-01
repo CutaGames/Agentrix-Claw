@@ -2,13 +2,15 @@
  * TwinAskSettingsScreen — 分身 → 问遍身边人 → 设置 (twinAsk.ts, twinAskView.ts). Only in builds with
  * `EXPO_PUBLIC_TWIN_ASK=1`. Whether your twin answers friends first, how many times a day friends may ask you in the
  * app, what your twin may tell them (your own words, by topic), and which topics each relationship tier may ask about.
- * Opening topics to a tier asks you to confirm it is you; closing them saves at once.
+ * Opening topics to a tier asks you to confirm it is you; closing them saves at once. With the switch on, the space under
+ * it says when the twin still answers no one: the 代表范围 lacks something (M-29) or no tier has a topic open (M-31).
  */
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { RELATIONSHIP_TIER_COPY_V1 } from '../../../shared/types/relationship-book';
 import {
   TWIN_ASK_LIMITS_V0,
@@ -21,10 +23,13 @@ import {
   type TwinFriendFactV0,
 } from '../../../shared/types/twin-ask';
 import { StepUpSheet } from '../../components/StepUpSheet';
+import { AGENT_COLLABORATION_ENABLED } from '../../services/agentCollaboration';
+import { twinTierPlaceWords } from '../../services/twinPickablePeople';
 import { saveTwinAskSharing } from '../../services/twinAsk';
 import { mobileTwinAskClient } from '../../services/twinAskSession';
 import {
   TWIN_ASK_DAILY_CAP_CHOICES,
+  TWIN_ASK_NO_TIER_OPEN_WORDS,
   TWIN_ASK_SHARING_STEP_UP_REASON,
   twinAskDailyCapWords,
   twinAskFactFits,
@@ -32,6 +37,7 @@ import {
   twinAskFactSourceWords,
   twinAskFactsByTopic,
   twinAskFailureWords,
+  twinAskNoTierOpen,
   twinAskProblemWords,
   twinAskProfilePatch,
   twinAskSharingChange,
@@ -40,6 +46,8 @@ import {
   type TwinAskWords,
 } from '../../services/twinAskView';
 import { TwinAskChip } from './TwinAskChip';
+import { TwinFormFrame } from './TwinFormFrame';
+import { TwinHintBox, TwinRepresentationHint } from './TwinRepresentationHint';
 
 type Tier = TwinAskSharingTierV0['tier'];
 type Notice = { words: TwinAskWords; ok: boolean };
@@ -58,15 +66,25 @@ const FULL_WORDS: TwinAskWords = {
 export function TwinAskSettingsScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
+  const list = useRef<ScrollView | null>(null);
+  const tiersAt = useRef(0);
+  const showTiers = (): void => list.current?.scrollTo({ y: tiersAt.current, animated: true });
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-settings-screen" keyboardShouldPersistTaps="handled">
+    <TwinFormFrame style={styles.screen} contentContainerStyle={styles.content} testID="twin-ask-settings-screen" listRef={list}>
       <Text style={styles.title} accessibilityRole="header">
         {t({ en: 'Ask-around settings', zh: '问遍身边人设置' })}
       </Text>
-      <ProfileSection />
+      <ProfileSection onShowTiers={showTiers} />
       <FactsSection />
-      <SharingSection />
-    </ScrollView>
+      <View
+        onLayout={(event) => {
+          tiersAt.current = event.nativeEvent.layout.y;
+        }}
+        collapsable={false}
+      >
+        <SharingSection />
+      </View>
+    </TwinFormFrame>
   );
 }
 
@@ -83,11 +101,12 @@ function Retry({ words, onRetry, testID }: { words: TwinAskWords; onRetry: () =>
   );
 }
 
-function ProfileSection() {
+function ProfileSection({ onShowTiers }: { onShowTiers: () => void }) {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
   const saved = useQuery({ queryKey: PROFILE_KEY, queryFn: () => mobileTwinAskClient().profile() });
+  const sharing = useQuery({ queryKey: SHARING_KEY, queryFn: () => mobileTwinAskClient().sharing() });
   const [draft, setDraft] = useState<TwinAskProfileV0 | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const save = useMutation({
@@ -124,6 +143,10 @@ function ProfileSection() {
         </View>
         <Switch value={current.optIn} onValueChange={(optIn) => change({ optIn })} accessibilityLabel={t(OPT_IN_WORDS)} testID="twin-ask-opt-in" />
       </View>
+      <TwinRepresentationHint use="ask" on={current.optIn} />
+      {current.optIn && twinAskNoTierOpen(sharing.data) ? (
+        <TwinHintBox body={TWIN_ASK_NO_TIER_OPEN_WORDS} action={{ en: 'Open topics', zh: '去开话题' }} onPress={onShowTiers} testID="twin-ask-no-tier-open" />
+      ) : null}
       <Text style={styles.label}>{t({ en: 'Times a day friends may ask me in the app', zh: '每天在 App 里最多被问几次' })}</Text>
       <View style={styles.chips}>
         {TWIN_ASK_DAILY_CAP_CHOICES.map((choice) => (
@@ -373,8 +396,8 @@ function SharingSection() {
       <Text style={styles.heading}>{t({ en: 'Which topics each tier may ask about', zh: '每一档朋友能问哪些话题' })}</Text>
       <Text style={styles.muted}>
         {t({
-          en: 'Tiers are the ones you gave friends in your relationship book. Opening more topics asks you to confirm it is you; closing them saves at once.',
-          zh: '档位就是你在关系簿里给朋友定的档。给某一档多开放话题要先确认是你本人；收回话题马上生效。',
+          en: `Tiers are the ones you give people under ${twinTierPlaceWords(AGENT_COLLABORATION_ENABLED).en}. Opening more topics asks you to confirm it is you; closing them saves at once.`,
+          zh: `档位就是你在${twinTierPlaceWords(AGENT_COLLABORATION_ENABLED).zh}里给对方分的档。给某一档多开放话题要先确认是你本人；收回话题马上生效。`,
         })}
       </Text>
       {sharing.isPending ? <ActivityIndicator /> : null}
@@ -425,7 +448,7 @@ function SharingSection() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 12, paddingBottom: 40 },
+    content: { padding: 16, gap: 12, paddingBottom: 40 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     heading: { color: c.textPrimary, fontSize: 17, fontWeight: '700', marginTop: 12 },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },

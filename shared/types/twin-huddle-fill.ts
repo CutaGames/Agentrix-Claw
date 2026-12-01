@@ -10,7 +10,7 @@
  *
  * 开关只认精确的 `'1'`，还要商量的开关开着。关着时路由 404，商量和原来一模一样。
  */
-import type { AgentPassTierPresetV1 } from './agent-pass';
+import type { TwinContactTierV1 } from './twin-friends';
 import { INTRODUCTION_NEED_REGIONS_V1, type IntroductionNeedRegionV1 } from './introduction';
 import {
   TWIN_HUDDLE_ID_PATTERN_V0,
@@ -94,12 +94,35 @@ export const TWIN_HUDDLE_FILL_CONFLICT_CODES_V0 = [
 ] as const;
 export type TwinHuddleFillConflictCodeV0 = (typeof TWIN_HUDDLE_FILL_CONFLICT_CODES_V0)[number];
 
-/** 发给本人的站内通知只用这些，每一句都得能过 `twinPrechatTextViolationsV0`。不带名字、时间和地点。 */
+/**
+ * 发给本人的站内通知只用这些，每一句都得能过 `twinPrechatTextViolationsV0`。不带时间和地点。名字只带一个：
+ * `TWIN_HUDDLE_FILL_NAMED_PHRASES_V0` 里的句子，经 `twinNamedNoticeV0`，是收到的人点开以后页面上本来就写着的那个朋友。
+ */
 export const TWIN_HUDDLE_FILL_FIXED_PHRASES_V0 = {
   askBridge: { zh: '定好的局还缺人，你能带个朋友来吗？', en: 'A plan you are in is short of people. Can you bring a friend?' },
   askBrought: { zh: '有朋友想带你去一个局，去看看？', en: 'A friend would like to bring you along. Take a look?' },
   agreed: { zh: '朋友带来了一位，等你点头。', en: 'A friend is bringing someone. It is your call.' },
   accepted: { zh: '定了，欢迎一起来。', en: 'You are in. See you there.' },
+  /**
+   * M-42 ④：发起人对带人朋友带来的那位点了「好」或「先不用」，告诉带人的朋友。「先不用」照第 2 节第 6 条只说
+   * 「这次人已经够了」。走链接的人平台联系不上，只有带他来的朋友能告诉他，所以那两句多一句「记得告诉」。
+   */
+  decidedIn: { zh: '你带的那位加进来了。', en: 'The person you brought is in.' },
+  decidedInTell: { zh: '你带的那位加进来了，记得告诉 TA。', en: 'The person you brought is in. Remember to tell them.' },
+  decidedEnough: { zh: '这次人已经够了。', en: 'There are enough people this time.' },
+  decidedEnoughTell: { zh: '这次人已经够了，记得告诉你带的那位。', en: 'There are enough people this time. Remember to tell the person you brought.' },
+  /** M-46 ①、M-49 ②：发起人点过头的人不来了（他自己说来不了，或带他来的朋友撤回），告诉发起人。 */
+  leftInitiator: { zh: '朋友带来的那位来不了了，空出一个名额。', en: 'Someone a friend brought can no longer come. A place is free again.' },
+  /** M-46 ③：被带的人自己说来不了，告诉带他来的朋友（他看到的那一行和自己撤回的一样）。 */
+  leftBridge: { zh: '你带的那位说来不了了。', en: 'The person you brought says they can no longer come.' },
+} as const;
+
+/** 知道那位朋友叫什么时（M-36）：问谁能带人的写发起人，另外几句写带人的那位。 */
+export const TWIN_HUDDLE_FILL_NAMED_PHRASES_V0 = {
+  askBridge: (name: string) => ({ zh: `${name}定好的局还缺人，你能带个朋友来吗？`, en: `${name}'s plan is short of people. Can you bring a friend?` }),
+  askBrought: (name: string) => ({ zh: `${name}想带你去一个局，去看看？`, en: `${name} would like to bring you along. Take a look?` }),
+  agreed: (name: string) => ({ zh: `${name}带来了一位，等你点头。`, en: `${name} is bringing someone. It is your call.` }),
+  leftInitiator: (name: string) => ({ zh: `${name}带来的那位来不了了，空出一个名额。`, en: `Someone ${name} brought can no longer come. A place is free again.` }),
 } as const;
 
 // ── 规则 ──────────────────────────────────────────────────────────────────────────
@@ -144,9 +167,9 @@ export interface TwinHuddleFillFriendStateV0 {
   /** 平台能在站内找到他：有账号，而且这个功能对他开放。 */
   inApp: boolean;
   /** 带人的朋友给他定的档；没定是 null。 */
-  tierFromBridge: AgentPassTierPresetV1 | null;
+  tierFromBridge: TwinContactTierV1 | null;
   /** 他给带人的朋友定的档；没定是 null。 */
-  tierToBridge: AgentPassTierPresetV1 | null;
+  tierToBridge: TwinContactTierV1 | null;
   /** 他和带人的朋友、或者和发起人之间，有一方屏蔽了另一方（查不了也算）。 */
   blocked: boolean;
   /** 过去 24 小时他在站内被问过几次「愿不愿意被带去」。 */
@@ -315,6 +338,16 @@ export interface TwinHuddleFillPersonV0 {
   canDecide: boolean;
 }
 
+/**
+ * M-46 ②：发起人看到过「愿意来」、后来又不在了的一位：自己说来不了或带他来的朋友撤回（`not_coming`），或者发起人说了
+ * 「先不用」（`passed`）。他写的称呼已经清掉（设计第 2 节第 5 条），所以只说是谁带来的。
+ */
+export interface TwinHuddleFillGoneV0 {
+  id: string;
+  bridgeRef: string;
+  reason: 'not_coming' | 'passed';
+}
+
 /** 带人的朋友看到的自己带的一位。 */
 export interface TwinHuddleFillMineV0 {
   id: string;
@@ -342,6 +375,13 @@ export interface TwinHuddleFillViewV0 {
   canBring: boolean;
   /** 带人的朋友这次还能选几次。发起人是 0。 */
   triesLeft: number;
+  /**
+   * 只给能选人的带人朋友：自己名单（`rel:…`）里已经在这次商量里的人（发起人、单上的人、已经被谁带来的），选人时不列，
+   * 免得选了只换来一条链接、白扣一次（M-42 ①）。这几位谁在局里，局里的人本来都看得到。旧服务器不给。
+   */
+  onPlan?: string[];
+  /** 只给发起人（M-46 ②）：看到过、后来又不在了的人，按回答的先后，在名单里留一行灰字。旧服务器不给。 */
+  gone?: TwinHuddleFillGoneV0[];
 }
 
 /** `POST …/:id/fill/bring` 的回答。 */
@@ -449,7 +489,24 @@ export function decodeTwinHuddleFillViewV0(body: unknown): TwinHuddleFillViewV0 
   const people = readList(value.people, readPerson);
   const mine = readList(value.mine, readMine);
   if (people === null || mine === null) return null;
-  return { schemaVersion: TWIN_HUDDLE_FILL_SCHEMA_VERSION_V0, huddleId, role, fill, canStart, canEnd, people, mine, canBring, triesLeft };
+  const view: TwinHuddleFillViewV0 = { schemaVersion: TWIN_HUDDLE_FILL_SCHEMA_VERSION_V0, huddleId, role, fill, canStart, canEnd, people, mine, canBring, triesLeft };
+  if (value.onPlan !== undefined) {
+    if (!Array.isArray(value.onPlan) || !value.onPlan.every((ref) => typeof ref === 'string' && ref.length > 0 && ref.length <= 200)) return null;
+    view.onPlan = [...(value.onPlan as string[])];
+  }
+  if (value.gone !== undefined) {
+    const gone = readList(value.gone, readGone);
+    if (gone === null) return null;
+    view.gone = gone;
+  }
+  return view;
+}
+
+function readGone(value: unknown): TwinHuddleFillGoneV0 | null {
+  if (!isRecord(value)) return null;
+  const { id, bridgeRef, reason } = value;
+  if (typeof id !== 'string' || typeof bridgeRef !== 'string' || (reason !== 'not_coming' && reason !== 'passed')) return null;
+  return { id, bridgeRef, reason };
 }
 
 export function decodeTwinHuddleFillBringOutcomeV0(body: unknown): TwinHuddleFillBringOutcomeV0 | null {

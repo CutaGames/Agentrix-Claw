@@ -185,6 +185,7 @@ appId: app.agentrix.claw
     visible:
       id: "my-home-screen"
     timeout: 10000
+# A6 (IOS-5): 带入与备份 has a phone page now (what it is, and the way to the web page), so it is listed.
 - assertVisible:
     id: "my-tab-import"
 - assertVisible:

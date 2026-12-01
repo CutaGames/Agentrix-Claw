@@ -10,6 +10,7 @@ import React, { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useI18n } from '../../stores/i18nStore';
 import { useAppearance, useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { changeAppearance, syncAppearanceNow } from '../../services/appearanceSyncRuntime';
 import {
   ACCENT_IDS,
@@ -96,7 +97,7 @@ export function AppearanceScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 20, gap: 10 },
+    content: { padding: 20, gap: 10, paddingBottom: 20 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 26, fontWeight: '800' },
     section: { color: c.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 10 },
     group: { gap: 8 },

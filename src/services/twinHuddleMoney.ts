@@ -141,13 +141,58 @@ export function twinHuddleBillProgressWords(bill: Pick<TwinHuddleBillV0, 'headco
   return { en: `${base.en}, ${bill.declinedCount} said no`, zh: `${base.zh}，${bill.declinedCount} 人不同意` };
 }
 
-/** My own part on a sheet: the amount and where my answer stands. Null when I have no part on it. */
-export function twinHuddleBillMineWords(bill: Pick<TwinHuddleBillV0, 'mine' | 'total'>): Words | null {
+/**
+ * Where one part stands, for whoever reads it. A sheet that was cancelled or ran out of time waits for nobody, so an
+ * unanswered part there says so instead of 「还没答」 (M-45 ②). Answered parts read as they are.
+ */
+export function twinHuddleShareStatusWords(status: TwinHuddleShareStatusV0, billStatus: TwinHuddleBillStatusV0 | undefined): Words {
+  const closed = billStatus === 'cancelled' || billStatus === 'expired';
+  return closed && status === 'pending' ? { en: 'Nothing to answer now', zh: '不用答了' } : TWIN_HUDDLE_SHARE_STATUS_COPY[status];
+}
+
+/**
+ * My own part on a sheet: the amount and where my answer stands. Null when I have no part on it. On the organizer's
+ * list the same words go on every row (C-77 #2 ①): a cancelled sheet no longer shows 「还没答」 next to anyone.
+ */
+export function twinHuddleBillMineWords(bill: Pick<TwinHuddleBillV0, 'mine' | 'total'> & { status?: TwinHuddleBillV0['status'] }): Words | null {
   if (bill.mine === null) return null;
   const amount = twinHuddleMoneyFormatV0(bill.mine.amountMinor, bill.total.currency);
-  const status = TWIN_HUDDLE_SHARE_STATUS_COPY[bill.mine.status];
+  const status = twinHuddleShareStatusWords(bill.mine.status, bill.status);
   return { en: `Your part: ${amount} · ${status.en}`, zh: `你那份：${amount} · ${status.zh}` };
 }
+
+/**
+ * M-45 ③: one 「不同意」 means the sheet can never be recorded, but it stayed 「等大家确认」. It says so now, and tells
+ * the organizer what to do: the same kind of sheet cannot be opened again until this one is cancelled.
+ */
+export function twinHuddleBillStatusWords(bill: Pick<TwinHuddleBillV0, 'status' | 'declinedCount'>): Words {
+  if (bill.status === 'open' && bill.declinedCount > 0) return { en: 'Someone said no · this sheet won’t be recorded', zh: '有人不同意 · 这张单记不上' };
+  return TWIN_HUDDLE_BILL_STATUS_COPY[bill.status];
+}
+
+export function twinHuddleBillReopenWords(bill: Pick<TwinHuddleBillV0, 'status' | 'declinedCount' | 'canCancel'>): Words | null {
+  if (bill.status !== 'open' || bill.declinedCount <= 0 || !bill.canCancel) return null;
+  return { en: 'Cancel this sheet, then open a new one if you still need it.', zh: '可以取消这张单，需要的话再开一张。' };
+}
+
+/**
+ * M-40: agreeing or saying no to my part is chosen first and confirmed second, with the amount on the button, the
+ * way an Agent's request is placed in a tier (M-28). It used to be one tap and could not be changed.
+ */
+export function twinHuddleBillDecideWords(bill: Pick<TwinHuddleBillV0, 'mine' | 'total'>, decision: 'confirmed' | 'declined'): Words {
+  const amount = bill.mine ? twinHuddleMoneyFormatV0(bill.mine.amountMinor, bill.total.currency) : '';
+  return decision === 'confirmed'
+    ? { en: `Confirm: agree to my ${amount}`.trim(), zh: `确定：同意我这份 ${amount}`.trim() }
+    : { en: `Confirm: say no to my ${amount}`.trim(), zh: `确定：不同意我这份 ${amount}`.trim() };
+}
+
+/** M-45 ①: cancelling a sheet is asked first, like ending a fill or a weekly plan. */
+export const TWIN_HUDDLE_BILL_CANCEL_ASK = {
+  title: { en: 'Cancel this sheet?', zh: '取消这张单？' },
+  message: { en: 'It will not be recorded, and it cannot be brought back.', zh: '取消以后这张单就记不上了，也不能恢复。' },
+  keep: { en: 'Keep it', zh: '先不取消' },
+  cancel: { en: 'Cancel the sheet', zh: '取消这张单' },
+} as const;
 
 /** Whose part a row is, for the organizer: themselves, or their own name for the friend. */
 export function twinHuddleShareWhoWords(share: Pick<TwinHuddleBillShareV0, 'ref'>, people: readonly TwinHuddlePersonV0[] = []): Words {
@@ -281,12 +326,14 @@ export const TWIN_HUDDLE_MONEY_CAP_COPY: Record<'row' | 'byCap' | 'revoke' | 'pe
 };
 
 /**
- * On the limit form, in so many words: what the twin will do, until when it can be taken back, that a sheet where
- * everyone has a limit is on record the moment it is opened, and that nothing is charged.
+ * On the limit form, in so many words: what the twin will do; that a sheet is on record the moment it is opened when
+ * everyone on it but the person who opened it is within their limit (the opener's own part is agreed at opening, so on
+ * a sheet for two that is any sheet within mine: `createWithCaps`); until when it can be taken back; and that nothing
+ * is charged.
  */
 export const TWIN_HUDDLE_MONEY_CAP_RULES: Words = {
-  en: 'When a friend opens a sheet and your part is within your limit for one sheet, and within your limit for 7 days together with what your twin agreed to for you in the last 7 days, your twin agrees for you without asking. Until the sheet is on record you can change that to no, once. If everyone on a sheet has a limit, it is on record the moment it is opened and cannot be changed. Only you can see your limit. This version only keeps a record: you are not charged.',
-  zh: '朋友开的记账单里，你那份不超过每笔上限，加上这 7 天分身替你同意的也不超过每周上限，分身就直接替你同意，不用再问你。记上之前你可以改成不同意，只能改一次。单上每个人都设了上限时，开单那一刻就记上了，没有改的机会。上限只有你自己看得到。这一版只记账，不会扣你的钱。',
+  en: 'When a friend opens a sheet and your part is within your limit for one sheet, and within your limit for 7 days together with what your twin agreed to for you in the last 7 days, your twin agrees for you without asking. If everyone on the sheet except the person who opened it is within their own limit (on a sheet for two: whenever your part is within yours), it is on record the moment it is opened and cannot be changed. While someone else on the sheet has not answered and it is not on record yet, you can change that to no, once. Only you can see your limit. This version only keeps a record: you are not charged.',
+  zh: '朋友开的记账单里，你那份不超过每笔上限，加上这 7 天分身替你同意的也不超过每周上限，分身就直接替你同意，不用再问你。单上除了开单的人，其他人都在各自上限内时（两个人的单就是：只要在你的上限内），开单那一刻就记上了，没有改的机会。单上还有别人没答、还没记上时，你可以改成不同意，只能改一次。上限只有你自己看得到。这一版只记账，不会扣你的钱。',
 };
 
 const CAP_PER_BILL_RULE: Words = { en: 'The limit for one sheet is from 1.00 to 500.00, with at most two decimals.', zh: '每笔上限要在 1.00 到 500.00 之间，最多两位小数。' };

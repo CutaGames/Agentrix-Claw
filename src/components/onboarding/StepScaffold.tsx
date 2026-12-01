@@ -16,6 +16,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../theme/colors';
 import { themedStyles } from '../../theme/useTheme';
+import { useI18n } from '../../stores/i18nStore';
 
 interface StepScaffoldProps {
   title: string;
@@ -30,9 +31,11 @@ export function StepScaffold({
   title,
   subtitle,
   onSkip,
-  skipLabel = '跳过',
+  skipLabel,
   children,
 }: StepScaffoldProps) {
+  const { t } = useI18n();
+  const skip = skipLabel ?? t({ en: 'Skip', zh: '跳过' });
   return (
     <SafeAreaView style={styles.fill} edges={['top', 'bottom']}>
       <View style={styles.fill}>
@@ -44,9 +47,9 @@ export function StepScaffold({
               // T7 r1 (10-16): the button itself was 28×17 (only the slop made it reachable); the box is now 44 px.
               style={styles.skipButton}
               accessibilityRole="button"
-              accessibilityLabel={skipLabel}
+              accessibilityLabel={skip}
             >
-              <Text style={styles.skipText}>{skipLabel}</Text>
+              <Text style={styles.skipText}>{skip}</Text>
             </Pressable>
           </View>
         ) : null}

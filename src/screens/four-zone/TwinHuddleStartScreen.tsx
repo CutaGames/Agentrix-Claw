@@ -1,7 +1,7 @@
 /**
  * TwinHuddleStartScreen — 分身 → 约个时间 → 发起 (twinHuddle.ts, twinHuddleView.ts). Only in builds with
- * `EXPO_PUBLIC_TWIN_HUDDLE=1`. Pick what it is, up to six times, the budget, friends from the relationship book and names
- * for people who are not on Agentrix; your twin asks the others' twins. Links for people reached by link come back once,
+ * `EXPO_PUBLIC_TWIN_HUDDLE=1`. Pick what it is, up to six times, the budget, people you have given a tier
+ * (twinPickablePeople.ts) and names for people who are not on Agentrix; your twin asks the others' twins. Links for people reached by link come back once,
  * right after starting, for you to forward yourself.
  *
  * Opened from an introduction that went through (TwinFindDetailScreen), the people arrive filled in (`preset`) and cannot
@@ -13,6 +13,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_HUDDLE_BUDGET_BANDS_V0,
   TWIN_HUDDLE_BUDGET_LABELS_V0,
@@ -23,7 +24,7 @@ import {
   type TwinHuddleKindV0,
   type TwinHuddleRequestV0,
 } from '../../../shared/types/twin-huddle';
-import { TWIN_HUDDLE_REFUSAL_COPY } from '../../services/twinHuddle';
+import { twinHuddleRefusalWords } from '../../services/twinHuddle';
 import { mobileTwinHuddleClient } from '../../services/twinHuddleSession';
 import { TwinTelegramForward } from './TwinTelegramForward';
 import {
@@ -42,6 +43,12 @@ import {
   type TwinHuddleWords,
 } from '../../services/twinHuddleView';
 import { TwinHuddleChip as Chip } from './TwinHuddleChip';
+import { TwinHuddleOptInNotice } from './TwinHuddleOptInNotice';
+import { TwinFormFrame } from './TwinFormFrame';
+import { twinFriendPickLabels } from '../../services/twinPickablePeople';
+import { TwinNoOneToPick } from './TwinNoOneToPick';
+import { TwinInviteFriendButton } from './TwinInviteFriendButton';
+import { twinHuddleProfileQuery } from './twinHuddleProfileQuery';
 
 const LIMITS = TWIN_HUDDLE_LIMITS_V0;
 
@@ -86,17 +93,22 @@ export function TwinHuddleStartScreen() {
   const [guestDraft, setGuestDraft] = useState('');
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<TwinHuddleWords | null>(null);
-  const friends = useQuery({ queryKey: ['twin-huddle', 'friends'], queryFn: () => mobileTwinHuddleClient().friends() });
+  const friends = useQuery({ queryKey: ['twin-huddle', 'friends'], queryFn: () => mobileTwinHuddleClient().friends(), select: (list) => twinFriendPickLabels(list, t) });
+  const planningOn = useQuery(twinHuddleProfileQuery).data?.optIn === true;
   const start = useMutation({
     mutationFn: (request: TwinHuddleRequestV0) => mobileTwinHuddleClient().start(request),
     onSuccess: (outcome) => {
-      if (outcome.started) void queryClient.invalidateQueries({ queryKey: ['twin-huddle', 'list'] });
+      if (outcome.started === true) void queryClient.invalidateQueries({ queryKey: ['twin-huddle', 'list'] });
+      else if (outcome.code === 'initiator_not_opted_in') void queryClient.invalidateQueries({ queryKey: twinHuddleProfileQuery.queryKey });
     },
     onError: (error) => setProblem(twinHuddleFailureWords(error)),
   });
   const people = friendRefs.length + guestLabels.length;
   const full = people >= LIMITS.friendsMax;
   const outcome = start.data;
+  // Turned on since, here or in 约时间设置: that refusal no longer holds.
+  const refused = outcome && outcome.started === false && !(outcome.code === 'initiator_not_opted_in' && planningOn) ? outcome : null;
+  const refusal = refused ? refused.code : null;
 
   const pickSlot = (option: TwinHuddleSlotOption): void => {
     const rest = picked.filter((item) => item.slot.startAt !== option.slot.startAt);
@@ -173,11 +185,12 @@ export function TwinHuddleStartScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-start-screen" keyboardShouldPersistTaps="handled">
+    <TwinFormFrame style={styles.screen} contentContainerStyle={styles.content} testID="twin-huddle-start-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Start a plan', zh: '发起商量' })}</Text>
       <Text style={styles.muted}>
         {t({ en: "Your twin asks your friends' twins which times work, then you choose.", zh: '分身先问朋友的分身哪些时间行，再请你选。' })}
       </Text>
+      <TwinHuddleOptInNotice />
 
       <Text style={styles.label}>{t({ en: 'What', zh: '做什么' })}</Text>
       <View style={styles.chips}>
@@ -244,10 +257,9 @@ export function TwinHuddleStartScreen() {
           {friends.isPending ? <ActivityIndicator /> : null}
           {friends.isError ? <Text style={styles.muted}>{t(twinHuddleFailureWords(friends.error))}</Text> : null}
           {friends.data && friends.data.length === 0 ? (
-            <Text style={styles.muted} testID="twin-huddle-no-friends">
-              {t({ en: 'No one in your relationship book to ask yet. Add people by name below.', zh: '关系簿里还没有能约的人，可以在下面填称呼。' })}
-            </Text>
+            <TwinNoOneToPick verb="plan" friendsKey={['twin-huddle', 'friends']} byName testID="twin-huddle-no-friends" />
           ) : null}
+          {friends.data ? <TwinInviteFriendButton testID="twin-huddle-invite-friend" /> : null}
           <View style={styles.chips}>
             {(friends.data ?? []).map((friend) => (
               <Chip
@@ -311,10 +323,8 @@ export function TwinHuddleStartScreen() {
       <Text style={styles.muted}>{t({ en: 'No prices, contact details, addresses or links.', zh: '不要写钱数、联系方式、地址或链接。' })}</Text>
 
       {problem ? <Text style={styles.problem} testID="twin-huddle-problem">{t(problem)}</Text> : null}
-      {outcome && outcome.started === false ? (
-        <Text style={styles.problem} testID="twin-huddle-refusal">{t(TWIN_HUDDLE_REFUSAL_COPY[outcome.code])}</Text>
-      ) : null}
-      {outcome && outcome.started === false && outcome.code === 'initiator_not_opted_in' ? (
+      {refused ? <Text style={styles.problem} testID="twin-huddle-refusal">{t(twinHuddleRefusalWords(refused, friendRefs.length))}</Text> : null}
+      {refusal === 'initiator_not_opted_in' ? (
         <TouchableOpacity style={styles.secondary} onPress={() => navigation.navigate('TwinHuddleSettings')} accessibilityRole="button" testID="twin-huddle-open-settings">
           <Text style={styles.secondaryText}>{t({ en: 'Open settings', zh: '去设置' })}</Text>
         </TouchableOpacity>
@@ -322,14 +332,14 @@ export function TwinHuddleStartScreen() {
       <TouchableOpacity style={[styles.button, start.isPending && styles.dim]} onPress={submit} disabled={start.isPending} accessibilityRole="button" testID="twin-huddle-start">
         {start.isPending ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t({ en: 'Ask their twins', zh: '让分身去商量' })}</Text>}
       </TouchableOpacity>
-    </ScrollView>
+    </TwinFormFrame>
   );
 }
 
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10, paddingBottom: 32 },
+    content: { padding: 16, gap: 10, paddingBottom: 32 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     label: { color: c.textSecondary, fontSize: 13, fontWeight: '600', marginTop: 6 },

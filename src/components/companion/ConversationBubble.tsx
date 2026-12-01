@@ -272,9 +272,9 @@ export const ConversationBubble = forwardRef<ConversationBubbleHandle>(
         void speakCompanionReply(text, {
           onDegrade: () => setSpeakingId((cur) => (cur === id ? null : cur)),
         }).then((outcome) => {
-          // 入队成功(played/cached)→ 播放队列排空后复位高亮;
+          // 入队成功(played/cached/device)→ 播放队列排空后复位高亮;
           // 被限频/降级(throttled/degraded)→ 立即复位。
-          if (outcome === 'played' || outcome === 'cached') {
+          if (outcome === 'played' || outcome === 'cached' || outcome === 'device') {
             void getOnboardingTtsSpeaker()
               .whenIdle()
               .then(() => setSpeakingId((cur) => (cur === id ? null : cur)));

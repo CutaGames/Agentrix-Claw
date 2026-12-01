@@ -7,7 +7,6 @@
  *  2. directClaudeChat    — default /openclaw/proxy chat (server keeps /claude/chat as compat only)
  */
 import { API_BASE } from '../config/env';
-import { useNotificationStore } from '../stores/notificationStore';
 import { AgentrixStreamParser, type StreamEvent } from '../../shared/stream-parser';
 
 type DoneReason = Extract<StreamEvent, { type: 'done' }>['reason'];
@@ -462,62 +461,4 @@ export function streamDirectClaude(
     }
   })();
   return ac;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Notification polling (lightweight alternative to WebSocket for notifications)
-// ─────────────────────────────────────────────────────────────────────────────
-
-let pollingTimer: ReturnType<typeof setInterval> | null = null;
-let lastPollTime = 0;
-
-export function startNotificationPolling(token: string, intervalMs = 30_000, options?: { immediate?: boolean }) {
-  stopNotificationPolling();
-  pollingTimer = setInterval(() => pollNotifications(token), intervalMs);
-  if (options?.immediate) {
-    pollNotifications(token);
-  }
-}
-
-export function stopNotificationPolling() {
-  if (pollingTimer) {
-    clearInterval(pollingTimer);
-    pollingTimer = null;
-  }
-}
-
-async function pollNotifications(token: string) {
-  try {
-    const since = lastPollTime > 0 ? `&since=${lastPollTime}` : '';
-    const _ac2 = new AbortController();
-    const _t2 = setTimeout(() => _ac2.abort(), 8000);
-    let resp: Response;
-    try {
-      resp = await fetch(`${API_BASE}/notifications/recent?limit=10${since}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: _ac2.signal,
-      });
-    } finally {
-      clearTimeout(_t2);
-    }
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const items: any[] = data.notifications ?? data ?? [];
-    const { addNotification } = useNotificationStore.getState();
-    for (const item of items) {
-      addNotification({
-        type: item.type ?? 'system',
-        title: item.title ?? 'Notification',
-        body: item.body ?? item.message ?? '',
-        data: item.data,
-      });
-    }
-    lastPollTime = Date.now();
-  } catch {
-    // Silently ignore poll errors
-  }
-}
-
-export function resetPollingTimestamp() {
-  lastPollTime = 0;
 }

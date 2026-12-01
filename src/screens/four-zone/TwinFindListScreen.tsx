@@ -8,11 +8,13 @@
  * to this person (twinFindDatingEntries).
  */
 import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
+import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import type { TwinFindListItemV0 } from '../../../shared/types/twin-find';
 import { TWIN_FIND_CARD_ENABLED, TWIN_FIND_DATING_ENABLED } from '../../services/twinFind';
 import { mobileTwinFindClient } from '../../services/twinFindSession';
@@ -27,6 +29,7 @@ import {
 } from '../../services/twinFindView';
 import { TwinFindCardEditor } from './TwinFindCardEditor';
 import { TwinFindDatingSwitch } from './TwinFindDatingSwitch';
+import { twinFindListQuery } from './twinWaitingQueries';
 
 type FindNavigation = {
   navigate(name: 'TwinFindStart'): void;
@@ -38,13 +41,9 @@ export function TwinFindListScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<FindNavigation>();
-  const finds = useInfiniteQuery({
-    queryKey: ['twin-find', 'list'],
-    queryFn: ({ pageParam }) => mobileTwinFindClient().list(pageParam),
-    initialPageParam: undefined as string | undefined,
-    // The server sends at most one page per call and an empty page once nothing older is left.
-    getNextPageParam: (page: TwinFindListItemV0[]) => (page.length > 0 ? page[page.length - 1].createdAt : undefined),
-  });
+  // One read with 需要你 → 待我处理 and the number on the tab (M-43): a find waiting for me shows in all of them at once.
+  const finds = useInfiniteQuery(twinFindListQuery);
+  const { pulling, onPull } = useReadAgainOnFocus([['twin-find', 'list']]);
   const items = finds.data ? finds.data.pages.flat() : [];
   const profile = useQuery({ queryKey: ['twin-find', 'profile'], queryFn: () => mobileTwinFindClient().profile(), enabled: TWIN_FIND_DATING_ENABLED });
   const dating = twinFindDatingEntries({ dating: TWIN_FIND_DATING_ENABLED, card: TWIN_FIND_CARD_ENABLED }, profile.data);
@@ -58,7 +57,7 @@ export function TwinFindListScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-find-list-screen">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />} testID="twin-find-list-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Find someone through friends', zh: '帮我找人' })}</Text>
       <Text style={styles.muted}>{t(TWIN_FIND_HOW_WORDS)}</Text>
       <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('TwinFindStart')} accessibilityRole="button" testID="twin-find-new">
@@ -105,7 +104,7 @@ export function TwinFindListScreen() {
 const makeStyles = (c: Palette) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.bgPrimary },
-    content: { padding: 16, gap: 10 },
+    content: { padding: 16, gap: 10, paddingBottom: 16 + GLOBAL_PTT_SCROLL_INSET },
     title: { color: c.textPrimary, fontSize: 20, fontWeight: '800' },
     muted: { color: c.textMuted, fontSize: 13, lineHeight: 19 },
     button: { minHeight: 44, marginTop: 4, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },

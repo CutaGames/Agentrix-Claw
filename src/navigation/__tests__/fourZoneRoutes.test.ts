@@ -14,6 +14,7 @@ import {
   FOUR_ZONE_HIDDEN_LEGACY_TABS,
   FOUR_ZONE_HIDDEN_TAB_OPTIONS,
   FOUR_ZONE_STACK_SCREENS,
+  FOUR_ZONE_TAB_BACK_BEHAVIOR,
   FOUR_ZONE_TAB_ROUTES,
   ZONE_UNAVAILABLE_ROUTE,
   fourZoneTarget,
@@ -59,14 +60,19 @@ describe('route table', () => {
   });
 
   it('unbuilt tabs open the notice, never a guessed screen', () => {
-    expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'visitors' })).toEqual({
+    expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'bookings' })).toEqual({
       name: ZONE_UNAVAILABLE_ROUTE,
-      params: { zone: 'twin', tab: 'visitors' },
+      params: { zone: 'twin', tab: 'bookings' },
     });
     // T7: 收入与回执 is built now.
     expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'income' })).toEqual({
       name: 'Main',
       params: { screen: 'Twin', params: { screen: 'TwinIncome', params: { tab: 'income' } } },
+    });
+    // M-14: 访客与线索 opens the contacts Visitors left (M-15), with the lead ref from the push.
+    expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'visitors', ref: 'lead-1' })).toEqual({
+      name: 'Main',
+      params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'lead-1' } } },
     });
     expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'no-such-tab' } as any).name).toBe(ZONE_UNAVAILABLE_ROUTE);
   });
@@ -82,8 +88,12 @@ describe('navigator source guards', () => {
     for (const name of [...Object.values(FOUR_ZONE_TAB_ROUTES), ...FOUR_ZONE_HIDDEN_LEGACY_TABS]) {
       expect(navigator).toMatch(new RegExp(`<Tab\\.Screen\\s+name="${name}"`));
     }
-    // M0 (EXPO_PUBLIC_MOBILE_M0=1) opens 需要你 first; every other build still opens 伙伴.
-    expect(navigator).toMatch(/initialRouteName=\{MOBILE_M0_ENABLED \? 'Matters' : 'Companion'\}/);
+    // M0 (EXPO_PUBLIC_MOBILE_M0=1) opens 需要你 first for a signed-in account; a guest (C-14 F-4) and every other
+    // build open 伙伴.
+    expect(navigator).toContain('const signedIn = useAuthStore((state) => state.isAuthenticated);');
+    expect(navigator).toContain("const firstTab = MOBILE_M0_ENABLED && signedIn ? 'Matters' : 'Companion';");
+    expect(navigator).toContain('initialRouteName={firstTab}');
+    expect(navigator).toContain('React.useState<string>(firstTab)');
     for (const legacy of FOUR_ZONE_HIDDEN_LEGACY_TABS) {
       expect(navigator).toMatch(new RegExp(`name="${legacy}" component=\\{\\w+\\} options=\\{hiddenTabOptions\\}`));
     }
@@ -117,5 +127,13 @@ describe('navigator source guards', () => {
 
   it('keeps retired and remote-execution screens out of the four-zone IA', () => {
     expect(navigator).not.toMatch(/LeverageSportsMarket|PredictionMarket|PredictScreen|AgentToolsScreen/);
+  });
+
+  it('M-39 ②: back on 伙伴 opened by the mic goes to the tab it was opened from, not out of the app', () => {
+    // The mic switches to the first tab; with the default `firstRoute`, back there is handled by no navigator.
+    expect(read('../components/GlobalPushToTalk.tsx')).toContain("navigation.navigate('Main', { screen: 'Companion' })");
+    expect([...navigator.matchAll(/<Tab\.Screen\s+name="(\w+)"/g)].map((match) => match[1])[0]).toBe('Companion');
+    expect(FOUR_ZONE_TAB_BACK_BEHAVIOR).toBe('history');
+    expect(navigator).toMatch(/initialRouteName=\{firstTab\}\n\s+backBehavior=\{FOUR_ZONE_TAB_BACK_BEHAVIOR\}\n/);
   });
 });

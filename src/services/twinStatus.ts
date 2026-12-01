@@ -37,6 +37,7 @@ import {
   classifyAgentPublicSlugV1,
   type AgentPublicSlugV1,
 } from '../../shared/types/agent-public-entry';
+import { digitalTwinLocalDayV1 } from '../../shared/types/digital-twin-everyone';
 import { getApiConfig } from './api';
 import { mobileV6HttpTransport } from './mobileV6Runtime';
 import type { MobileReadState } from './mobileReadState';
@@ -274,6 +275,11 @@ export function deriveTwinVisibility(stop: { stopped: boolean; stopPending: bool
   if (stop.stopPending) return 'stopping';
   if (stop.stopped) return 'paused';
   return published ? 'public' : 'private';
+}
+
+/** The day the twin went public on this phone's calendar (the server sends UTC); '' when the time cannot be read. */
+export function twinPublishedOn(publishedAt: string): string {
+  return digitalTwinLocalDayV1(publishedAt);
 }
 
 export function twinAuthHeaders(token: string): Record<string, string> {

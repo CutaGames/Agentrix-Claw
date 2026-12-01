@@ -5,6 +5,7 @@
  * one-time link, and can take them back. When the server has the feature off, or this person has no part in it, it
  * answers 404 and this block shows nothing.
  */
+import { twinFriendPickLabels } from '../../services/twinPickablePeople';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,7 +23,16 @@ import {
   twinHuddleFillSummaryWords,
   twinHuddleFillTriesWords,
   twinHuddleFillUntilWords,
+  TWIN_HUDDLE_FILL_PASS_ASK,
+  TWIN_HUDDLE_FILL_WITHDRAW_ASK,
+  twinHuddleFillFreshAfterWithdraw,
+  twinHuddleFillFreshLink,
+  twinHuddleFillFreshShown,
+  twinHuddleFillGoneWords,
+  twinHuddleFillPickable,
+  twinHuddleFillShowsHint,
   type TwinHuddleFillBringResult,
+  type TwinHuddleFillFreshLink,
 } from '../../services/twinHuddleFill';
 import { mobileTwinHuddleFillClient } from '../../services/twinHuddleFillSession';
 import { mobileTwinHuddleClient } from '../../services/twinHuddleSession';
@@ -45,10 +55,18 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
   const fill = useQuery({ queryKey: key, queryFn: () => mobileTwinHuddleFillClient().get(huddleId), retry: false });
   const bringing = fill.data?.role === 'bridge' && fill.data.fill !== null;
   // A friend's own list: to pick from, and to put names on the people they already brought.
-  const friends = useQuery({ queryKey: ['twin-huddle', 'friends'], queryFn: () => mobileTwinHuddleClient().friends(), enabled: bringing, retry: false, staleTime: 5 * 60 * 1000 });
+  const friends = useQuery({
+    queryKey: ['twin-huddle', 'friends'],
+    queryFn: () => mobileTwinHuddleClient().friends(),
+    enabled: bringing,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+    select: (list) => twinFriendPickLabels(list, t),
+  });
   const [wanted, setWanted] = useState<number>(TWIN_HUDDLE_FILL_LIMITS_V0.wantedMin);
   const [picking, setPicking] = useState(false);
-  const [fresh, setFresh] = useState<string | null>(null);
+  /** The link just made, and which of `mine` it is: taking that one back takes the link away too (M-42 ③). */
+  const [fresh, setFresh] = useState<TwinHuddleFillFreshLink | null>(null);
   const [problem, setProblem] = useState<Words | null>(null);
 
   const onFail = (error: unknown): void => {
@@ -68,7 +86,7 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
     onSuccess: (outcome: TwinHuddleFillBringResult) => {
       setProblem(null);
       setPicking(false);
-      setFresh(outcome.route === 'link' ? outcome.url : null);
+      setFresh(twinHuddleFillFreshLink(outcome));
       queryClient.setQueryData(key, outcome.view);
     },
     onError: onFail,
@@ -91,6 +109,8 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
 
   const view = fill.data;
   if (view.fill === null && !view.canStart) return null;
+  // The organizer and whoever is in the plan already would only come back as a link and cost a try (M-42 ①).
+  const pickable = twinHuddleFillPickable(friends.data, view);
   const now = new Date();
   const until = view.fill ? twinHuddleFillUntilWords(view.fill, now) : null;
   const bridgeName = (ref: string): string => people.find((person) => person.ref === ref)?.label ?? t({ en: 'a friend', zh: '一位朋友' });
@@ -111,7 +131,7 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
   return (
     <View style={styles.card} testID="twin-huddle-fill-card">
       <Text style={styles.heading}>{t(view.role === 'initiator' ? { en: 'Short of people?', zh: '还缺人？' } : { en: 'Bring someone', zh: '带个人' })}</Text>
-      <Text style={styles.muted}>{t(twinHuddleFillHintWords(view))}</Text>
+      {twinHuddleFillShowsHint(view) ? <Text style={styles.muted} testID="twin-huddle-fill-hint">{t(twinHuddleFillHintWords(view))}</Text> : null}
       {view.fill ? (
         <Text style={view.fill.state === 'open' ? styles.alert : styles.muted} testID="twin-huddle-fill-summary">
           {t(twinHuddleFillSummaryWords(view.fill))}
@@ -152,9 +172,19 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
         <>
           {view.people.length === 0 && view.fill.state === 'open' ? (
             <Text style={styles.muted} testID="twin-huddle-fill-nobody">
-              {t({ en: 'Nobody has said they would come yet.', zh: '还没有人说愿意来。' })}
+              {t(
+                (view.gone ?? []).length > 0
+                  ? { en: 'Nobody is waiting for your answer now.', zh: '现在没有等你点头的人。' }
+                  : { en: 'Nobody has said they would come yet.', zh: '还没有人说愿意来。' },
+              )}
             </Text>
           ) : null}
+          {/* M-46 ②: whoever said yes and is gone keeps a grey line; their own name was wiped, so only who brought them. */}
+          {(view.gone ?? []).map((person) => (
+            <View key={person.id} style={styles.row} testID={`twin-huddle-fill-gone-${person.id}`}>
+              <Text style={styles.muted}>{t(twinHuddleFillGoneWords(person, bridgeName(person.bridgeRef)))}</Text>
+            </View>
+          ))}
           {view.people.map((person) => (
             <View key={person.id} style={styles.row} testID={`twin-huddle-fill-person-${person.id}`}>
               <View style={styles.inline}>
@@ -183,7 +213,13 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
                   <TouchableOpacity
                     style={[styles.smallButton, busy && styles.dim]}
                     disabled={busy}
-                    onPress={() => change.mutate(() => mobileTwinHuddleFillClient().decide(huddleId, person.id, 'pass'))}
+                    onPress={() =>
+                      // M-46 ⑤: asked first.
+                      Alert.alert(t(TWIN_HUDDLE_FILL_PASS_ASK.title), t(TWIN_HUDDLE_FILL_PASS_ASK.message), [
+                        { text: t(TWIN_HUDDLE_FILL_PASS_ASK.keep), style: 'cancel' },
+                        { text: t(TWIN_HUDDLE_FILL_PASS_ASK.pass), style: 'destructive', onPress: () => change.mutate(() => mobileTwinHuddleFillClient().decide(huddleId, person.id, 'pass')) },
+                      ])
+                    }
                     accessibilityRole="button"
                     testID={`twin-huddle-fill-pass-${person.id}`}
                   >
@@ -211,7 +247,21 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
                 <TouchableOpacity
                   style={[styles.remove, busy && styles.dim]}
                   disabled={busy}
-                  onPress={() => change.mutate(() => mobileTwinHuddleFillClient().withdraw(huddleId, item.id))}
+                  onPress={() => {
+                    const takeBack = (): void => change.mutate(() => mobileTwinHuddleFillClient().withdraw(huddleId, item.id), {
+                      // The link to forward is gone with the one taken back (M-42 ③).
+                      onSuccess: () => setFresh((current) => twinHuddleFillFreshAfterWithdraw(current, item.id)),
+                    });
+                    // M-49 ①: someone the organizer already said yes to is not taken back on one tap.
+                    if (item.state !== 'accepted') {
+                      takeBack();
+                      return;
+                    }
+                    Alert.alert(t(TWIN_HUDDLE_FILL_WITHDRAW_ASK.title), t(TWIN_HUDDLE_FILL_WITHDRAW_ASK.message), [
+                      { text: t(TWIN_HUDDLE_FILL_WITHDRAW_ASK.keep), style: 'cancel' },
+                      { text: t(TWIN_HUDDLE_FILL_WITHDRAW_ASK.withdraw), style: 'destructive', onPress: takeBack },
+                    ]);
+                  }}
                   accessibilityRole="button"
                   testID={`twin-huddle-fill-withdraw-${item.id}`}
                 >
@@ -220,10 +270,10 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
               ) : null}
             </View>
           ))}
-          {fresh ? (
+          {fresh && twinHuddleFillFreshShown(fresh, view) ? (
             <View style={styles.form} testID="twin-huddle-fill-fresh-link">
               <Text style={styles.warning}>{t({ en: 'This link is shown only now. Forward it right away.', zh: '链接只显示这一次，请马上转发。' })}</Text>
-              <TouchableOpacity style={styles.button} onPress={() => forward(fresh)} accessibilityRole="button" testID="twin-huddle-fill-share">
+              <TouchableOpacity style={styles.button} onPress={() => forward(fresh.url)} accessibilityRole="button" testID="twin-huddle-fill-share">
                 <Text style={styles.buttonText}>{t({ en: 'Forward the link', zh: '转发链接' })}</Text>
               </TouchableOpacity>
             </View>
@@ -236,7 +286,12 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
                   {friends.isPending ? <ActivityIndicator /> : null}
                   {friends.isError ? <Text style={styles.muted}>{t(twinHuddleFillFailureWords(friends.error))}</Text> : null}
                   {friends.data?.length === 0 ? <Text style={styles.muted}>{t({ en: 'Nobody on your list yet.', zh: '你的名单里还没有人。' })}</Text> : null}
-                  {friends.data?.map((friend) => (
+                  {friends.data && friends.data.length > 0 && pickable?.length === 0 ? (
+                    <Text style={styles.muted} testID="twin-huddle-fill-friends-all-in">
+                      {t({ en: 'Everyone on your list is already in this plan.', zh: '你名单里的人都已经在这次商量里了。' })}
+                    </Text>
+                  ) : null}
+                  {pickable?.map((friend) => (
                     <TouchableOpacity
                       key={friend.friendRef}
                       style={[styles.pick, busy && styles.dim]}
@@ -288,11 +343,12 @@ const makeStyles = (c: Palette) =>
     inline: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
     button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     buttonText: { color: c.onAccent, fontSize: 15, fontWeight: '700' },
-    smallButton: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+    smallButton: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     smallButtonText: { color: c.accent, fontSize: 13, fontWeight: '700' },
-    on: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+    // M-42 ⑤ / M-49: 「好，来吧」「先不用」「撤回」 were 36 high (about 27×36 for 撤回); now at least 44.
+    on: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     onText: { color: c.onAccent, fontSize: 13, fontWeight: '700' },
-    remove: { minHeight: 36, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
+    remove: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
     removeText: { color: c.error, fontSize: 13, fontWeight: '600' },
     warning: { color: c.warning, fontSize: 13, lineHeight: 19, fontWeight: '600' },
     problem: { color: c.error, fontSize: 14, lineHeight: 20, fontWeight: '600' },

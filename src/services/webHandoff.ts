@@ -56,15 +56,26 @@ export function getPassportWebUrl(agentAccountId?: string | null, baseUrl: strin
  */
 export const WEB_SERVED_UNBUILT_TABS: Readonly<Record<string, readonly string[]>> = {
   companion: ['activity'],
+  my: ['connections', 'trust'],
+};
+
+/**
+ * A6 (IOS-4, IOS-5): tabs the phone has a page for, whose big step is done on Web: 日程 (connecting the calendar: its sign-in
+ * return page only works in the browser tab that started it) and 带入与备份 (upload, preview and confirm). The page opens the
+ * same `/go/<zone>/<tab>` link. They left WEB_SERVED_UNBUILT_TABS when the phone built them.
+ */
+export const WEB_SERVED_PHONE_PAGE_TABS: Readonly<Record<string, readonly string[]>> = {
   matters: ['schedule'],
-  my: ['import', 'connections', 'trust'],
+  my: ['import'],
 };
 
 export function getZoneWebPath(zone: string, tab: string): string | null {
-  if (!Object.prototype.hasOwnProperty.call(WEB_SERVED_UNBUILT_TABS, zone)) return null;
-  const tabs = WEB_SERVED_UNBUILT_TABS[zone];
-  if (!Array.isArray(tabs) || !tabs.includes(tab)) return null;
-  return `/go/${zone}/${tab}`;
+  for (const list of [WEB_SERVED_UNBUILT_TABS, WEB_SERVED_PHONE_PAGE_TABS]) {
+    if (!Object.prototype.hasOwnProperty.call(list, zone)) continue;
+    const tabs = list[zone];
+    if (Array.isArray(tabs) && tabs.includes(tab)) return `/go/${zone}/${tab}`;
+  }
+  return null;
 }
 
 export function getZoneWebUrl(zone: string, tab: string, baseUrl: string = APP_URL): string | null {
@@ -89,6 +100,11 @@ export function getSellerOrderWebUrl(agentAccountId: string | null | undefined, 
   return joinWebUrl(baseUrl, `/agents/${encodeURIComponent(agentAccountId)}/twin/income/${encodeURIComponent(orderId)}`);
 }
 
+/** A6 (IOS-6): the web income page, where the withdrawal box lives (`/agents/:id/twin/income`). */
+export function getTwinIncomeWebUrl(agentAccountId: string | null | undefined, baseUrl: string = APP_URL): string | null {
+  if (typeof agentAccountId !== 'string' || !SAFE_AGENT_ID.test(agentAccountId)) return null;
+  return joinWebUrl(baseUrl, `/agents/${encodeURIComponent(agentAccountId)}/twin/income`);
+}
 export function getBuyerOrderWebUrl(orderId: string, baseUrl: string = APP_URL): string | null {
   return isOrderRef(orderId) ? joinWebUrl(baseUrl, `/orders/${encodeURIComponent(orderId)}`) : null;
 }

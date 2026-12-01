@@ -137,7 +137,8 @@ export type MeStackParamList = {
   MyHome: { tab?: string; ref?: string } | undefined;
   /** M1-e 外观 (D11). */
   Appearance: { tab?: string; ref?: string } | undefined;
-  MyDevices: { tab?: string; ref?: string } | undefined;
+  /** `back`: opened from 需要你's 「先做这几件事」; back goes there (TwinPageBack, M-21). */
+  MyDevices: { tab?: string; ref?: string; back?: import('./four-zone/twinBackTo').TwinBackTo } | undefined;
   /** L9 S16 "My things", behind EXPO_PUBLIC_DEVICE_ASSETS_ENABLED (not registered with it off). */
   MyThings: undefined;
   AddThing: undefined;
@@ -146,6 +147,8 @@ export type MeStackParamList = {
   Wanted: undefined;
   /** A9 / M1: connected apps (Composio), behind EXPO_PUBLIC_COMPOSIO_CONNECT. */
   MyConnections: { tab?: string; ref?: string } | undefined;
+  /** A6 (IOS-5): 带入与备份 — what bringing memory over is, and the way into the web page that does it. */
+  MyImport: { tab?: string; ref?: string } | undefined;
   Scan: undefined;
   ReferralDashboard: undefined;
   Settings: undefined;

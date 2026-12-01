@@ -24,16 +24,34 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
+export type BirthMomentLanguage = 'zh' | 'en';
+
+const EN_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 /**
  * 把本地时间格式化为「2026年6月4日 20:13」(24 小时制,分钟补零)。
  * 纯函数:仅依据传入的 `now`,对固定输入完全确定。
  */
-export function formatBirthMoment(now: Date): string {
+export function formatBirthMoment(now: Date, language: BirthMomentLanguage = 'zh'): string {
   const year = now.getFullYear();
   const month = now.getMonth() + 1; // getMonth() 为 0-based
   const day = now.getDate();
   const hh = pad2(now.getHours());
   const mm = pad2(now.getMinutes());
+  if (language === 'en') return `${EN_MONTHS[month - 1]} ${day}, ${year}, ${hh}:${mm}`;
   return `${year}年${month}月${day}日 ${hh}:${mm}`;
 }
 
@@ -42,11 +60,20 @@ export function formatBirthMoment(now: Date): string {
  *
  * @param now      本地时刻;默认取 `new Date()`。**显式传入可保证确定性**(单测/缓存)。
  * @param petName  用户为 Claw_Instance 起的名字;存在时个性化为「我是{name}。…」。
- * @returns        必定非空的中文主句(纯本地、必达)。
+ * @param language 界面语言;默认中文,`'en'` 时给英文主句(同样纯本地)。
+ * @returns        必定非空的主句(纯本地、必达)。
  */
-export function buildBirthMomentLine(now: Date = new Date(), petName?: string): string {
-  const moment = formatBirthMoment(now);
+export function buildBirthMomentLine(
+  now: Date = new Date(),
+  petName?: string,
+  language: BirthMomentLanguage = 'zh',
+): string {
+  const moment = formatBirthMoment(now, language);
   const name = (petName ?? '').trim();
+  if (language === 'en') {
+    const coreEn = `At this moment, ${moment}, you gave me a soul.`;
+    return name ? `I'm ${name}. ${coreEn}` : coreEn;
+  }
   const core = `我在 ${moment} 这一刻,被你赋予了灵魂。`;
   return name ? `我是${name}。${core}` : core;
 }

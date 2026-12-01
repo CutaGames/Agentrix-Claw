@@ -86,10 +86,13 @@ describe('source guards: the landing reads data for the signed-in user only', ()
     expect(screen).toContain('resolveIntroductionLanding({ routeRef: route.params?.ref, sessionAgentAccountId: agentAccountId })');
   });
 
-  it('adds no read of its own: the two existing queries are the only ones, and there is no direct network call', () => {
-    expect(screen.match(/useQuery\(/g)).toHaveLength(2);
-    expect(screen).toContain('queryFn: fetchDesktopState,');
-    expect(screen).toContain('queryFn: () => fetchTwinReviewQueue(agentAccountId),');
+  it('adds no read of its own: the existing queries are the only ones, and there is no direct network call', () => {
+    // The fourth is the relationship book, for 需要你's first steps (C-83 #5 ④), not the referral landing.
+    expect(screen.match(/useQuery\(/g)).toHaveLength(4);
+    expect(screen).toContain('queryFn: () => mobileRelationshipBookClient().list(),');
+    expect(screen).toContain('queryFn: () => withRequestDeadline(fetchDesktopState),');
+    expect(screen).toContain('queryFn: () => withRequestDeadline(() => fetchTwinEveryoneHome()),');
+    expect(screen).toContain('queryFn: () => withRequestDeadline(() => fetchTwinReviewQueue(agentAccountId)),');
     expect(screen).not.toMatch(/apiFetch|[^A-Za-z.]fetch\(/);
   });
 

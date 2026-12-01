@@ -28,17 +28,19 @@ import { buildBirthMomentLine } from '../../../services/onboarding/birthMomentLi
 import { getOnboardingTtsSpeaker } from '../../../services/onboarding/ttsSpeaker';
 import { getWeatherGarnish } from '../../../services/onboarding/weatherGarnish';
 import { themedStyles } from '../../../theme/useTheme';
+import { useI18n } from '../../../stores/i18nStore';
 
 /** 总超时兜底:即便音频从不触发 drain(静音/原生不可用),也保证推进(Property 1)。 */
 const HARD_ADVANCE_TIMEOUT_MS = 30_000;
 
 export function FirstWordsStep({ onComplete, onSkip }: SoulBirthStepProps) {
   const petName = useSoulBirthStore((s) => s.petName);
+  const { t, language } = useI18n();
 
   // 主句:进入即生成(纯本地、必达)。useRef 锁定一次生成的时刻,避免重渲染漂移。
   const mainLineRef = useRef<string>('');
   if (!mainLineRef.current) {
-    mainLineRef.current = buildBirthMomentLine(new Date(), petName ?? undefined);
+    mainLineRef.current = buildBirthMomentLine(new Date(), petName ?? undefined, language);
   }
   const mainLine = mainLineRef.current;
 
@@ -91,16 +93,16 @@ export function FirstWordsStep({ onComplete, onSkip }: SoulBirthStepProps) {
     (async () => {
       // 1) 主句:立即合成并入队播报;失败/超时由 ttsSpeaker 内部降级(气泡已常显,R3.4)。
       //    onDegrade 无需额外动作——主句文字本就在屏上展示。
-      await speaker.speak(mainLine, { lang: 'zh', onDegrade: () => {} });
+      await speaker.speak(mainLine, { lang: language, onDegrade: () => {} });
       if (cancelledRef.current) return;
 
       // 2) Weather_Garnish:主句已入队后才发起,定位+天气各 5s 超时即返回 null(R3.5/R3.6/C4)。
       //    主句播放与天气获取在此天然并行——本段绝不阻塞/延迟主句播放。
-      const wxLine = await getWeatherGarnish();
+      const wxLine = await getWeatherGarnish(undefined, language);
       if (cancelledRef.current) return;
       if (wxLine) {
         setWeatherLine(wxLine);
-        await speaker.speak(wxLine, { lang: 'zh', onDegrade: () => {} });
+        await speaker.speak(wxLine, { lang: language, onDegrade: () => {} });
         if (cancelledRef.current) return;
       }
 
@@ -136,8 +138,11 @@ export function FirstWordsStep({ onComplete, onSkip }: SoulBirthStepProps) {
 
   return (
     <StepScaffold
-      title="灵魂的第一句话"
-      subtitle="它会在诞生这一刻对你说话——即使没开定位,也绝不冷场。"
+      title={t({ en: 'Its first words', zh: '灵魂的第一句话' })}
+      subtitle={t({
+        en: 'It speaks to you the moment it is born. Even without your location, it always has something to say.',
+        zh: '它会在诞生这一刻对你说话——即使没开定位，也绝不冷场。',
+      })}
       onSkip={onSkip}
     >
       {/* 说话指示(呼吸光晕) */}
@@ -170,9 +175,9 @@ export function FirstWordsStep({ onComplete, onSkip }: SoulBirthStepProps) {
         style={styles.skipLineBtn}
         onPress={handleSkipLine}
         accessibilityRole="button"
-        accessibilityLabel="跳过这句,继续"
+        accessibilityLabel={t({ en: 'Skip this line and continue', zh: '跳过这句，继续' })}
       >
-        <Text style={styles.skipLineText}>跳过这句 →</Text>
+        <Text style={styles.skipLineText}>{t({ en: 'Skip this line →', zh: '跳过这句 →' })}</Text>
       </Pressable>
     </StepScaffold>
   );

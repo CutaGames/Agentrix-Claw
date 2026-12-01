@@ -36,9 +36,14 @@ import {
   type TwinFindRequestV0,
   type TwinFindTopicV0,
 } from '../../shared/types/twin-find';
+import { twinAskTextViolationWordsV0 } from '../../shared/types/twin-ask';
+import { twinPersonNameV0 } from '../../shared/types/twin-person-name';
 import { TWIN_FIND_FAILURE_COPY, TwinFindError } from './twinFind';
 
 export type TwinFindWords = { en: string; zh: string };
+
+/** The friend who is looking, in the sentences the friend they asked reads, when there is no name for them (M-36). */
+export const TWIN_FIND_ASKER_WORDS: TwinFindWords = { en: 'Your friend', zh: '找人的朋友' };
 
 const L = TWIN_FIND_LIMITS_V0;
 const MINUTE_MS = 60 * 1000;
@@ -157,19 +162,26 @@ export function twinFindConsentFromForm(displayName: string, line: string, datin
   return decoded;
 }
 
-/** The sentence under the field a rule was broken in (the client's own check and the server's 400 use the same codes). */
-export function twinFindProblemWords(reasonCode: TwinFindReasonCodeV0 | null, field: string | null): TwinFindWords {
+/** What was typed in each field of the form being sent. */
+export type TwinFindFormTexts = Partial<Record<'question' | 'label' | 'note' | 'displayName' | 'line', string>>;
+
+/**
+ * The sentence under the field a rule was broken in (the client's own check and the server's 400 use the same codes).
+ * With what was typed in that field, a text_violation names the part to change, in the same sentence as 问朋友.
+ */
+export function twinFindProblemWords(reasonCode: TwinFindReasonCodeV0 | null, field: string | null, texts: TwinFindFormTexts = {}): TwinFindWords {
   const at = field === null ? '' : field;
+  const named = (text: string | undefined): TwinFindWords | null => (text === undefined ? null : twinAskTextViolationWordsV0(text));
   if (at.endsWith('topic')) return { en: 'Pick a topic first.', zh: '请先选一个话题。' };
   if (at.endsWith('question')) {
     if (reasonCode === 'too_long') return { en: `The question can be at most ${L.questionMax} characters.`, zh: `问题最多 ${L.questionMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `The question can't include ${BLOCKED_TEXT}. Please change it.`, zh: `问题里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    if (reasonCode === 'text_violation') return named(texts.question) ?? { en: `The question can't include ${BLOCKED_TEXT}. Please change it.`, zh: `问题里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
     return { en: 'Please write who you are looking for first.', zh: '请先写下想找什么样的人。' };
   }
   if (at.includes('friendRefs')) return { en: `Pick 1 to ${L.friendsMax} friends to ask.`, zh: `请选 1 到 ${L.friendsMax} 位朋友来问。` };
   if (at.endsWith('person.label')) {
     if (reasonCode === 'too_long') return { en: `A name can be at most ${L.labelMax} characters.`, zh: `称呼最多 ${L.labelMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `A name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
+    if (reasonCode === 'text_violation') return named(texts.label) ?? { en: `A name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
     return { en: 'Pick someone from your list, or write a name for them.', zh: '请从名单里选一位，或者写一个称呼。' };
   }
   if (at.endsWith('person.ref')) {
@@ -177,17 +189,17 @@ export function twinFindProblemWords(reasonCode: TwinFindReasonCodeV0 | null, fi
   }
   if (at.endsWith('note')) {
     if (reasonCode === 'too_long') return { en: `The introduction can be at most ${L.noteMax} characters.`, zh: `介绍最多 ${L.noteMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `The introduction can't include ${BLOCKED_TEXT}. Please change it.`, zh: `介绍里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    if (reasonCode === 'text_violation') return named(texts.note) ?? { en: `The introduction can't include ${BLOCKED_TEXT}. Please change it.`, zh: `介绍里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
     return { en: "The introduction can't be read. Please rewrite it on one line.", zh: '介绍读不出来，请改成一行重新写。' };
   }
   if (at.endsWith('displayName')) {
     if (reasonCode === 'too_long') return { en: `The name can be at most ${L.displayNameMax} characters.`, zh: `称呼最多 ${L.displayNameMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `The name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
+    if (reasonCode === 'text_violation') return named(texts.displayName) ?? { en: `The name can't include ${BLOCKED_TEXT}.`, zh: `称呼里不能有${BLOCKED_TEXT_ZH}。` };
     return { en: 'Write the name they should see first.', zh: '请先写下给对方看的称呼。' };
   }
   if (at.endsWith('line')) {
     if (reasonCode === 'too_long') return { en: `The line can be at most ${L.lineMax} characters.`, zh: `这句话最多 ${L.lineMax} 个字。` };
-    if (reasonCode === 'text_violation') return { en: `The line can't include ${BLOCKED_TEXT}. Please change it.`, zh: `这句话里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
+    if (reasonCode === 'text_violation') return named(texts.line) ?? { en: `The line can't include ${BLOCKED_TEXT}. Please change it.`, zh: `这句话里不能有${BLOCKED_TEXT_ZH}，请改一下。` };
     return { en: "The line can't be read. Please rewrite it on one line.", zh: '这句话读不出来，请改成一行重新写。' };
   }
   if (at.endsWith('adult')) return { en: 'Tick that you are 18 or older first.', zh: '请先勾选「我已满 18 岁」。' };
@@ -371,7 +383,7 @@ export const TWIN_FIND_LINK_ONCE_WORDS: TwinFindWords = {
 // ── After all three agreed: the friend sets up a time for the three ──────────────
 
 export interface TwinFindMeetPlan {
-  /** The asker and the person introduced, as entries of the friend's own relationship book, with the names the friend knows them by. */
+  /** The asker and the person introduced, as people the friend has given a tier, with the names the friend knows them by. */
   friends: { ref: string; label: string }[];
   /** The person introduced, when the friend reached them by link: they get a link for the plan as well. */
   guestLabels: string[];
@@ -384,7 +396,7 @@ export type TwinFindMeetOffer = { kind: 'start'; plan: TwinFindMeetPlan } | { ki
  * off, or the introduction has not gone through). `unavailable`: one of the two is no longer in the friend's relationship
  * book, so the plan cannot be filled in from here. Nothing is sent by this: it only fills in the plan form.
  */
-export function twinFindMeetOffer(view: Pick<TwinFindBridgeViewV0, 'myState' | 'askerName' | 'picked' | 'meet'>, enabled: boolean): TwinFindMeetOffer {
+export function twinFindMeetOffer(view: Pick<TwinFindBridgeViewV0, 'myState' | 'askerName' | 'picked' | 'meet'>, enabled: boolean, askerFallback: string): TwinFindMeetOffer {
   if (!enabled || view.myState !== 'connected' || view.meet === undefined || view.meet === null) return null;
   const people = twinFindMeetPeopleV0(view.meet);
   if (people === null) return { kind: 'unavailable', who: view.meet.askerRef === null ? 'asker' : 'candidate' };
@@ -392,7 +404,7 @@ export function twinFindMeetOffer(view: Pick<TwinFindBridgeViewV0, 'myState' | '
   return {
     kind: 'start',
     plan: {
-      friends: people.friendRefs.map((ref) => ({ ref, label: view.meet && ref === view.meet.askerRef ? view.askerName : candidateLabel })),
+      friends: people.friendRefs.map((ref) => ({ ref, label: view.meet && ref === view.meet.askerRef ? view.askerName.trim() || askerFallback : candidateLabel })),
       guestLabels: people.guestLabels,
     },
   };
@@ -406,9 +418,10 @@ export const TWIN_FIND_MEET_HINT_WORDS: TwinFindWords = {
 };
 
 export function twinFindMeetUnavailableWords(who: 'asker' | 'candidate', askerName: string): TwinFindWords {
+  const asker = twinPersonNameV0(askerName, TWIN_FIND_ASKER_WORDS);
   return who === 'asker'
-    ? { en: `${askerName} is no longer in your relationship book, so a plan can't be started from here.`, zh: `${askerName}已经不在你的关系簿里，这里没法替你约。` }
-    : { en: "The person you introduced is no longer in your relationship book, so a plan can't be started from here.", zh: '你介绍的那位已经不在你的关系簿里，这里没法替你约。' };
+    ? { en: `${asker.en} no longer has a tier from you, so a plan can't be started from here.`, zh: `${asker.zh}已经不在你分过档的人里，这里没法替你约。` }
+    : { en: "The person you introduced no longer has a tier from you, so a plan can't be started from here.", zh: '你介绍的那位已经不在你分过档的人里，这里没法替你约。' };
 }
 
 // ── The side of the person introduced ────────────────────────────────────────────

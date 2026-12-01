@@ -84,6 +84,8 @@ interface SettingsState {
   
   // 通知设置
   notificationsEnabled: boolean;
+  /** M-24: the 打开通知 card on 需要你 was closed with 不用了. */
+  notificationPromptDismissed: boolean;
   airdropNotifications: boolean;
   earningsNotifications: boolean;
   paymentNotifications: boolean;
@@ -107,6 +109,7 @@ interface SettingsState {
   setSpeechRate: (rate: number) => void;
   setSilenceTimeoutMs: (ms: number) => void;
   toggleNotifications: (enabled: boolean) => void;
+  dismissNotificationPrompt: () => void;
   toggleBiometric: (enabled: boolean) => void;
 }
 
@@ -119,7 +122,9 @@ const API_URLS = {
 const DEFAULT_ENVIRONMENT: Environment = APP_ENV === 'production' ? 'production' : 'sandbox';
 
 const DEFAULT_WAKE_WORD_CONFIG: WakeWordSettings = {
-  enabled: true,
+  // Off until turned on in 设置 → 唤醒词: while it is on, a signed-in Android phone listens through the microphone
+  // whenever the app is in the background (C-14 F-3). A phone that already saved a choice keeps it.
+  enabled: false,
   engine: 'auto',
   fallbackPhrases: [
     'Hey Agentrix',
@@ -166,6 +171,7 @@ export const useSettingsStore = create<SettingsState>()(
       silenceTimeoutMs: 1800,
       
       notificationsEnabled: false,
+      notificationPromptDismissed: false,
       airdropNotifications: false,
       earningsNotifications: false,
       paymentNotifications: false,
@@ -209,6 +215,7 @@ export const useSettingsStore = create<SettingsState>()(
         earningsNotifications: enabled,
         paymentNotifications: enabled,
       }),
+      dismissNotificationPrompt: () => set({ notificationPromptDismissed: true }),
       
       toggleBiometric: (enabled) => set({ biometricEnabled: enabled }),
     }),

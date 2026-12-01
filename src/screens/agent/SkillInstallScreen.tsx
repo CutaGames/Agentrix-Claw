@@ -128,9 +128,9 @@ export function SkillInstallScreen() {
       Alert.alert(
         t({ en: '✅ Installed!', zh: '✅ 安装成功！' }),
         isActiveNow
-          ? `${skillName || 'Skill'} ${t({ en: 'is now active on', zh: '现已在以下 Agent 上激活：' })} ${activeInstance!.name}`
-          : `${skillName || 'Skill'} ${t({ en: 'has been installed to', zh: '已安装到' })} ${activeInstance!.name}${pendingMsg}`,
-        [{ text: 'OK', onPress: () => navigation.goBack() }]
+          ? `${skillName || t({ en: 'Skill', zh: '技能' })} ${t({ en: 'is now active on', zh: '现已在以下 Agent 上激活：' })} ${activeInstance!.name}`
+          : `${skillName || t({ en: 'Skill', zh: '技能' })} ${t({ en: 'has been installed to', zh: '已安装到' })} ${activeInstance!.name}${pendingMsg}`,
+        [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }]
       );
     } catch (e: any) {
       Alert.alert(
@@ -145,7 +145,7 @@ export function SkillInstallScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.emoji}>{done ? '✅' : '⚡'}</Text>
-      <Text style={styles.title}>{done ? t({ en: 'Installed!', zh: '安装成功！' }) : `${t({ en: 'Install', zh: '安装' })} ${skillName || 'Skill'}`}</Text>
+      <Text style={styles.title}>{done ? t({ en: 'Installed!', zh: '安装成功！' }) : `${t({ en: 'Install', zh: '安装' })} ${skillName || t({ en: 'Skill', zh: '技能' })}`}</Text>
 
       {activeInstance ? (
         <View style={styles.instanceInfo}>
