@@ -82,13 +82,17 @@ appId: app.agentrix.claw
     timeout: 10000
 - back
 # ── 我的 → 带入与备份 (A6, IOS-5): a phone page whose upload step is on Web. The web button is not tapped.
+# The paste card (F-13) sits above the web button and pushes it below the first screen (build 561), so scroll to it.
 - openLink: agentrix://my/import
 - extendedWaitUntil:
     visible:
       id: "my-import-screen"
     timeout: 10000
-- assertVisible:
-    id: "my-import-web"
+- scrollUntilVisible:
+    element:
+      id: "my-import-web"
+    direction: DOWN
+    timeout: 10000
 - back
 # ── 分身 → 公开状态 (M4-b). Read-only: never tap the stop button in a smoke run.
 - openLink: agentrix://twin/status

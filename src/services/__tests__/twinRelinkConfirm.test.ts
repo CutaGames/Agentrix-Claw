@@ -33,6 +33,13 @@ describe('asking before a new link', () => {
     }
   });
 
+  it('C-120 (A5-49): a referral\'s 「重新生成链接」 asks first too, then makes the new link', () => {
+    const source = read('screens/four-zone/TwinReferralsScreen.tsx');
+    expect(source).toMatch(/onPress=\{\(\) => askRenew\(item\)\}\s*testID=\{`referral-cf-renew-\$\{item\.id\}`\}/);
+    expect(source).toMatch(/const askRenew = \(item: IntroductionCfViewV1\): void => \{\s*const words = twinRelinkConfirmWords\(null\);\s*Alert\.alert\(t\(words\.title\), t\(words\.body\), \[\s*\{ text: t\(words\.keep\), style: 'cancel' \},\s*\{ text: t\(words\.go\), style: 'destructive', onPress: \(\) => void renew\(item\) \},/);
+    expect(source).not.toMatch(/onPress=\{\(\) => void renew\(item\)\}/);
+  });
+
   it('帮我找人 asks before making its one new link', () => {
     const source = read('screens/four-zone/TwinFindDetailScreen.tsx');
     expect(source).toMatch(/onPress=\{askRelink\} disabled=\{busy\} accessibilityRole="button" testID="twin-find-relink"/);

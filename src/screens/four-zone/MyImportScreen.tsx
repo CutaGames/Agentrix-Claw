@@ -2,7 +2,8 @@
  * MyImportScreen — 我的 → 带入与备份 (A6, IOS-5; catalog `my/import`, web `/agents/:id/portability` through `/go/my/import`).
  * The way in for "bring your memory over": what it is, what will and will not happen, pasted text brought in right here
  * (MyImportPasteCard, F-13: preview, tick, write, through services/memoryBringIn.ts), and a button to the web page for
- * files, other sources and undo. What is already in memory is on the 记忆 page, one tap away.
+ * files, other sources and undo. The memory center (one tap away) lists what was added by hand; what was brought in is
+ * listed, with its receipt and undo, on the web's 带入与备份 page (C-120).
  * This screen itself makes no request; the paste card does.
  */
 import React from 'react';
@@ -51,9 +52,16 @@ export function MyImportScreen() {
         </TouchableOpacity>
       ) : null}
       <Text style={styles.muted}>{t({ en: 'You may need to sign in again on the web.', zh: '网页那边可能要重新登录。' })}</Text>
+      {/* C-120: the memory center lists what you added by hand (preferences, knowledge files), not what was brought in here. */}
       <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('MemoryManagement')} accessibilityRole="button" testID="my-import-memory">
-        <Text style={styles.buttonText}>{t({ en: 'See what is in memory', zh: '看已经记住的' })}</Text>
+        <Text style={styles.buttonText}>{t({ en: 'Memory center', zh: '记忆中心' })}</Text>
       </TouchableOpacity>
+      <Text style={styles.muted} testID="my-import-memory-note">
+        {t({
+          en: 'The memory center lists what you added by hand. What you bring in here is listed, with its receipt and undo, under Bring in & backup on the web.',
+          zh: '记忆中心里是你手动加的偏好和知识库。在这里带进来的内容，到网页「带入与备份」里看、看回执、撤回。',
+        })}
+      </Text>
     </ScrollView>
   );
 }

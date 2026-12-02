@@ -18,6 +18,8 @@ import {
   type BringInDraft,
 } from '../../services/memoryBringIn';
 import { mobileMemoryBringInClient } from '../../services/memoryBringInSession';
+import { BRING_IN_POOL_COPY, allowImportedForPlatformModels, readContextRouting } from '../../services/contextRouting';
+import type { ContextRoutingSettingsV1 } from '../../../shared/types/context-data-class';
 import { useSignedInUserId } from './referralQueries';
 
 const failureOf = (error: unknown) => (error instanceof BringInError ? error.failure : 'unavailable');
@@ -57,6 +59,16 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
     onSuccess: () => prepare.mutate(text),
   });
   const picking = noPrimary && !!choices.data && choices.data.agents.length > 0;
+  // C-120 (owner 12-02): what was brought in is private, so the platform's own models do not get it unless the owner allows
+  // it. Read once the write is done; offer the switch only while the server sorts by data level (404: nothing is held back).
+  const routing = useQuery({
+    queryKey: ['context-routing', userId],
+    queryFn: () => readContextRouting(),
+    enabled: write.isSuccess && !!userId,
+    retry: 0,
+    staleTime: 0,
+  });
+  const allow = useMutation({ mutationFn: (current: ContextRoutingSettingsV1) => allowImportedForPlatformModels(current) });
   const busy = prepare.isPending || write.isPending || pick.isPending;
   const toggle = (planItemId: string): void => {
     setTicked((current) => {
@@ -72,16 +84,38 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
     prepare.reset();
     write.reset();
     pick.reset();
+    allow.reset();
   };
   const openWeb = (): void => {
     if (props.webUrl) void Linking.openURL(props.webUrl).catch(() => undefined);
   };
 
   if (write.isSuccess) {
+    const open = routing.data?.status === 'open' ? routing.data : null;
+    const allowedNow = allow.data?.status === 'open' && allow.data.importedAllowed;
+    const allowFailed = allow.isError || (allow.isSuccess && !allowedNow);
     return (
       <View style={styles.card} testID="my-import-paste-done">
         <Text style={styles.heading}>{t({ zh: `写好了 ${write.data.written} 条。`, en: `${write.data.written} written.` })}</Text>
         <Text style={styles.muted}>{t(BRING_IN_UNDO_COPY)}</Text>
+        {open && (open.importedAllowed || allowedNow) ? (
+          <Text style={styles.muted} testID="my-import-paste-pool-on">{t(BRING_IN_POOL_COPY.allowed)}</Text>
+        ) : open ? (
+          <View style={styles.choice} testID="my-import-paste-pool-offer">
+            <Text style={styles.heading}>{t(BRING_IN_POOL_COPY.heading)}</Text>
+            <Text style={styles.muted}>{t(BRING_IN_POOL_COPY.body)}</Text>
+            <TouchableOpacity
+              style={[styles.primary, allow.isPending ? styles.disabled : null]}
+              onPress={() => allow.mutate(open.settings)}
+              disabled={allow.isPending}
+              accessibilityRole="button"
+              testID="my-import-paste-pool-allow"
+            >
+              {allow.isPending ? <ActivityIndicator /> : <Text style={styles.primaryText}>{t(BRING_IN_POOL_COPY.allow)}</Text>}
+            </TouchableOpacity>
+            {allowFailed ? <Text style={styles.error} testID="my-import-paste-pool-error">{t(BRING_IN_POOL_COPY.failed)}</Text> : null}
+          </View>
+        ) : null}
         {props.webUrl ? (
           <TouchableOpacity style={styles.button} onPress={openWeb} accessibilityRole="link" testID="my-import-paste-undo-web">
             <Text style={styles.buttonText}>{t({ zh: '到网页上看回执、撤回', en: 'Receipt and undo on the web' })}</Text>

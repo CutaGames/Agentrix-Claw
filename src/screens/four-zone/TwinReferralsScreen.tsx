@@ -10,7 +10,7 @@
  * `EXPO_PUBLIC_INTRODUCTIONS=1`; opened from the twin home's 转介 row and from 需要你.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,6 +49,7 @@ import {
 } from '../../services/introductionWords';
 import { approvedNoticeWords, cfNoticeWords, muteWords, recordResultWords, renewProblem, withCustomerFirstRow, withLedgerEntry } from '../../services/referralSteps';
 import { TWIN_PRECHAT_ENABLED } from '../../services/twinPrechat';
+import { twinRelinkConfirmWords } from '../../services/twinRelinkWords';
 import { TwinEveryoneButton, makeTwinEveryoneStyles, type TwinEveryoneStyles } from './TwinEveryoneParts';
 import { REFERRALS_KEY, referralBlockHidden, referralKeys, useCustomerFirstReferrals, useReferralCohort, useSignedInUserId } from './referralQueries';
 import { useReadAgainOnFocus } from './useReadAgainOnFocus';
@@ -300,6 +301,14 @@ export function TwinReferralsScreen() {
         setNote(renewProblem(errorOf(error).status));
       }
     });
+  // C-120 (A5-49): a new link stops the old one at once, so ask first, like 「换链接」 on the other pages (QA-7).
+  const askRenew = (item: IntroductionCfViewV1): void => {
+    const words = twinRelinkConfirmWords(null);
+    Alert.alert(t(words.title), t(words.body), [
+      { text: t(words.keep), style: 'cancel' },
+      { text: t(words.go), style: 'destructive', onPress: () => void renew(item) },
+    ]);
+  };
   const noticeSent = (item: IntroductionCfViewV1) =>
     step(async () => {
       try {
@@ -469,7 +478,7 @@ export function TwinReferralsScreen() {
                             styles={styles}
                             label={item.notice === 'sent' ? t({ zh: '重新生成链接', en: 'Make a new link' }) : t({ zh: '重新生成链接并通知', en: 'Make a new link and tell them' })}
                             disabled={busy}
-                            onPress={() => void renew(item)}
+                            onPress={() => askRenew(item)}
                             testID={`referral-cf-renew-${item.id}`}
                           />
                           {item.notice === 'whatsapp_link' ? (

@@ -92,15 +92,33 @@ export const CONTEXT_PRIVATE_NO_CANDIDATE_CODE_V1 = 'PRIVATE_NO_CANDIDATE' as co
 
 /**
  * L8-9 item 2 (coord 10-27): categories the owner may let the platform-paid models (`account_pool`, `platform_model`) see
- * although their data level would keep them out. Only the calendar for now; off by default.
+ * although their data level would keep them out. Each is off by default.
+ * - `calendar`: the connected calendar window.
+ * - `imported` (C-120, owner 12-02): what the owner brought in and ticked (`approved_context`: memories, past conversation
+ *   excerpts, documents). Brought-in items are `private`, so without this the shared pool never sees any of them.
+ * Restricted items never get in through an opt-in.
  */
-export const CONTEXT_POOL_OPT_IN_CATEGORIES_V1 = ['calendar'] as const;
+export const CONTEXT_POOL_OPT_IN_CATEGORIES_V1 = ['calendar', 'imported'] as const;
 export type ContextPoolOptInCategoryV1 = (typeof CONTEXT_POOL_OPT_IN_CATEGORIES_V1)[number];
 
 /** The context layer each opt-in category lets in. */
 export const CONTEXT_POOL_OPT_IN_LAYER_V1: Readonly<Record<ContextPoolOptInCategoryV1, ContextLayerV1>> = {
   calendar: 'calendar_window',
+  imported: 'approved_context',
 };
+
+/**
+ * The stored list with `category` turned on or off, keeping the other categories as they are (a client that only knows
+ * one switch must not clear the others). Unknown entries are dropped; the order follows `CONTEXT_POOL_OPT_IN_CATEGORIES_V1`.
+ */
+export function withPoolOptInCategoryV1(
+  current: readonly unknown[] | undefined,
+  category: ContextPoolOptInCategoryV1,
+  on: boolean,
+): ContextPoolOptInCategoryV1[] {
+  const have = Array.isArray(current) ? current : [];
+  return CONTEXT_POOL_OPT_IN_CATEGORIES_V1.filter((entry) => (entry === category ? on : have.includes(entry)));
+}
 
 /** 主人能调的旋钮。存储复用 `llm_model_preferences.brain_profile`，不新建表。 */
 export interface ContextRoutingSettingsV1 {
