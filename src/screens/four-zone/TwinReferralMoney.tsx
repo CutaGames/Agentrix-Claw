@@ -24,7 +24,7 @@ import {
   REFERRAL_SHARE_WORDS,
   REFERRAL_TEST_MODE_WORDS,
   formatShareBps,
-  receiptUtc,
+  receiptLocalTime,
   referralLinkedOrderWords,
   referralReceiptBothWantWords,
   referralShareAgreedWords,
@@ -66,7 +66,7 @@ function ReceiptBody({ view, share, styles, t }: { view: IntroductionReceiptView
       <Text style={styles.ok} testID="referral-receipt-valid">{t(W.valid)}</Text>
       {line(W.role, t(view.role === 'introducer' ? W.introducer : W.introduced))}
       {line(W.share, shareText, 'referral-receipt-share')}
-      {line(W.startedAt, receiptUtc(view.claims.activated_at))}
+      {line(W.startedAt, receiptLocalTime(view.claims.activated_at))}
       {line(W.status, t(view.status === 'active' ? W.active : W.closed))}
       {share !== null ? <Text style={styles.muted}>{t(W.unsigned)}</Text> : null}
       <Text style={styles.muted}>{t(W.shareOnWeb)}</Text>

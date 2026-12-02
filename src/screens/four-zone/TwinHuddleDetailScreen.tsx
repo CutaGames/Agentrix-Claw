@@ -15,7 +15,7 @@ import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
   TWIN_HUDDLE_BUDGET_LABELS_V0,
-  TWIN_HUDDLE_KIND_LABELS_V0,
+  TWIN_HUDDLE_KIND_PHRASES_V0,
   twinHuddleNextStatusV0,
   type TwinHuddleConfirmationV0,
   type TwinHuddleDetailsV0,
@@ -29,6 +29,7 @@ import { TWIN_HUDDLE_FILL_ENABLED } from '../../services/twinHuddleFill';
 import { TWIN_HUDDLE_MONEY_ENABLED } from '../../services/twinHuddleMoney';
 import { TWIN_HUDDLE_PLACES_ENABLED } from '../../services/twinHuddlePlaces';
 import { mobileTwinHuddleClient } from '../../services/twinHuddleSession';
+import { twinRelinkConfirmWords } from '../../services/twinRelinkWords';
 import { TwinTelegramForward } from './TwinTelegramForward';
 import { TwinTelegramGroupCard } from './TwinTelegramGroupCard';
 import {
@@ -135,7 +136,7 @@ export function TwinHuddleDetailScreen() {
 
   const view = plan.data;
   const now = new Date();
-  const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]);
+  const kind = t(TWIN_HUDDLE_KIND_PHRASES_V0[view.details.kind]);
   const needsMe = view.role === 'initiator' ? view.status === 'choosing' : view.canAnswer || view.canConfirm;
   const deadline = twinHuddleDeadlineWords(view.stageEndsAt, now);
   const initiator = twinPersonNameV0(view.role === 'invited' ? view.initiatorName : '', TWIN_PERSON_A_FRIEND_V0);
@@ -234,6 +235,14 @@ function InitiatorPart({ view, now, onView, onFail }: PartProps<TwinHuddleInitia
   const forward = (url: string): void => {
     Share.share({ message: t(twinHuddleShareWords(url)) }).catch((): void => undefined);
   };
+  // QA-7: the old link stops working at once, so ask first.
+  const askRelink = (ref: string, label: string): void => {
+    const words = twinRelinkConfirmWords(label);
+    Alert.alert(t(words.title), t(words.body), [
+      { text: t(words.keep), style: 'cancel' },
+      { text: t(words.go), style: 'destructive', onPress: () => relink.mutate(ref) },
+    ]);
+  };
 
   return (
     <>
@@ -283,7 +292,7 @@ function InitiatorPart({ view, now, onView, onFail }: PartProps<TwinHuddleInitia
               <TouchableOpacity
                 style={[styles.smallButton, busy && styles.dim]}
                 disabled={busy}
-                onPress={() => relink.mutate(person.ref)}
+                onPress={() => askRelink(person.ref, person.label)}
                 accessibilityRole="button"
                 testID={`twin-huddle-relink-${person.ref}`}
               >

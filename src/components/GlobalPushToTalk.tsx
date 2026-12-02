@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useNavigationState } from '@react-navigation/native';
 import { API_BASE } from '../config/env';
 import { useAuthStore } from '../stores/authStore';
 import { useI18n } from '../stores/i18nStore';
@@ -18,6 +18,7 @@ import { setPendingPrefill } from '../services/conversationStore';
 import {
   PTT_MAX_HOLD_MS,
   createPttController,
+  globalPttOnTabHome,
   transcribePttRecording,
   type PttMicPermission,
   type PttNotice,
@@ -47,6 +48,8 @@ export function GlobalPushToTalk({ bottomOffset }: { bottomOffset: number }) {
   const c = useColors();
   const { t, language } = useI18n();
   const navigation = useNavigation<any>();
+  // QA-3 ①: only on a tab's first page; the pages opened from it keep their bottom-right buttons free.
+  const onTabHome = useNavigationState(globalPttOnTabHome);
   const [phase, setPhase] = useState<PttPhase>('idle');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [explain, setExplain] = useState<Exclude<PttMicPermission, 'granted'> | null>(null);
@@ -131,6 +134,8 @@ export function GlobalPushToTalk({ bottomOffset }: { bottomOffset: number }) {
       : recording
         ? t({ zh: '在听…松开发给你的 Agent', en: 'Listening… release to send to your Agent' })
         : null;
+  // Stays mounted, so a hold that is still going on keeps its recorder and timers.
+  if (!onTabHome && phase === 'idle' && !explain) return null;
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: bottomOffset }]}>
       {explain ? (

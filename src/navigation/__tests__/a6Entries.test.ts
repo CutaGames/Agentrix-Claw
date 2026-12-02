@@ -70,10 +70,11 @@ describe('the pages hand off to the web and write nothing', () => {
     expect(schedule).toContain('useReadAgainOnFocus(');
   });
 
-  it('带入与备份 makes no request and opens the web page', () => {
+  it('带入与备份 itself makes no request and opens the web page; pasted text goes through the paste card (F-13)', () => {
     expect(importScreen).toContain("getZoneWebUrl('my', 'import')");
     expect(importScreen).not.toMatch(/fetch\(|apiFetch|transport|\.request\(/);
     expect(importScreen).toContain("navigation.navigate('MemoryManagement')");
+    expect(importScreen).toContain('<MyImportPasteCard webUrl={webUrl} />');
   });
 
   it('the import words say confirm-before-write, no sign-in to ChatGPT or Claude, and undo', () => {

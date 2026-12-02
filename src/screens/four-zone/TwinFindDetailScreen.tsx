@@ -26,6 +26,7 @@ import { TWIN_FIND_MEET_ENABLED, TwinFindError } from '../../services/twinFind';
 import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
 import type { TwinHuddleStartPreset } from '../../services/twinHuddleView';
 import { mobileTwinFindClient } from '../../services/twinFindSession';
+import { twinRelinkConfirmWords } from '../../services/twinRelinkWords';
 import { twinAskWhenWords } from '../../services/twinAskView';
 import {
   TWIN_FIND_ASKER_WORDS,
@@ -327,6 +328,14 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
   const forward = (target: string): void => {
     Share.share({ message: t(twinFindShareWords(target)) }).catch((): void => undefined);
   };
+  // QA-7: the old link stops working at once, so ask first.
+  const askRelink = (): void => {
+    const words = twinRelinkConfirmWords(null);
+    Alert.alert(t(words.title), t(words.body), [
+      { text: t(words.keep), style: 'cancel' },
+      { text: t(words.go), style: 'destructive', onPress: () => relink.mutate() },
+    ]);
+  };
   const confirmWithdraw = (): void => {
     Alert.alert(
       t({ en: 'Take this introduction back?', zh: '撤回这次介绍？' }),
@@ -356,7 +365,7 @@ function BridgePart({ view, onView, onFail, onProblem }: PartProps<TwinFindBridg
             </>
           ) : null}
           {view.canRelink && !link ? (
-            <TouchableOpacity style={[styles.secondary, busy && styles.dim]} onPress={() => relink.mutate()} disabled={busy} accessibilityRole="button" testID="twin-find-relink">
+            <TouchableOpacity style={[styles.secondary, busy && styles.dim]} onPress={askRelink} disabled={busy} accessibilityRole="button" testID="twin-find-relink">
               <Text style={styles.secondaryText}>{t({ en: 'Make a new link', zh: '换一条新链接' })}</Text>
             </TouchableOpacity>
           ) : null}

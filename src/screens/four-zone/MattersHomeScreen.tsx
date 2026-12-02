@@ -55,8 +55,8 @@ import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { TWIN_WAITING_QUERY_KEYS, useTwinWaiting } from './useTwinWaiting';
 import { TWIN_HUDDLE_ENABLED, TwinHuddleError } from '../../services/twinHuddle';
 import { twinHuddleRowWords } from '../../services/twinHuddleView';
-import { TWIN_ASK_TOPIC_LABELS_V0 } from '../../../shared/types/twin-ask';
 import { TWIN_ASK_ENABLED, TwinAskError } from '../../services/twinAsk';
+import { twinAskCardTitleWords } from '../../services/twinAskView';
 import { isSafeTwinAgentId } from '../../services/twinStatus';
 import { getBuyerOrderWebUrl, getSellerOrderWebUrl, getTwinWebUrl, isOrderRef } from '../../services/webHandoff';
 import { INTRODUCTION_LANDING_COPY, resolveIntroductionLanding } from '../../services/introductionLanding';
@@ -574,7 +574,7 @@ export function MattersHomeScreen() {
                   : plan
                   ? t(twinHuddleRowWords(plan))
                   : ask
-                  ? `${t(TWIN_ASK_TOPIC_LABELS_V0[ask.topic])} · ${ask.question}`
+                  ? t(twinAskCardTitleWords(ask))
                   : item.title || (item.kind === 'twin_lead' ? t({ en: '(no message)', zh: '（没写留言）' }) : t({ en: '(no text)', zh: '（无内容）' }))}
               </Text>
               {card

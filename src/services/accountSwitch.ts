@@ -48,13 +48,25 @@ export function watchAccountChanges<S extends AccountSnapshot>(store: AccountSto
  * What App.tsx forgets: the query cache; the tab counts and the local notice list kept on the phone; and which of the
  * previous account's Agents was picked on screen (an id the next account does not own). The push token stays: it
  * belongs to the phone.
+ *
+ * F-11 (FR-30 ①): also the shared mirror of the last conversation (conversationStore.ts, kept in the module, not in the
+ * query cache), which the pet ball's bubble shows straight away, and a draft the bubble handed to the chat but the chat
+ * had not picked up yet (it could be sent as the next account).
  */
 export function forgetPreviousAccount(deps: {
   queryClient: { clear(): void };
   notifications: { setState(partial: { notifications: never[]; unreadCount: number; approvalCount: number }): void };
   agentSelection: { getState(): { clearSelection(): void } };
+  conversation: { clear(): void; dropPrefill(): void };
 }): void {
   deps.queryClient.clear();
   deps.notifications.setState({ notifications: [], unreadCount: 0, approvalCount: 0 });
   deps.agentSelection.getState().clearSelection();
+  deps.conversation.clear();
+  deps.conversation.dropPrefill();
+}
+
+/** The conversation mirror as `forgetPreviousAccount` takes it. */
+export function conversationMirror(store: { clearConversation(): void; setPendingPrefill(prefill: null): void }): { clear(): void; dropPrefill(): void } {
+  return { clear: () => store.clearConversation(), dropPrefill: () => store.setPendingPrefill(null) };
 }

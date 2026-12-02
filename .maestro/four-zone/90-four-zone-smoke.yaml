@@ -73,6 +73,14 @@ appId: app.agentrix.claw
     timeout: 10000
 - takeScreenshot: "90-twin"
 # With no twin yet the other pages are folded under 其他功能 (T7 r1, 10-16); open it when it is there.
+# Build 560 (DESK-50): the 和朋友一起 / 转介 cards above it push it below the first screen, and `when: visible`
+# only sees what is on screen, so scroll to it first.
+- scrollUntilVisible:
+    element:
+      id: "twin-home-more"
+    direction: DOWN
+    timeout: 10000
+    optional: true
 - runFlow:
     when:
       visible:
@@ -80,9 +88,12 @@ appId: app.agentrix.claw
     commands:
       - tapOn:
           id: "twin-home-more"
-# Present in both states once 其他功能 is open; the share button is never tapped in a smoke run.
-- assertVisible:
-    id: "twin-open-status"
+# Present in both states once 其他功能 is open (it opens below the toggle); the share button is never tapped in a smoke run.
+- scrollUntilVisible:
+    element:
+      id: "twin-open-status"
+    direction: DOWN
+    timeout: 10000
 - takeScreenshot: "90-twin-entries"
 # ── T5–T7 read-only pages under 分身 (L3). Opened the owner's way, from the
 # 分身 rows. Only reads: no stop, unpublish, narrow, revoke, hide, deliver.

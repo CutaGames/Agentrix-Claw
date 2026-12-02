@@ -18,7 +18,7 @@ import {
   type TwinHuddleFillInviteItemV0,
   type TwinHuddleFillViewV0,
 } from '../../shared/types/twin-huddle-fill';
-import { TWIN_HUDDLE_KIND_LABELS_V0, type TwinHuddleListItemV0 } from '../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_KIND_PHRASES_V0, type TwinHuddleListItemV0 } from '../../shared/types/twin-huddle';
 import type { TwinHuddleSeriesListItemV0 } from '../../shared/types/twin-huddle-series';
 import { TWIN_HUDDLE_MONEY_LIMITS_V0, twinHuddleMoneyPhraseV0, type TwinHuddleMoneyKindV0, type TwinHuddleMoneyViewV0 } from '../../shared/types/twin-huddle-money';
 import { TWIN_HUDDLE_FILL_INVITE_COPY, twinHuddleFillStartWords } from './twinHuddleFill';
@@ -153,7 +153,7 @@ export function twinPagesWaiting(lists: TwinWaitingLists): TwinPage[] {
 
 /** A weekly plan to join: what it is and when, then 「等你决定加不加入」, the words its row on the list has. */
 export function twinSeriesCard(item: TwinHuddleSeriesListItemV0, now: Date): TwinWaitingCard {
-  const kind = TWIN_HUDDLE_KIND_LABELS_V0[item.kind];
+  const kind = TWIN_HUDDLE_KIND_PHRASES_V0[item.kind];
   const weekly = twinHuddleSeriesWeeklyWords(item.first);
   return {
     title: { en: `${kind.en} · ${weekly.en}`, zh: `${kind.zh} · ${weekly.zh}` },
@@ -172,7 +172,7 @@ export function twinFindCard(item: TwinFindListItemV0): TwinWaitingCard | null {
 
 /** An invitation to be brought along: no name for the friend (the list does not carry one), what and when, and what it waits for. */
 export function twinFillInviteCard(item: TwinHuddleFillInviteItemV0, now: Date): TwinWaitingCard {
-  const kind = TWIN_HUDDLE_KIND_LABELS_V0[item.kind];
+  const kind = TWIN_HUDDLE_KIND_PHRASES_V0[item.kind];
   const when = twinHuddleFillStartWords(item.startAt, now);
   return {
     title: TWIN_HUDDLE_FILL_FIXED_PHRASES_V0.askBrought,

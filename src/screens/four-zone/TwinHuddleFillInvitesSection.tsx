@@ -9,7 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
-import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_KIND_PHRASES_V0 } from '../../../shared/types/twin-huddle';
 import { TWIN_HUDDLE_FILL_INVITE_COPY, twinHuddleFillStartWords } from '../../services/twinHuddleFill';
 import { twinHuddleFillInvitesQuery } from './twinWaitingQueries';
 
@@ -28,7 +28,7 @@ export function TwinHuddleFillInvitesSection() {
     <View style={styles.section} testID="twin-huddle-fill-invites">
       <Text style={styles.heading}>{t({ en: 'Friends who would like to bring you', zh: '有人带你去' })}</Text>
       {invites.data.map((item) => {
-        const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[item.kind]);
+        const kind = t(TWIN_HUDDLE_KIND_PHRASES_V0[item.kind]);
         const when = t(twinHuddleFillStartWords(item.startAt, now));
         return (
           <TouchableOpacity

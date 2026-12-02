@@ -42,6 +42,8 @@ export function TwinQrScreen() {
   // C-86 #2: a scanned, confirmed, cancelled or expired code is not shown any more: it cannot be scanned again.
   const [exchangeState, setExchangeState] = React.useState<CardExchangeShownStateV1 | null>(null);
   const codeUsed = exchangeRef !== null && exchangeState !== null && exchangeState !== 'open';
+  // QA-16 ②: the swap code is a one-time code, not the twin card's own code, and a screen reader says which.
+  const qrLabel = exchangeRef ? (lang === 'zh' ? '交换名片的一次性码' : 'One-time code to swap cards') : lang === 'zh' ? '分身名片二维码' : 'QR code for your twin card';
 
   return (
     <View style={[styles.screen, { paddingTop: SCREEN_TOP_PADDING + edges.paddingTop, paddingBottom: edges.paddingBottom }]} testID="twin-qr-screen">
@@ -64,7 +66,7 @@ export function TwinQrScreen() {
       {params.headline ? <Text style={styles.headline}>{params.headline}</Text> : null}
       {codeUsed ? null : (
         <>
-          <View style={styles.qr} accessible accessibilityLabel={lang === 'zh' ? '分身名片二维码' : 'QR code for your twin card'} testID="twin-qr-code">
+          <View style={styles.qr} accessible accessibilityLabel={qrLabel} testID="twin-qr-code">
             {link ? <QRCode value={link} size={236} /> : <Text style={styles.missing}>{lang === 'zh' ? '分身还没公开，暂时没有二维码。' : 'Your twin is not public yet, so there is no code to show.'}</Text>}
           </View>
           <Text style={styles.scan}>

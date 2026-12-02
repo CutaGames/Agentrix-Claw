@@ -12,8 +12,8 @@ jest.mock('../api', () => ({ apiFetch: async () => [] }));
 
 import { needsYouCount, opensTwinAsk, parseServerNotifications } from '../serverNotifications';
 import { buildMattersPending, mattersDueLabel } from '../mattersPending';
-import { twinAskListInOrder, twinAsksWaitingForMe, twinAsksWaitingWords } from '../twinAskView';
-import { TWIN_ASK_TOPIC_LABELS_V0, type TwinAskListItemV0 } from '../../../shared/types/twin-ask';
+import { twinAskCardTitleWords, twinAskListInOrder, twinAsksWaitingForMe, twinAsksWaitingWords } from '../twinAskView';
+import { TWIN_ASK_TOPIC_LABELS_V0, decodeTwinAskListV0, type TwinAskListItemV0 } from '../../../shared/types/twin-ask';
 import type { TwinHuddleListItemV0 } from '../../../shared/types/twin-huddle';
 
 const read = (relative: string) => fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
@@ -71,6 +71,25 @@ describe('a friend\'s question waiting for my answer', () => {
   it('names the card from the question: 「吃喝 · 附近哪家面馆好吃？」', () => {
     const one = ask();
     expect(`${TWIN_ASK_TOPIC_LABELS_V0[one.topic].zh} · ${one.question}`).toBe('吃喝 · 附近哪家面馆好吃？');
+    expect(twinAskCardTitleWords(one)).toEqual({ zh: '吃喝 · 附近哪家面馆好吃？', en: `${TWIN_ASK_TOPIC_LABELS_V0[one.topic].en} · 附近哪家面馆好吃？` });
+  });
+
+  // QA-8 (12-01): the huddle cards say who («QATwinB约你吃饭»); this one now does too, like the detail page's header.
+  it('says who asked when the list row has the name; an asker row, no name or a blank one stays as before', () => {
+    expect(twinAskCardTitleWords(ask({ askerName: 'QATwinB' })).zh).toBe('QATwinB问你 · 吃喝 · 附近哪家面馆好吃？');
+    expect(twinAskCardTitleWords(ask({ askerName: ' QATwinB ' })).en).toBe(`QATwinB asked you · ${TWIN_ASK_TOPIC_LABELS_V0.food.en} · 附近哪家面馆好吃？`);
+    for (const row of [ask({ askerName: '' }), ask({ askerName: '  ' }), ask({ role: 'asker', askerName: 'QATwinB' }), ask()]) {
+      expect(twinAskCardTitleWords(row).zh).toBe('吃喝 · 附近哪家面馆好吃？');
+    }
+  });
+
+  it('the shared list decoder keeps the name on an invited row only, and old rows without it still read', () => {
+    const row = { id: 'a-1', role: 'invited', status: 'open', topic: 'food', question: 'q', createdAt: '2026-11-22T06:07:00.000Z', endsAt: '2026-11-23T04:07:00.000Z', answered: null, people: null, needsMe: true };
+    expect(decodeTwinAskListV0({ items: [row] })?.[0]).not.toHaveProperty('askerName');
+    expect(decodeTwinAskListV0({ items: [{ ...row, askerName: 'QATwinB' }] })?.[0]).toMatchObject({ askerName: 'QATwinB' });
+    expect(decodeTwinAskListV0({ items: [{ ...row, role: 'asker', needsMe: false, answered: 0, people: 1, askerName: 'QATwinB' }] })?.[0]).not.toHaveProperty('askerName');
+    // A name that is not text makes the row unreadable, like the huddle list's initiatorName.
+    expect(decodeTwinAskListV0({ items: [{ ...row, askerName: 7 }] })).toBeNull();
   });
 
   it('counts on the 需要你 tab whether or not its notice was read, and once', () => {
@@ -124,7 +143,7 @@ describe('where it shows', () => {
     // FIX-6 (12-01): a pull collects its reads so the spinner stops when they finish.
     expect(matters).toContain('if (TWIN_ASK_ENABLED) reads.push(asks.refetch());');
     expect(matters).toContain("(asks.isLoading && asks.fetchStatus !== 'idle')");
-    expect(matters).toContain(': ask\n                  ? `${t(TWIN_ASK_TOPIC_LABELS_V0[ask.topic])} · ${ask.question}`');
+    expect(matters).toContain(': ask\n                  ? t(twinAskCardTitleWords(ask))');
     expect(matters).toContain(
       "navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinAskDetail', params: { id, back: TWIN_BACK_TO_NEEDS_YOU }, initial: false } });",
     );

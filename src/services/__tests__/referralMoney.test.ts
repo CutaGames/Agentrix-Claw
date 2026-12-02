@@ -17,7 +17,7 @@ import {
   REFERRAL_SHARE_WORDS,
   REFERRAL_TEST_MODE_WORDS,
   formatShareBps,
-  receiptUtc,
+  receiptLocalTime,
   referralLinkedOrderWords,
   referralShareAgreedWords,
   referralShareFailureWords,
@@ -82,7 +82,18 @@ describe('the words are the web ones', () => {
       expect([reason, receiptClient.includes(`${reason}: { zh: '${words.zh}', en: '${words.en}' }`)]).toEqual([reason, true]);
     }
     expect([formatShareBps(500), formatShareBps(250), formatShareBps(1000)]).toEqual(['5%', '2.5%', '10%']);
-    expect(receiptUtc('2026-12-01T07:05:20.123Z')).toBe('2026-12-01 07:05 UTC');
+  });
+
+  // QA-21 (12-01, qa-android q2-a12-receipt): 「成立时间：2026-11-23 10:04 UTC」 while every other time on the phone is local.
+  it('the time the receipt started is the phone\'s local time, as 授权历史 writes it; the web page keeps UTC', () => {
+    const at = '2026-12-01T07:05:20.123Z';
+    const d = new Date(at);
+    const two = (n: number) => String(n).padStart(2, '0');
+    expect(receiptLocalTime(at)).toBe(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`);
+    expect(receiptLocalTime(at)).not.toContain('UTC');
+    expect(receiptLocalTime('not a time')).toBe('not a time');
+    expect(read('src/screens/four-zone/TwinReferralMoney.tsx')).toContain('{line(W.startedAt, receiptLocalTime(view.claims.activated_at))}');
+    expect(read('frontend/pages/introductions/receipt.tsx')).toContain("replace('T', ' ')} UTC`");
   });
 });
 

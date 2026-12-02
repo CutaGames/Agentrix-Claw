@@ -707,7 +707,7 @@ export const TWIN_FIND_UNVERIFIED_LABEL_V0 = { zh: '未验证', en: 'Unverified'
 /** 站内通知的标题（中文）和正文（英文）。只发站内，不推送到手机。 */
 export const TWIN_FIND_FIXED_PHRASES_V0 = {
   asked: { zh: '有朋友想请你帮忙找人', en: 'A friend is asking whether you know someone.' },
-  intro: { zh: '有朋友想把你介绍给他的朋友，等你点头', en: 'A friend would like to introduce you to a friend of theirs. It is up to you.' },
+  intro: { zh: '有朋友想把你介绍给一位朋友，等你点头', en: 'A friend would like to introduce you to a friend of theirs. It is up to you.' },
   /** 找对象时代替上面两句：不说是找人、介绍人，更不带话题。列表里别人的找对象问题也只写第一句。 */
   askedQuiet: { zh: '有朋友想请你帮个忙', en: 'A friend is asking you for a favour.' },
   introQuiet: { zh: '有朋友想请你帮个忙，等你点头', en: 'A friend is asking you for a favour. It is up to you.' },

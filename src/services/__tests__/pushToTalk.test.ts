@@ -2,6 +2,7 @@ import {
   PTT_MIN_HOLD_MS,
   createPttController,
   globalPttEnabled,
+  globalPttOnTabHome,
   transcribePttRecording,
   type PttControllerDeps,
   type PttPhase,
@@ -221,5 +222,39 @@ describe('M2 voice first: said by voice, answered by voice; typed stays silent',
     expect(hook).toMatch(/if \(!\(duplexModeRef\.current \|\| autoSpeak \|\| readReplyAloudRef\.current\)\) return;/);
     expect(hook).toMatch(/const setReadReplyAloud = useCallback\(\(on: boolean\) => \{\s*readReplyAloudRef\.current = on;/);
     expect(hook).toMatch(/const stopSpeaking = useCallback\(\(\) => \{\s*readReplyAloudRef\.current = false;/);
+  });
+});
+
+// QA-3 ① (12-01, qa-android a11-invite / a13-ptt-jump): on a huddle the mic covered 「不行」, a tap opened the chat and the
+// half-marked answer was gone. The mic now shows only on a tab's first page.
+describe('the mic only on a tab first page', () => {
+  const root = (tab: string, stack?: { index?: number; routes: { name: string }[] }) => ({
+    index: 0,
+    routes: [{ name: 'Main', state: { index: 0, routes: [{ name: tab, ...(stack ? { state: stack } : {}) }] } }],
+  });
+  it('shows on 需要你, 分身 and 我的 first pages, also before their stacks are built', () => {
+    expect(globalPttOnTabHome(root('Matters', { index: 0, routes: [{ name: 'MattersHome' }] }))).toBe(true);
+    expect(globalPttOnTabHome(root('Twin', { index: 0, routes: [{ name: 'TwinHome' }] }))).toBe(true);
+    expect(globalPttOnTabHome(root('My', { index: 0, routes: [{ name: 'MyHome' }] }))).toBe(true);
+    expect(globalPttOnTabHome(root('Twin'))).toBe(true);
+    expect(globalPttOnTabHome(undefined)).toBe(true);
+    expect(globalPttOnTabHome({ index: 0, routes: [{ name: 'Main' }] })).toBe(true);
+  });
+  it('steps aside on a page opened from them, also one alone in its stack (a push or a link straight to it)', () => {
+    expect(globalPttOnTabHome(root('Matters', { index: 1, routes: [{ name: 'MattersHome' }, { name: 'TwinHuddleDetail' }] }))).toBe(false);
+    expect(globalPttOnTabHome(root('Twin', { index: 0, routes: [{ name: 'TwinReferrals' }] }))).toBe(false);
+    expect(globalPttOnTabHome(root('My', { routes: [{ name: 'MyHome' }, { name: 'Appearance' }] }))).toBe(false);
+    // Back on the first page it is there again.
+    expect(globalPttOnTabHome(root('Matters', { index: 0, routes: [{ name: 'MattersHome' }, { name: 'TwinHuddleDetail' }] }))).toBe(true);
+  });
+  it('a tab with no first page listed (the hidden legacy ones) keeps the mic as before', () => {
+    expect(globalPttOnTabHome(root('Me', { index: 1, routes: [{ name: 'Profile' }, { name: 'Settings' }] }))).toBe(true);
+  });
+  it('the button reads it from the navigation state and stays mounted while a hold is still going on', () => {
+    const fs = require('fs') as typeof import('fs');
+    const path = require('path') as typeof import('path');
+    const source = fs.readFileSync(path.resolve(__dirname, '..', '..', 'components/GlobalPushToTalk.tsx'), 'utf8');
+    expect(source).toMatch(/const onTabHome = useNavigationState\(globalPttOnTabHome\);/);
+    expect(source).toMatch(/if \(!onTabHome && phase === 'idle' && !explain\) return null;\s*return \(/);
   });
 });

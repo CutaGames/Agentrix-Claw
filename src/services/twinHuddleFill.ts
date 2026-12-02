@@ -9,7 +9,7 @@
  */
 import type { HttpResponseV1, HttpTransportV1 } from '../../shared/client/transport';
 import type { IntroductionNeedRegionV1 } from '../../shared/types/introduction';
-import { TWIN_HUDDLE_ID_PATTERN_V0, TWIN_HUDDLE_KIND_LABELS_V0, type TwinHuddleReasonCodeV0 } from '../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_ID_PATTERN_V0, TWIN_HUDDLE_KIND_PHRASES_V0, type TwinHuddleReasonCodeV0 } from '../../shared/types/twin-huddle';
 import {
   TWIN_HUDDLE_FILL_CONFLICT_CODES_V0,
   decodeTwinHuddleFillAnswerV0,
@@ -169,7 +169,7 @@ export function twinHuddleFillShareWords(url: string): Words {
 
 /** "Sam would like to bring you along: Meal". */
 export function twinHuddleFillInviteTitleWords(invite: Pick<TwinHuddleFillInviteV0, 'bridgeName' | 'kind'>): Words {
-  const kind = TWIN_HUDDLE_KIND_LABELS_V0[invite.kind];
+  const kind = TWIN_HUDDLE_KIND_PHRASES_V0[invite.kind];
   const name = invite.bridgeName.trim();
   if (!name) return { en: `A friend would like to bring you along: ${kind.en}`, zh: `一位朋友想带你一起去：${kind.zh}` };
   return { en: `${name} would like to bring you along: ${kind.en}`, zh: `${name}想带你一起去：${kind.zh}` };

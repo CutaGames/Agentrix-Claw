@@ -13,7 +13,7 @@ import { twinHuddleListQuery } from './twinHuddleListQuery';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
-import { TWIN_HUDDLE_BUDGET_LABELS_V0, TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_BUDGET_LABELS_V0, TWIN_HUDDLE_KIND_PHRASES_V0 } from '../../../shared/types/twin-huddle';
 import {
   TWIN_HUDDLE_SERIES_LIMITS_V0,
   type TwinHuddleSeriesInitiatorViewV0,
@@ -100,7 +100,7 @@ export function TwinHuddleSeriesDetailScreen() {
 
   const view = series.data;
   const now = new Date();
-  const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]);
+  const kind = t(TWIN_HUDDLE_KIND_PHRASES_V0[view.details.kind]);
   const part = { now, styles, busy: change.isPending, run: change.mutate };
   const initiator = twinPersonNameV0(view.role === 'member' ? view.initiatorName : '', TWIN_PERSON_A_FRIEND_V0);
 
@@ -110,7 +110,7 @@ export function TwinHuddleSeriesDetailScreen() {
         {view.role === 'initiator'
           ? t({ en: `${kind} every week · you started it`, zh: `每周${kind} · 我发起的` })
           : view.myState === 'joined'
-          ? t(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]))
+          ? t(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_PHRASES_V0[view.details.kind]))
           : t({ en: `${initiator.en} would like a weekly ${kind} with you`, zh: `${initiator.zh}想每周固定约你${kind}` })}
       </Text>
       <View style={styles.card}>

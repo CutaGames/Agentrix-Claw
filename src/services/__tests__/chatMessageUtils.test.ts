@@ -12,7 +12,13 @@ import {
   getCopyableMessageText,
   stripInlineMarkdown,
   buildDisplayMessageText,
+  readablePlanText,
+  chatModelUnavailable,
+  CHAT_STILL_WAITING_AFTER_MS,
+  CHAT_STILL_WAITING_TEXT,
 } from '../../screens/agent/chatMessage.utils';
+import * as fs from 'fs';
+import * as path from 'path';
 
 describe('dedupeUrls', () => {
   it('removes exact duplicates', () => {
@@ -122,5 +128,83 @@ describe('buildDisplayMessageText', () => {
   });
   it('keeps URL-free plain text intact', () => {
     expect(buildDisplayMessageText('simple')).toBe('simple');
+  });
+});
+
+// QA-24 (12-01, qa-android q2-a32-chat-error): about 80 s of 「...」 before 「AI 暂时用不了」 with the pool out of accounts.
+describe('waiting for an answer the model pool cannot give', () => {
+  it('a stream error that says no model can answer is not asked again; a network drop or anything else is', () => {
+    for (const said of [
+      '503 No available accounts: no available accounts',
+      'HTTP 503',
+      'Service Unavailable',
+      'Payment required (402): You have reached the limit for overages',
+      'rate limit reached',
+      '429 Too Many Requests',
+      'The model is currently unavailable',
+      'upstream overloaded',
+    ]) {
+      expect([said, chatModelUnavailable(said)]).toEqual([said, true]);
+    }
+    for (const said of ['Stream error', 'HTTP 500', 'Network request failed', 'Failed to start stream', '', null, undefined, 'HTTP 401']) {
+      expect([said, chatModelUnavailable(said)]).toEqual([said, false]);
+    }
+  });
+
+  it('the chat skips the second try only then, and 「...」 becomes a sentence after 15 seconds with no word', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../screens/agent/AgentChatScreen.tsx'), 'utf8');
+    expect(source).toMatch(/proxyFailureMessage = chatFailureText\(err, language\);\s*modelUnavailable = chatModelUnavailable\(err\);/);
+    expect(source).toMatch(/if \(!streamSucceeded && !modelUnavailable\) \{\s*if \(instanceId\) \{\s*try \{\s*const proxyResult = await sendAgentMessage\(/);
+    expect(source).toContain("const bubbleText = buildDisplayMessageText(shownContent) || (item.streaming ? (waitingLong ? t(CHAT_STILL_WAITING_TEXT) : '...') : '');");
+    expect(source).toContain('const waitingForFirstWord = !isUser && !!item.streaming && !item.content;');
+    expect(CHAT_STILL_WAITING_AFTER_MS).toBe(15_000);
+    expect(CHAT_STILL_WAITING_TEXT.zh).toBe('还在等回答，可能要多等一会儿。');
+  });
+});
+
+// QA-3 ② (12-01, qa-android a13-ptt-jump): a desktop Plan-mode answer showed on the phone as raw JSON.
+describe('readablePlanText', () => {
+  const plan = {
+    goal: '将下载文件夹中的文件按类型整理',
+    reasoning: '先看有哪些文件，再按扩展名分到子文件夹。',
+    steps: [
+      { id: 'step_1', description: '列出下载文件夹里的文件', toolName: 'desktop_list_directory', toolParams: { path: '~/Downloads' } },
+      { id: 'step_2', description: '按扩展名建子文件夹并移动文件', toolName: 'desktop_run_command', toolParams: { command: 'mkdir -p ~/Downloads/{images,docs}' } },
+    ],
+  };
+  const listZh = ['计划：将下载文件夹中的文件按类型整理', '先看有哪些文件，再按扩展名分到子文件夹。', '1. 列出下载文件夹里的文件', '2. 按扩展名建子文件夹并移动文件'].join('\n');
+
+  it('reads a bare plan (no code fence) as a list, with no JSON and no tool names', () => {
+    const out = readablePlanText(JSON.stringify(plan), 'zh');
+    expect(out).toBe(listZh);
+    expect(out).not.toMatch(/[{}]|"goal"|desktop_run_command|step_1/);
+  });
+
+  it('keeps what the model said around the plan, fenced or not, and writes English when the App is in English', () => {
+    const fenced = `好的，计划如下：\n\`\`\`json\n${JSON.stringify(plan, null, 2)}\n\`\`\`\n批准以后我再动手。`;
+    expect(readablePlanText(fenced, 'zh')).toBe(`好的，计划如下：\n\n${listZh}\n\n批准以后我再动手。`);
+    expect(readablePlanText(`Here it is: ${JSON.stringify(plan)}`, 'en')).toBe(
+      ['Here it is:', '', 'Plan: 将下载文件夹中的文件按类型整理', '先看有哪些文件，再按扩展名分到子文件夹。', '1. 列出下载文件夹里的文件', '2. 按扩展名建子文件夹并移动文件'].join('\n'),
+    );
+  });
+
+  it('leaves the answer alone when it is not clearly a plan', () => {
+    const cases = [
+      '今天星期二。',
+      JSON.stringify({ goal: 'x', steps: [] }),
+      JSON.stringify({ goal: 'x', steps: [{ id: 'a' }] }),
+      JSON.stringify({ goal: 'x', steps: ['just a string'] }),
+      JSON.stringify({ goal: '', steps: [{ description: 'd' }] }),
+      JSON.stringify({ name: 'not a plan', items: [1, 2] }),
+      `{"goal": "half written", "steps": [{"description": "a"`,
+    ];
+    for (const text of cases) expect(readablePlanText(text, 'zh')).toBe(text);
+  });
+
+  it('the chat bubble and 「播放」 both go through it, for finished assistant answers only', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../screens/agent/AgentChatScreen.tsx'), 'utf8');
+    expect(source).toMatch(/const shownContent = isUser \|\| item\.streaming \? item\.content : readablePlanText\(item\.content \|\| '', language\);/);
+    expect(source).toMatch(/const bubbleText = buildDisplayMessageText\(shownContent\)/);
+    expect(source).toMatch(/const text = buildDisplayMessageText\(readablePlanText\(message\.content \|\| '', language\)\);/);
   });
 });

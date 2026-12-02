@@ -8,7 +8,24 @@ export function sovereigntyAccountId(
   resolvedId: string | null | undefined,
   active: { agentAccountId?: string | null; metadata?: { agentAccountId?: string | null } | null } | null | undefined,
 ): string | undefined {
-  for (const candidate of [routeId, resolvedId, active?.agentAccountId, active?.metadata?.agentAccountId]) {
+  // QA-15 ② (12-01): the Agent the app is using comes before the overview's answer, so this page and 「分身 → 公开状态与急停」
+  // always show the same Agent.
+  for (const candidate of [routeId, activeSovereigntyAccountId(active), resolvedId]) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * The Agent account the app is using, or undefined. QA-15 ② (12-01): the overview the page used to ask first
+ * (GET /v1/pet-earnings/onchain/mandates) makes a whole new Agent named after the pet (「Aira」) when the pet has none
+ * bound, so opening 「权限与急停」 once gave a staging account a second Agent, and the page then showed and changed that one.
+ * The page asks the overview only when the app has no Agent account of its own.
+ */
+export function activeSovereigntyAccountId(
+  active: { agentAccountId?: string | null; metadata?: { agentAccountId?: string | null } | null } | null | undefined,
+): string | undefined {
+  for (const candidate of [active?.agentAccountId, active?.metadata?.agentAccountId]) {
     if (typeof candidate === 'string' && candidate.trim() !== '') return candidate;
   }
   return undefined;

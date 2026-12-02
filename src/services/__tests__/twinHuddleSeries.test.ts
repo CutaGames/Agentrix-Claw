@@ -340,7 +340,7 @@ describe('weekly plans on the phone: a friend who joined (M-44)', () => {
   });
 
   it('puts it on the friend\'s page: the title, who started it, the weeks with what each waits for, and the way to the plan', () => {
-    expect(screen).toContain("? t(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_LABELS_V0[view.details.kind]))");
+    expect(screen).toContain("? t(twinHuddleSeriesJoinedTitleWords(TWIN_HUDDLE_KIND_PHRASES_V0[view.details.kind]))");
     expect(screen).toContain("view.myState === 'joined' ? <Text style={styles.muted}>{t({ en: `Started by ${organizer.en}`, zh: `发起人：${organizer.zh}` })}</Text> : null");
     expect(screen).toContain('const weeks = view.runs ?? [];');
     expect(screen).toContain('const plans = useInfiniteQuery({ ...twinHuddleListQuery, enabled: weeks.length > 0 });');

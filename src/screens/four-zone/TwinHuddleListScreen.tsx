@@ -10,7 +10,7 @@ import { useReadAgainOnFocus } from './useReadAgainOnFocus';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
-import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_KIND_PHRASES_V0 } from '../../../shared/types/twin-huddle';
 import { TWIN_HUDDLE_FILL_ENABLED } from '../../services/twinHuddleFill';
 import { TWIN_HUDDLE_SERIES_ENABLED } from '../../services/twinHuddleSeries';
 import { twinHuddleDayWords, twinHuddleFailureWords, twinHuddleStatusWords } from '../../services/twinHuddleView';
@@ -60,7 +60,7 @@ export function TwinHuddleListScreen() {
       ) : null}
       {items.map((item) => {
         const day = twinHuddleDayWords(new Date(item.createdAt), now);
-        const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[item.kind]);
+        const kind = t(TWIN_HUDDLE_KIND_PHRASES_V0[item.kind]);
         const side = t(item.role === 'initiator' ? { en: 'You started it', zh: '我发起的' } : { en: 'You were invited', zh: '约我的' });
         return (
           <TouchableOpacity

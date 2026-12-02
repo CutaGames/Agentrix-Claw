@@ -190,6 +190,12 @@ export function handleMobilePushResponse(input: {
   navigator: MobilePushNavigator;
   canNavigate: boolean;
   fourZone?: boolean;
+  /**
+   * F-11 (FR-30 ③): the app is up and nobody is signed in (someone signed out). Such a tap is not kept: whoever signs
+   * in next may be someone else, and the push was for the account that left. A cold start (sign-in not restored yet)
+   * still keeps it.
+   */
+  nobodySignedIn?: boolean;
 }): MobilePushNavigation | FourZoneNavigation | null {
   const id = typeof input.notificationId === 'string' ? input.notificationId : '';
   if (id) {
@@ -200,6 +206,10 @@ export function handleMobilePushResponse(input: {
       const oldest = handledResponseIds.values().next().value;
       if (oldest !== undefined) handledResponseIds.delete(oldest);
     }
+  }
+  if (!input.canNavigate && input.nobodySignedIn === true) {
+    pending = null;
+    return null;
   }
   const target = resolveMobilePushNavigation(parseMobilePushData(input.data), { fourZone: input.fourZone });
   if (input.canNavigate && input.navigator.isReady()) {

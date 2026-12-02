@@ -27,6 +27,7 @@ import { TwinAskError } from '../../services/twinAsk';
 import { TWIN_ASK_DEVICE_PROOF_WORDS as PROOF, twinAskDeviceProof, twinAskDeviceProofOffered } from '../../services/twinAskDeviceProof';
 import { twinAskDeviceProofDeps, twinAskDeviceProofReadiness } from '../../services/twinAskDeviceProofSession';
 import { mobileTwinAskClient } from '../../services/twinAskSession';
+import { twinRelinkConfirmWords } from '../../services/twinRelinkWords';
 import { TwinTelegramForward } from './TwinTelegramForward';
 import {
   TWIN_ASK_CLOSED_WORDS,
@@ -145,6 +146,14 @@ function AskerPart({ view, now, onView, onFail }: PartProps<TwinAskAskerViewV0>)
   const forward = (url: string): void => {
     Share.share({ message: t(twinAskShareWords(url)) }).catch((): void => undefined);
   };
+  // QA-7: the old link stops working at once, so ask first.
+  const askRelink = (ref: string, label: string): void => {
+    const words = twinRelinkConfirmWords(label);
+    Alert.alert(t(words.title), t(words.body), [
+      { text: t(words.keep), style: 'cancel' },
+      { text: t(words.go), style: 'destructive', onPress: () => relink.mutate(ref) },
+    ]);
+  };
   const askClose = (): void => {
     Alert.alert(
       t({ en: 'End this question now?', zh: '现在结束这个问题？' }),
@@ -190,7 +199,7 @@ function AskerPart({ view, now, onView, onFail }: PartProps<TwinAskAskerViewV0>)
               <TouchableOpacity
                 style={[styles.smallButton, busy && styles.dim]}
                 disabled={busy}
-                onPress={() => relink.mutate(person.ref)}
+                onPress={() => askRelink(person.ref, person.label)}
                 accessibilityRole="button"
                 testID={`twin-ask-relink-${person.ref}`}
               >

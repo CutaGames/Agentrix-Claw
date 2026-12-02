@@ -59,7 +59,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StagingBadge } from './src/components/StagingBadge';
 import { SessionNoticeBanner } from './src/components/SessionNoticeBanner';
 import { onReconnect } from './src/services/connectivity';
-import { forgetPreviousAccount, watchAccountChanges } from './src/services/accountSwitch';
+import { conversationMirror, forgetPreviousAccount, watchAccountChanges } from './src/services/accountSwitch';
+import { clearConversation, setPendingPrefill } from './src/services/conversationStore';
 import { useMobileAgentSelectionStore } from './src/stores/mobileAgentSelectionStore';
 import { resolveLegacyPath } from './src/navigation/legacyRouteTable';
 import {
@@ -115,7 +116,14 @@ onReconnect(() => {
 });
 
 // C-105 #8: signing out or in as someone else forgets every cached answer, so the next account never sees the last one's.
-watchAccountChanges(useAuthStore, () => forgetPreviousAccount({ queryClient, notifications: useNotificationStore, agentSelection: useMobileAgentSelectionStore }));
+watchAccountChanges(useAuthStore, () =>
+  forgetPreviousAccount({
+    queryClient,
+    notifications: useNotificationStore,
+    agentSelection: useMobileAgentSelectionStore,
+    conversation: conversationMirror({ clearConversation, setPendingPrefill }),
+  }),
+);
 
 const isMaestroE2E = process.env.EXPO_PUBLIC_MAESTRO_E2E === '1';
 const isAgentFirstBuild = process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === 'true'
@@ -272,6 +280,7 @@ async function registerForPushNotifications(): Promise<string | null> {
 function AppNavigator() {
   const isInitialized = useAuthStore((s) => s.isInitialized);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const signedInUserId = useAuthStore((s) => (s.isAuthenticated ? s.user?.id ?? null : null));
   const token = useAuthStore((s) => s.token);
   const activeInstance = useAuthStore((s) => s.activeInstance);
   const notificationsEnabled = useSettingsStore((s) => s.notificationsEnabled);
@@ -627,9 +636,11 @@ function AppNavigator() {
   // Bind the current user to Sentry so subsequent crash reports are
   // scoped to them. We only send the opaque user id, never email or
   // wallet — see crashReport.ts beforeSend sanitization.
+  // F-11 (FR-30 ②): follows who is signed in, not only whether someone is, so signing in as another account without
+  // signing out first rebinds crash reports, analytics and purchases to the new one.
   useEffect(() => {
     if (skipStartupIntegrations) return;
-    const userId = isAuthenticated ? useAuthStore.getState().user?.id ?? null : null;
+    const userId = signedInUserId;
     setCrashUser(userId);
     setAnalyticsUser(userId);
     if (userId) {
@@ -637,7 +648,7 @@ function AppNavigator() {
     }
     // Also rebind RevenueCat so subsequent purchases attach to this account.
     void initIap(userId).then(() => setIapUser(userId));
-  }, [isAuthenticated, skipStartupIntegrations]);
+  }, [signedInUserId, skipStartupIntegrations]);
 
   useEffect(() => {
     if (skipStartupIntegrations) {
@@ -716,6 +727,8 @@ function AppNavigator() {
         data: response.notification.request.content.data,
         navigator,
         canNavigate: useAuthStore.getState().isAuthenticated,
+        // F-11 (FR-30 ③): a tap while signed out is not kept for whoever signs in next.
+        nobodySignedIn: useAuthStore.getState().isInitialized && !useAuthStore.getState().isAuthenticated,
         fourZone: isFourZoneBuild,
       });
     };

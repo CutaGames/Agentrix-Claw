@@ -455,6 +455,10 @@ import {
   getCopyableMessageText as _getCopyableMessageText,
   buildDisplayMessageText as _buildDisplayMessageText,
   stripInlineMarkdown as _stripInlineMarkdown,
+  readablePlanText,
+  chatModelUnavailable,
+  CHAT_STILL_WAITING_AFTER_MS,
+  CHAT_STILL_WAITING_TEXT,
 } from './chatMessage.utils';
 import { themedStyles } from '../../theme/useTheme';
 import { chatExecutionModeVisible } from '../../services/chatChrome';
@@ -636,10 +640,28 @@ const MessageBubble = React.memo(({
   onQuoteMessage?: (msg: Message) => void;
   onExportNote?: (msg: Message) => void;
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const isUser = item.role === 'user';
   const hasThoughts = item.thoughts && item.thoughts.length > 0;
-  const bubbleText = buildDisplayMessageText(item.content) || (item.streaming ? '...' : '');
+  // QA-3 ②: a finished answer that is a Plan-mode plan reads as a list, not raw JSON.
+  const shownContent = isUser || item.streaming ? item.content : readablePlanText(item.content || '', language);
+  // QA-24: an answer with nothing in it yet says so after a while, instead of 「...」 for as long as it takes.
+  const waitingForFirstWord = !isUser && !!item.streaming && !item.content;
+  const [waitingLong, setWaitingLong] = useState(false);
+  useEffect(() => {
+    if (!waitingForFirstWord) {
+      setWaitingLong(false);
+      return undefined;
+    }
+    const left = CHAT_STILL_WAITING_AFTER_MS - (Date.now() - item.createdAt);
+    if (left <= 0) {
+      setWaitingLong(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setWaitingLong(true), left);
+    return () => clearTimeout(timer);
+  }, [waitingForFirstWord, item.createdAt]);
+  const bubbleText = buildDisplayMessageText(shownContent) || (item.streaming ? (waitingLong ? t(CHAT_STILL_WAITING_TEXT) : '...') : '');
   const { imageUrls, audioUrls, videoUrls, fileUrls } = extractUrlsFromMessage(item.content || '');
   const canSpeak = !isUser && !!bubbleText && !item.streaming && !item.error;
   const isThisMessageSpeaking = speakingMessageId === item.id;
@@ -1899,10 +1921,10 @@ export function AgentChatScreen() {
   }, [voiceModeRequested, duplexModeRequested, voiceMode, duplexMode, instanceId, activeInstance, realtimeConnected, voicePhase, messages.length, token]);
 
   const handleSpeakMessage = useCallback((message: Message) => {
-    const text = buildDisplayMessageText(message.content);
+    const text = buildDisplayMessageText(readablePlanText(message.content || '', language));
     if (!text) return;
     speakMessageText(text, message.id);
-  }, [speakMessageText]);
+  }, [speakMessageText, language]);
 
   // Build conversation history for Claude direct fallback
   const buildHistory = (msgs: Message[], newText: string) =>
@@ -2130,6 +2152,8 @@ export function AgentChatScreen() {
 
       let streamSucceeded = false;
       let proxyFailureMessage: string | null = null;
+      // QA-24: the server already said no model can answer, so asking again on the non-stream route only doubles the wait.
+      let modelUnavailable = false;
       const finishAssistantWithError = (message: string) => {
         resetVoicePhaseAfterResponse();
         enqueueStreamedSpeech('', true);
@@ -2544,6 +2568,7 @@ export function AgentChatScreen() {
             onDone: () => resolve(),
             onError: (err) => {
               proxyFailureMessage = chatFailureText(err, language);
+              modelUnavailable = chatModelUnavailable(err);
               resolve();
             },
           });
@@ -2553,7 +2578,7 @@ export function AgentChatScreen() {
 
       if (responseInterruptedRef.current) return;
 
-      if (!streamSucceeded) {
+      if (!streamSucceeded && !modelUnavailable) {
         if (instanceId) {
           try {
             const proxyResult = await sendAgentMessage(instanceId, outgoingText, sessionIdRef.current, proxyModelId, buildCompanionChatContext('mobile'));

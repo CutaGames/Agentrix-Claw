@@ -59,6 +59,7 @@ import { OWNER_GOALS_ENABLED } from '../../services/ownerGoals';
 import { TwinPassportVisitors } from './TwinPassportVisitors';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
+import { agentTitleName } from '../../utils/agentDisplayName';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import type { AgentPassportFact, PassportFactTone } from '../../../shared/types/agent-passport-card';
@@ -223,7 +224,8 @@ export function TwinPassportScreen() {
       ) : null}
 
       <View style={[styles.passport, { backgroundColor: card.theme.bg[1], borderColor: card.theme.line }]} testID="twin-passport-card">
-        <Text style={[styles.passportName, { color: card.theme.ink }]}>{card.name}</Text>
+        {/* QA-14: the server's default 「My Agent」 reads in the app language, as the 伙伴 title does; a chosen name stays. */}
+        <Text style={[styles.passportName, { color: card.theme.ink }]}>{agentTitleName(card.name, t)}</Text>
         <Text style={[styles.passportNumber, { color: card.theme.accent }]}>{card.number}</Text>
         <Text style={[styles.passportHero, { color: card.theme.ink }]}>{card.hero[lang]}</Text>
         <Text style={[styles.passportMeta, { color: card.theme.inkMuted }]}>{stampedLine}</Text>

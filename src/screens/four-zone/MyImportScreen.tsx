@@ -1,9 +1,9 @@
 /**
  * MyImportScreen — 我的 → 带入与备份 (A6, IOS-5; catalog `my/import`, web `/agents/:id/portability` through `/go/my/import`).
- * The way in for "bring your memory over": what it is, what will and will not happen, and a button to the web page that does
- * it. Uploading, the preview and the confirmation stay on the web (the web page is about 3000 lines of rules, decoders and
- * receipts; a second copy on the phone would drift from it). What is already in memory is on the 记忆 page, one tap away.
- * No request is made from this screen.
+ * The way in for "bring your memory over": what it is, what will and will not happen, pasted text brought in right here
+ * (MyImportPasteCard, F-13: preview, tick, write, through services/memoryBringIn.ts), and a button to the web page for
+ * files, other sources and undo. What is already in memory is on the 记忆 page, one tap away.
+ * This screen itself makes no request; the paste card does.
  */
 import React from 'react';
 import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -13,6 +13,7 @@ import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getZoneWebUrl } from '../../services/webHandoff';
 import { MY_IMPORT_STEPS, MY_IMPORT_PROMISES } from '../../services/myImportWords';
+import { MyImportPasteCard } from './MyImportPasteCard';
 
 export function MyImportScreen() {
   const { t } = useI18n();
@@ -42,6 +43,8 @@ export function MyImportScreen() {
           </Text>
         ))}
       </View>
+      {/* F-13 (FR-39): paste text and bring it in here; files and other sources stay on the web. */}
+      <MyImportPasteCard webUrl={webUrl} />
       {webUrl ? (
         <TouchableOpacity style={styles.primary} onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" testID="my-import-web">
           <Text style={styles.primaryText}>{t({ en: 'Bring it over on the web', zh: '到网页上带入' })}</Text>

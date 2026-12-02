@@ -7,7 +7,7 @@
 import {
   TWIN_HUDDLE_DIET_LABELS_V0,
   TWIN_HUDDLE_DIET_TAGS_V0,
-  TWIN_HUDDLE_KIND_LABELS_V0,
+  TWIN_HUDDLE_KIND_PHRASES_V0,
   TWIN_HUDDLE_LIMITS_V0,
   decodeTwinHuddleRequestV0,
   twinHuddleCandidatesValidV0,
@@ -246,7 +246,7 @@ export function twinHuddleStatusWords(item: Pick<TwinHuddleListItemV0, 'role' | 
 
 /** A plan's line in 「待我处理」: an invited plan says who started it, as its page title does (M-36). */
 export function twinHuddleRowWords(item: Pick<TwinHuddleListItemV0, 'role' | 'kind' | 'status' | 'needsMe' | 'initiatorName'>): TwinHuddleWords {
-  const kind = TWIN_HUDDLE_KIND_LABELS_V0[item.kind];
+  const kind = TWIN_HUDDLE_KIND_PHRASES_V0[item.kind];
   const status = twinHuddleStatusWords(item);
   if (item.role !== 'invited') return { en: `${kind.en} · ${status.en}`, zh: `${kind.zh} · ${status.zh}` };
   const who = twinPersonNameV0(item.initiatorName, TWIN_PERSON_A_FRIEND_V0);

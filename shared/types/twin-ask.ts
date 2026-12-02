@@ -795,6 +795,11 @@ export interface TwinAskListItemV0 {
   people: number | null;
   /** 被问的人：还在等我回答。 */
   needsMe: boolean;
+  /**
+   * 只在被问的人这一行：谁问的，同详情页的 `askerName`（没有是空串，拼进句子先经过 `twinPersonNameV0`）。旧服务器不给。
+   * 和「约个时间」列表的 `initiatorName` 一样（QA-8）。
+   */
+  askerName?: string;
 }
 
 export type TwinAskStartOutcomeV0 =
@@ -980,11 +985,15 @@ export function decodeTwinAskViewV0(body: unknown): TwinAskAskerViewV0 | TwinAsk
 
 function readListItem(value: unknown): TwinAskListItemV0 | null {
   if (!isRecord(value)) return null;
-  const { id, role, status, topic, question, createdAt, endsAt, answered, people, needsMe } = value;
+  const { id, role, status, topic, question, createdAt, endsAt, answered, people, needsMe, askerName } = value;
   if (typeof id !== 'string' || (role !== 'asker' && role !== 'invited') || typeof question !== 'string' || typeof needsMe !== 'boolean') return null;
   if (!isOneOf(TWIN_ASK_STATUSES_V0, status) || !isOneOf(TWIN_ASK_TOPICS_V0, topic) || !isTime(createdAt) || !isTime(endsAt)) return null;
   if (!isCountOrNull(answered) || !isCountOrNull(people)) return null;
-  return { id, role, status, topic, question, createdAt, endsAt, answered, people, needsMe };
+  if (askerName !== undefined && typeof askerName !== 'string') return null;
+  const item: TwinAskListItemV0 = { id, role, status, topic, question, createdAt, endsAt, answered, people, needsMe };
+  // Only the one asked has someone who asked them; an asker row never carries it.
+  if (role === 'invited' && typeof askerName === 'string') item.askerName = askerName;
+  return item;
 }
 
 export function decodeTwinAskListV0(body: unknown): TwinAskListItemV0[] | null {

@@ -210,3 +210,19 @@ describe('who visited a link (D21, M4-f, read-only)', () => {
     expect(view).toMatch(/\$\{visitor\.agentRef\} · /);
   });
 });
+
+// QA-14 (12-01, qa-android a80-passport): the passport's top line said 「My Agent」 on a Chinese screen, while the 伙伴
+// title says 「我的 Agent」. The name goes through the same helper as that title.
+describe('the name on the passport', () => {
+  it('reads the server default in the app language and keeps a chosen name', () => {
+    const { agentTitleName } = require('../../utils/agentDisplayName') as typeof import('../../utils/agentDisplayName');
+    const zh = (d: { zh: string; en: string }) => d.zh;
+    const en = (d: { zh: string; en: string }) => d.en;
+    expect(agentTitleName('My Agent', zh)).toBe('我的 Agent');
+    expect(agentTitleName('My Agent', en)).toBe('My Agent');
+    expect(agentTitleName('Spark', zh)).toBe('Spark');
+    const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinPassportScreen.tsx'), 'utf8');
+    expect(screen).toContain('<Text style={[styles.passportName, { color: card.theme.ink }]}>{agentTitleName(card.name, t)}</Text>');
+    expect(screen).not.toContain('>{card.name}<');
+  });
+});

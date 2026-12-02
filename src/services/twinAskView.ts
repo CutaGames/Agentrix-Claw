@@ -265,6 +265,19 @@ export function twinAsksWaitingWords(count: number): TwinAskWords | null {
     : { en: `${count} questions from friends are waiting for your answer`, zh: `有 ${count} 个朋友的问题等你回答` };
 }
 
+/**
+ * QA-8 (12-01): the 待我处理 card for a friend's question said only the topic and the question; the huddle cards say who
+ * («QATwinB约你吃饭»). With the asker's name in the list row it reads like the detail page's header: 「QATwinB问你 · 吃喝 ·
+ * 附近哪家火锅店好吃」. An asker row, an old server (no name) or an empty name: topic and question as before.
+ */
+export function twinAskCardTitleWords(item: Pick<TwinAskListItemV0, 'role' | 'topic' | 'question' | 'askerName'>): TwinAskWords {
+  const topic = TWIN_ASK_TOPIC_LABELS_V0[item.topic];
+  const name = item.role === 'invited' && typeof item.askerName === 'string' ? item.askerName.trim() : '';
+  return name
+    ? { en: `${name} asked you · ${topic.en} · ${item.question}`, zh: `${name}问你 · ${topic.zh} · ${item.question}` }
+    : { en: `${topic.en} · ${item.question}`, zh: `${topic.zh} · ${item.question}` };
+}
+
 // ── The summary card (asker) ──
 
 /**

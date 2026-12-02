@@ -12,6 +12,7 @@ import type {
   IntroductionShareOptinSideV1,
 } from '../../shared/types/l9-orders';
 import { formatMoney } from '../../shared/types/order-escrow-view';
+import { authorizationAuditTime } from './authorizationAuditText';
 import type { IntroductionsFailure } from './introductions';
 
 export type Words = { zh: string; en: string };
@@ -148,8 +149,11 @@ export function formatShareBps(bps: number): string {
   return `${Number.isInteger(percent) ? percent : percent.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}%`;
 }
 
-/** The time a receipt started, in UTC as the web writes it. */
-export function receiptUtc(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : `${parsed.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/**
+ * The time a receipt started. QA-21 (12-01): it said 「10:04 UTC」 while every other time on the phone (授权历史, 商量) is
+ * the phone's local time, so it is now local too, in the same 「2026-11-23 18:04」 form as 授权历史. The web page keeps UTC:
+ * it is drawn on the server, which does not know the reader's time zone. A time that cannot be read is shown as it came.
+ */
+export function receiptLocalTime(value: string): string {
+  return authorizationAuditTime(value) || value;
 }

@@ -16,9 +16,11 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 describe('① 权限与急停 finds the Agent', () => {
-  it('the route id first, then the server answer, then the Agent the app uses', () => {
+  it('the route id first, then the Agent the app uses, then the server answer', () => {
     expect(sovereigntyAccountId('route', 'server', { agentAccountId: 'active' })).toBe('route');
-    expect(sovereigntyAccountId(undefined, 'server', { agentAccountId: 'active' })).toBe('server');
+    // QA-15 ② (12-01): the Agent the app is using now comes before the overview's answer (that call can make a new Agent).
+    expect(sovereigntyAccountId(undefined, 'server', { agentAccountId: 'active' })).toBe('active');
+    expect(sovereigntyAccountId(undefined, 'server', null)).toBe('server');
     expect(sovereigntyAccountId(undefined, undefined, { agentAccountId: 'active' })).toBe('active');
     expect(sovereigntyAccountId(undefined, null, { metadata: { agentAccountId: 'meta' } })).toBe('meta');
     expect(sovereigntyAccountId(undefined, '  ', null)).toBeUndefined();

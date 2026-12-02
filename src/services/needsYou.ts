@@ -194,7 +194,11 @@ export function needsYouNewLine(parts: NeedsYouCountPartsV1 | null, lang: Lang, 
   add(parts.plans, '件约时间的事轮到你', 'plan waiting for you', 'plans waiting for you');
   add(parts.finds, '件帮忙找人的事等你', 'find waiting for you', 'finds waiting for you');
   add(parts.referrals, '件转介等你处理', 'referral waiting for you', 'referrals waiting for you');
-  add(parts.notices, '条通知没读', 'unread notice', 'unread notices');
+  // QA-26 (12-01): the 通知 row and the notices page count every unread notice (9), while this line counted the notice of a
+  // plan already said above as that plan (「1 件约时间的事轮到你，8 条通知没读」), so the 8 and the 9 read as one number off by
+  // one. When something else is listed first, the notices are 「别的通知」, the ones not already said.
+  const others = list.length > 0;
+  add(parts.notices, others ? '条别的通知没读' : '条通知没读', others ? 'other unread notice' : 'unread notice', others ? 'other unread notices' : 'unread notices');
   if (lang === 'zh') return `${afterCards ? '另有' : '有'} ${total} 件新的：${list.join('，')}。`;
   return `${afterCards ? 'Also ' : ''}${total} new: ${list.join(', ')}.`;
 }

@@ -23,6 +23,34 @@ export function globalPttScrollInset(enabled: boolean): number {
 }
 export const GLOBAL_PTT_SCROLL_INSET = globalPttScrollInset(GLOBAL_PTT_ENABLED);
 
+/** The first page of each four-zone tab that shows the mic (FourZoneTabNavigator; 我的 is MeStackNavigator's MyHome). */
+export const GLOBAL_PTT_TAB_HOMES: Readonly<Record<string, string>> = { Matters: 'MattersHome', Twin: 'TwinHome', My: 'MyHome' };
+
+type PttNavStateLike = { index?: number; routes?: ReadonlyArray<{ name: string; state?: PttNavStateLike }> } | undefined;
+
+function focusedRoute(state: PttNavStateLike) {
+  const routes = state?.routes;
+  if (!routes || routes.length === 0) return undefined;
+  return routes[typeof state?.index === 'number' ? state.index : routes.length - 1];
+}
+
+/**
+ * QA-3 ① (12-01): the mic sat over the bottom-right of every page, and on a page with buttons there (「行 / 不行」 on a
+ * huddle, 「去问」…) a tap meant for the button opened the chat instead and dropped what was half done. The scroll inset
+ * only helps the last row. So the mic shows on the first page of 需要你, 分身 and 我的, and steps aside on the pages
+ * opened from them, where those buttons are; back on the first page it is there again. Read from the root state
+ * (the focused root route is Main, then the focused tab, then that tab's stack). A stack not built yet is on its first
+ * page. A tab with no first page listed here (the hidden legacy ones) keeps the mic as before.
+ */
+export function globalPttOnTabHome(rootState: PttNavStateLike): boolean {
+  const tab = focusedRoute(focusedRoute(rootState)?.state);
+  if (!tab) return true;
+  const home = GLOBAL_PTT_TAB_HOMES[tab.name];
+  if (!home) return true;
+  const page = focusedRoute(tab.state);
+  return !page || page.name === home;
+}
+
 export const PTT_MIN_HOLD_MS = 350;
 export const PTT_MAX_HOLD_MS = 60_000;
 export const PTT_TRANSCRIBE_TIMEOUT_MS = 45_000;

@@ -57,16 +57,25 @@ describe('the line under the decision cards', () => {
   it('every kind, in a fixed order; English; and with no decision cards', () => {
     const parts = { approvals: 1, agentRequests: 2, asks: 1, plans: 2, finds: 1, referrals: 1, notices: 3 };
     expect(needsYouNewLine(parts, 'zh', true)).toBe(
-      '另有 11 件新的：1 件电脑审批，2 条别人 Agent 的请求，1 个朋友的问题等你答，2 件约时间的事轮到你，1 件帮忙找人的事等你，1 件转介等你处理，3 条通知没读。',
+      '另有 11 件新的：1 件电脑审批，2 条别人 Agent 的请求，1 个朋友的问题等你答，2 件约时间的事轮到你，1 件帮忙找人的事等你，1 件转介等你处理，3 条别的通知没读。',
     );
     expect(needsYouNewLine(parts, 'en', true)).toBe(
-      "Also 11 new: 1 computer approval, 2 requests from other Agents, 1 friend's question to answer, 2 plans waiting for you, 1 find waiting for you, 1 referral waiting for you, 3 unread notices.",
+      "Also 11 new: 1 computer approval, 2 requests from other Agents, 1 friend's question to answer, 2 plans waiting for you, 1 find waiting for you, 1 referral waiting for you, 3 other unread notices.",
     );
     const alone = needsYouNewLine({ ...none, referrals: 1, notices: 1 }, 'zh', false);
-    expect(alone).toBe('有 2 件新的：1 件转介等你处理，1 条通知没读。');
+    expect(alone).toBe('有 2 件新的：1 件转介等你处理，1 条别的通知没读。');
     expect(needsYouHeadline(null, alone, 'zh')).toBe(alone);
     expect(needsYouHeadline('1 件事要你拍板：1 件跟进。', null, 'zh')).toBe('1 件事要你拍板：1 件跟进。');
     expect(needsYouHeadline('1 thing needs you: 1 follow-up.', 'Also 1 new: 1 unread notice.', 'en')).toBe('1 thing needs you: 1 follow-up. Also 1 new: 1 unread notice.');
+  });
+
+  // QA-26 (12-01, qa-android q2-a60-inbox): A had 9 unread notices (the 通知 row and the notices page said 9; read on
+  // staging: 9). One of them was the plan already said as 「1 件约时间的事轮到你」, so the line said 「8 条通知没读」 and read
+  // as one off. The notices after another kind are now the other ones.
+  it('QA-26: after another kind the notices are 「别的通知」; alone they are just 「通知」', () => {
+    expect(needsYouNewLine({ ...none, plans: 1, notices: 8 }, 'zh', true)).toBe('另有 9 件新的：1 件约时间的事轮到你，8 条别的通知没读。');
+    expect(needsYouNewLine({ ...none, plans: 1, notices: 1 }, 'en', true)).toBe('Also 2 new: 1 plan waiting for you, 1 other unread notice.');
+    expect(needsYouNewLine({ ...none, notices: 8 }, 'zh', true)).toBe('另有 8 件新的：8 条通知没读。');
   });
 
   it('says nothing when the tab has no number, or none worked out yet', () => {

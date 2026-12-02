@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
-import { authorizationAuditText, authorizationAuditTime } from '../authorizationAuditText';
+import { authorizationAuditText, authorizationAuditTime, currentTierWords } from '../authorizationAuditText';
 const read = (file: string) => fs.readFileSync(path.join(__dirname, '../../..', file), 'utf8').replace(/\r\n/g, '\n');
 const CAPS = { autoEarnEnabled: { en: 'Auto earn (accept)', zh: '自主接活' } };
 const row = (action: 'grant' | 'modify' | 'revoke' | 'decision', extra: Record<string, unknown> = {}) => ({
@@ -54,6 +54,48 @@ describe('what a row says', () => {
         expect(text.en).not.toMatch(/\b(grant|modify|revoke|decision|allow|deny|permission|autoEarnEnabled)\b/);
       }
     }
+  });
+});
+// QA-15 (12-01, qa-android a91–a93, a90): on and off both read 「修改了能力开关」; the chips did not say which level is on.
+describe('QA-15', () => {
+  const CAPS2 = { ...CAPS, skillSearchEnabled: { en: 'Skill search', zh: '技能搜索' } };
+  const change = (before: Record<string, unknown>, after: Record<string, unknown>) =>
+    row('modify', { oldValue: { permissions: before, spendingLimits: {} }, newValue: { permissions: after, spendingLimits: {} } });
+  it('① a switch change names what was turned on or off, so loosening and tightening read apart', () => {
+    expect(authorizationAuditText(change({ skillSearchEnabled: false }, { skillSearchEnabled: true }) as never, CAPS2)).toEqual({ zh: '打开了「技能搜索」', en: 'Turned on “Skill search”' });
+    expect(authorizationAuditText(change({ skillSearchEnabled: true }, { skillSearchEnabled: false }) as never, CAPS2)).toEqual({ zh: '关掉了「技能搜索」', en: 'Turned off “Skill search”' });
+    // A switch the old value did not have counts as off before.
+    expect(authorizationAuditText(change({}, { skillSearchEnabled: true }) as never, CAPS2).zh).toBe('打开了「技能搜索」');
+    expect(authorizationAuditText(change({ autoEarnEnabled: false, skillSearchEnabled: true }, { autoEarnEnabled: true, skillSearchEnabled: false }) as never, CAPS2).zh).toBe('打开了「自主接活」；关掉了「技能搜索」');
+    expect(authorizationAuditText(change({ fooEnabled: false }, { fooEnabled: true }) as never, CAPS2).zh).toBe('打开了「一项能力」');
+  });
+  it('① anything else keeps the general sentence: no switch moved, no before/after, a limit or level change', () => {
+    expect(authorizationAuditText(change({ skillSearchEnabled: true }, { skillSearchEnabled: true }) as never, CAPS2).zh).toBe('修改了能力开关');
+    expect(authorizationAuditText(row('modify') as never, CAPS2).zh).toBe('修改了能力开关');
+    expect(authorizationAuditText(change({ x: 'a' }, { x: 'b' }) as never, CAPS2).zh).toBe('修改了能力开关');
+    expect(authorizationAuditText({ ...change({ skillSearchEnabled: false }, { skillSearchEnabled: true }), dimension: 'limit' } as never, CAPS2).zh).toBe('修改了支付限额');
+  });
+  it('③ the level that is on is said in words, custom included', () => {
+    expect(currentTierWords('semi_auto')).toEqual({ zh: '现在：半自主一键确认', en: 'Now: Semi-auto' });
+    expect(currentTierWords('custom').zh).toBe('现在：自定义（逐项覆盖）');
+    expect(currentTierWords('weird').zh).toBe('现在的权限档读不出来。');
+    const page = read('src/screens/me/SovereigntyControlPlaneScreen.tsx');
+    expect(page).toContain('<Text style={styles.customHint} testID="permissions-current-tier">{t(currentTierWords(view.tier))}</Text>');
+    expect(page).toContain('accessibilityState={{ selected: active, disabled: tierMutation.isPending }}');
+    expect(page).toContain('onValueChange={(v) => toggleCap(capKey, v)} accessibilityLabel={t(label)} />');
+  });
+  it('② the page uses the Agent the app is using and asks the overview (which can make a new Agent) only without one', () => {
+    const { activeSovereigntyAccountId, sovereigntyAccountId } = require('../sovereigntyAccount') as typeof import('../sovereigntyAccount');
+    const active = { agentAccountId: 'mine' };
+    expect(sovereigntyAccountId(undefined, 'pet', active)).toBe('mine');
+    expect(sovereigntyAccountId('route', 'pet', active)).toBe('route');
+    expect(sovereigntyAccountId(undefined, 'pet', { metadata: { agentAccountId: 'meta' } })).toBe('meta');
+    expect(sovereigntyAccountId(undefined, 'pet', null)).toBe('pet');
+    expect(sovereigntyAccountId(undefined, undefined, { agentAccountId: '  ' })).toBeUndefined();
+    expect(activeSovereigntyAccountId({ agentAccountId: ' ' })).toBeUndefined();
+    const page = read('src/screens/me/SovereigntyControlPlaneScreen.tsx');
+    expect(page).toContain('const activeAccountId = activeSovereigntyAccountId(activeInstance);');
+    expect(page).toContain('enabled: !paramId && !activeAccountId,');
   });
 });
 describe('the time', () => {

@@ -9,7 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
-import { TWIN_HUDDLE_KIND_LABELS_V0 } from '../../../shared/types/twin-huddle';
+import { TWIN_HUDDLE_KIND_PHRASES_V0 } from '../../../shared/types/twin-huddle';
 import { twinHuddleSeriesFailureWords, twinHuddleSeriesStatusWords, twinHuddleSeriesWeeklyWords } from '../../services/twinHuddleSeriesView';
 import { twinHuddleSeriesListQuery } from './twinWaitingQueries';
 
@@ -45,7 +45,7 @@ export function TwinHuddleSeriesSection() {
         </Text>
       ) : null}
       {(series.data ?? []).map((item) => {
-        const kind = t(TWIN_HUDDLE_KIND_LABELS_V0[item.kind]);
+        const kind = t(TWIN_HUDDLE_KIND_PHRASES_V0[item.kind]);
         const side = t(item.role === 'initiator' ? { en: 'You started it', zh: '我发起的' } : { en: 'You were invited', zh: '约我的' });
         return (
           <TouchableOpacity

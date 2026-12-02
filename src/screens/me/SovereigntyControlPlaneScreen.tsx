@@ -36,8 +36,8 @@ import {
   TierName,
 } from '../../services/authorizationApi';
 import { fetchOnchainAuthOverview } from '../../services/onchainAuth.api';
-import { sovereigntyAccountId } from '../../services/sovereigntyAccount';
-import { authorizationAuditText, authorizationAuditTime } from '../../services/authorizationAuditText';
+import { activeSovereigntyAccountId, sovereigntyAccountId } from '../../services/sovereigntyAccount';
+import { authorizationAuditText, authorizationAuditTime, currentTierWords } from '../../services/authorizationAuditText';
 import { PERMISSIONS_STOP_COPY, permissionsStopTarget } from '../../services/permissionsStopLink';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -92,14 +92,16 @@ export function SovereigntyControlPlaneScreen() {
     monthly: '',
   });
 
-  // 未显式传入 agentAccountId 时，经链上授权总览（服务端按 JWT 解析主宠 AgentAccount）自动解析。
+  // 没传 agentAccountId 时用 App 正在用的 Agent；连它也没有，才问链上授权总览（服务端按 JWT 解析主宠 AgentAccount）。
+  // QA-15 ②：那个总览在主宠没绑 Agent 时会新建一个，所以有自己的 Agent 时不去问它。
+  const activeInstance = useAuthStore((state) => state.activeInstance);
+  const activeAccountId = activeSovereigntyAccountId(activeInstance);
   const resolveQuery = useQuery({
     queryKey: ['cp-resolve-account'],
     queryFn: async () => (await fetchOnchainAuthOverview()).agentAccountId,
-    enabled: !paramId,
+    enabled: !paramId && !activeAccountId,
     retry: false,
   });
-  const activeInstance = useAuthStore((state) => state.activeInstance);
   const agentAccountId = sovereigntyAccountId(paramId, resolveQuery.data, activeInstance);
 
   const viewQuery = useQuery<AuthorizationView>({
@@ -247,6 +249,8 @@ export function SovereigntyControlPlaneScreen() {
 
       {/* 权限档 */}
       <Text style={styles.sectionTitle}>{t({ en: 'Permission Tier', zh: '权限档' })}</Text>
+      {/* QA-15 ③: the chips alone did not show which level is on (custom lights none), so it is said in words. */}
+      <Text style={styles.customHint} testID="permissions-current-tier">{t(currentTierWords(view.tier))}</Text>
       <View style={styles.tierRow}>
         {(['readonly', 'semi_auto', 'full_auto'] as const).map((tier) => {
           const active = view.tier === tier;
@@ -256,15 +260,14 @@ export function SovereigntyControlPlaneScreen() {
               style={[styles.tierChip, active && styles.tierChipActive]}
               disabled={tierMutation.isPending}
               onPress={() => tierMutation.mutate(tier)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active, disabled: tierMutation.isPending }}
             >
               <Text style={[styles.tierChipText, active && styles.tierChipTextActive]}>{t(TIER_LABELS[tier])}</Text>
             </TouchableOpacity>
           );
         })}
       </View>
-      {view.tier === 'custom' && (
-        <Text style={styles.customHint}>{t({ en: 'Custom (per-item overrides)', zh: '自定义（逐项覆盖）' })}</Text>
-      )}
 
       {/* 支付限额（可编辑） */}
       <View style={styles.sectionTitleRow}>
@@ -322,7 +325,7 @@ export function SovereigntyControlPlaneScreen() {
               {state === 'not_enabled' ? (
                 <Text style={styles.notEnabled}>{t({ en: 'Roadmap', zh: '未启用' })}</Text>
               ) : (
-                <Switch value={on} disabled={disabledSwitch} onValueChange={(v) => toggleCap(capKey, v)} />
+                <Switch value={on} disabled={disabledSwitch} onValueChange={(v) => toggleCap(capKey, v)} accessibilityLabel={t(label)} />
               )}
             </View>
           );

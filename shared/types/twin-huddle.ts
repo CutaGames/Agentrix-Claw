@@ -231,6 +231,15 @@ export const TWIN_HUDDLE_KIND_LABELS_V0: Readonly<Record<TwinHuddleKindV0, { zh:
   other: { zh: '其他', en: 'Other' },
 };
 
+/**
+ * QA-11 (12-01)：放进句子或标题里的「做什么」。和上面一样，只有「其他」不同：它只能当选项，放进句子是「QATwinB约你其他」
+ * 「其他 · 我发起的」，读不通，所以句子里写「见面」。选项按钮和「做什么：……」这种一项一项列出来的地方照旧用上面那张表。
+ */
+export const TWIN_HUDDLE_KIND_PHRASES_V0: Readonly<Record<TwinHuddleKindV0, { zh: string; en: string }>> = {
+  ...TWIN_HUDDLE_KIND_LABELS_V0,
+  other: { zh: '见面', en: 'Meet-up' },
+};
+
 export const TWIN_HUDDLE_BUDGET_LABELS_V0: Readonly<Record<TwinHuddleBudgetBandV0, { zh: string; en: string }>> = {
   any: { zh: '都行', en: 'Any' },
   low: { zh: '实惠', en: 'Casual' },

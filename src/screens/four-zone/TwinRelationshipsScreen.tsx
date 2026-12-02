@@ -22,6 +22,7 @@ import {
 } from '../../../shared/types/relationship-book';
 import { RELATIONSHIP_BOOK_FAILURE_COPY, RelationshipBookError } from '../../services/relationshipBook';
 import { mobileL9Regulated, mobileRelationshipBookClient } from '../../services/relationshipBookSession';
+import { relationshipRowMet, relationshipRowWhen } from '../../services/relationshipRowWords';
 
 export const relationshipBookQueryKey = ['four-zone', 'relationship-book'] as const;
 const failureOf = (error: unknown) => (error instanceof RelationshipBookError ? error.failure : 'unavailable');
@@ -31,8 +32,9 @@ export function TwinRelationshipsScreen() {
   const lang: 'zh' | 'en' = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
-  const [notice, setNotice] = useState('');
   const [open, setOpen] = useState<RelationshipContactViewV1 | null>(null);
+  // QA-16 ①: what went wrong opening or changing a person is said under that person, not at the foot of the page.
+  const [problem, setProblem] = useState<{ contactRef: string; text: string } | null>(null);
   const book = useQuery({ queryKey: relationshipBookQueryKey, queryFn: () => mobileRelationshipBookClient().list(), retry: 0, staleTime: 15_000 });
   // L9.2 G6b: a licensed-trade owner reads one DNC sentence here. Unreadable or not regulated: nothing is drawn.
   const regulated = useQuery({ queryKey: ['four-zone', 'l9-regulated'], queryFn: () => mobileL9Regulated(), retry: 0, staleTime: 60_000 });
@@ -40,17 +42,30 @@ export function TwinRelationshipsScreen() {
   const refresh = () => void queryClient.invalidateQueries({ queryKey: relationshipBookQueryKey });
   const view = useMutation({
     mutationFn: (contactRef: string) => mobileRelationshipBookClient().get(contactRef),
-    onSuccess: setOpen,
-    onError: (error: unknown) => setNotice(t(RELATIONSHIP_BOOK_FAILURE_COPY[failureOf(error)])),
+    onSuccess: (contact) => {
+      setProblem(null);
+      setOpen(contact);
+    },
+    onError: (error: unknown, contactRef) => setProblem({ contactRef, text: t(RELATIONSHIP_BOOK_FAILURE_COPY[failureOf(error)]) }),
   });
   const setTier = useMutation({
     mutationFn: ({ contactRef, tier }: { contactRef: string; tier: RelationshipTierV1 | null }) => mobileRelationshipBookClient().setTier(contactRef, tier),
     onSuccess: (updated) => setOpen((current) => (current && current.contactRef === updated.contactRef ? updated : current)),
-    onError: (error: unknown) => setNotice(t(RELATIONSHIP_BOOK_FAILURE_COPY[failureOf(error)])),
+    onError: (error: unknown, { contactRef }) => setProblem({ contactRef, text: t(RELATIONSHIP_BOOK_FAILURE_COPY[failureOf(error)]) }),
     onSettled: refresh,
   });
   const busy = view.isPending || setTier.isPending;
-  const when = (iso: string) => new Date(iso).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  // QA-16 ①: a tap opens the person under its own row (it used to open at the foot of the page, out of sight); a second
+  // tap on an open row closes it.
+  const toggle = (contactRef: string) => {
+    setProblem(null);
+    if (open?.contactRef === contactRef) {
+      setOpen(null);
+      return;
+    }
+    setOpen(null);
+    view.mutate(contactRef);
+  };
 
   if (book.isLoading) return <ActivityIndicator />;
   if (book.isError) {
@@ -77,16 +92,56 @@ export function TwinRelationshipsScreen() {
       </Text>
       {dnc ? <Text style={styles.muted} testID="twin-relationships-dnc">{dnc}</Text> : null}
       {items.length === 0 ? <Text style={styles.muted}>{t({ en: 'No one yet. New visitors, bookings and requests show up here.', zh: '还没有人。新来的访客、预约和请求会出现在这里。' })}</Text> : null}
-      {items.map((item) => (
-        <TouchableOpacity key={item.contactRef} style={styles.card} onPress={() => view.mutate(item.contactRef)} disabled={busy} accessibilityRole="button" testID={`twin-relationship-${item.contactRef}`}>
-          <Text style={styles.cardTitle}>{item.displayName ?? t({ en: '(no name)', zh: '（没留名字）' })}</Text>
-          <Text style={styles.detail}>
-            {`${item.tier ? t(RELATIONSHIP_TIER_COPY_V1[item.tier]) : t({ en: 'Not sorted', zh: '没分档' })} · ${t(RELATIONSHIP_SOURCE_COPY_V1[item.sourceKind])} · ${when(item.lastContactAt)}`}
-          </Text>
-          {item.openItems.length > 0 ? <Text style={styles.detail}>{`${t({ en: 'Still open: ', zh: '没结的事：' })}${relationshipOpenItemsLabelV1(item.openItems, lang)}`}</Text> : null}
-        </TouchableOpacity>
-      ))}
-      {open ? (
+      {items.map((item) => {
+        const met = relationshipRowMet(item);
+        const isOpen = open?.contactRef === item.contactRef;
+        const opening = view.isPending && view.variables === item.contactRef;
+        return (
+          <React.Fragment key={item.contactRef}>
+            <TouchableOpacity
+              style={styles.card}
+              onPress={() => toggle(item.contactRef)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isOpen, busy: opening }}
+              accessibilityHint={t({ en: 'Opens their details, where you can sort them into a tier', zh: '打开这个人的详情，可以给他分档' })}
+              testID={`twin-relationship-${item.contactRef}`}
+            >
+              <Text style={styles.cardTitle}>{item.displayName ?? t({ en: '(no name)', zh: '（没留名字）' })}</Text>
+              <Text style={styles.detail}>
+                {`${item.tier ? t(RELATIONSHIP_TIER_COPY_V1[item.tier]) : t({ en: 'Not sorted', zh: '没分档' })} · ${t(RELATIONSHIP_SOURCE_COPY_V1[item.sourceKind])} · ${relationshipRowWhen(item.lastContactAt, lang)}`}
+              </Text>
+              {met ? <Text style={styles.detail} testID={`twin-relationship-met-${item.contactRef}`}>{t(met)}</Text> : null}
+              {item.openItems.length > 0 ? <Text style={styles.detail}>{`${t({ en: 'Still open: ', zh: '没结的事：' })}${relationshipOpenItemsLabelV1(item.openItems, lang)}`}</Text> : null}
+              {opening ? <ActivityIndicator /> : null}
+            </TouchableOpacity>
+            {problem?.contactRef === item.contactRef ? (
+              <Text style={styles.muted} testID={`twin-relationship-problem-${item.contactRef}`}>{problem.text}</Text>
+            ) : null}
+            {isOpen && open ? <ContactDetail open={open} busy={busy} styles={styles} t={t} onTier={(tier) => setTier.mutate({ contactRef: open.contactRef, tier })} onClose={() => setOpen(null)} /> : null}
+          </React.Fragment>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+function ContactDetail({
+  open,
+  busy,
+  styles,
+  t,
+  onTier,
+  onClose,
+}: {
+  open: RelationshipContactViewV1;
+  busy: boolean;
+  styles: ReturnType<typeof makeStyles>;
+  t: (words: { en: string; zh: string }) => string;
+  onTier: (tier: RelationshipTierV1 | null) => void;
+  onClose: () => void;
+}) {
+  return (
         <View style={styles.card} testID="twin-relationship-detail">
           <Text style={styles.cardTitle}>{open.displayName ?? t({ en: '(no name)', zh: '（没留名字）' })}</Text>
           <Text style={styles.detail}>{t(RELATIONSHIP_VERIFICATION_COPY_V1[open.verification])}</Text>
@@ -101,7 +156,7 @@ export function TwinRelationshipsScreen() {
               <TouchableOpacity
                 key={tier}
                 style={[styles.button, open.tier === tier ? styles.buttonOn : null]}
-                onPress={() => setTier.mutate({ contactRef: open.contactRef, tier: open.tier === tier ? null : tier })}
+                onPress={() => onTier(open.tier === tier ? null : tier)}
                 disabled={busy}
                 accessibilityRole="button"
                 accessibilityState={{ selected: open.tier === tier }}
@@ -110,15 +165,12 @@ export function TwinRelationshipsScreen() {
                 <Text style={styles.buttonText}>{t(RELATIONSHIP_TIER_COPY_V1[tier])}</Text>
               </TouchableOpacity>
             ))}
-            <TouchableOpacity style={styles.button} onPress={() => setOpen(null)} accessibilityRole="button">
+            <TouchableOpacity style={styles.button} onPress={onClose} accessibilityRole="button">
               <Text style={styles.buttonText}>{t({ en: 'Close', zh: '关上' })}</Text>
             </TouchableOpacity>
           </View>
           <Text style={styles.muted}>{t({ en: 'Notes and deleting a person are on the web for now.', zh: '写备注和删除一个人，现在在网页上做。' })}</Text>
         </View>
-      ) : null}
-      {notice ? <Text style={styles.muted} testID="twin-relationships-notice">{notice}</Text> : null}
-    </ScrollView>
   );
 }
 
