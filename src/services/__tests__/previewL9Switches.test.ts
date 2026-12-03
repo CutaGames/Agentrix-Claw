@@ -74,7 +74,7 @@ describe('the four L9 switches in the APK build', () => {
       ].sort(),
     );
     for (const off of ['STAGING_SWITCH', 'PHONE_DEVICE_KEY', 'COMPOSIO_CONNECT', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'AGENT_AUTOMATIONS', 'SPEND_APPROVAL_CARD',
-      'AGENT_VAULT_SETUP_V1_ENABLED', 'DEVICE_RENTAL_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES',
+      'AGENT_VAULT_SETUP_V1_ENABLED', 'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES',
       'TRUST_LADDER', 'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'AGENT_PASS_ISSUE']) {
       expect([off, valueFor(ENV[`EXPO_PUBLIC_${off}`], film)]).toEqual([off, '']);
     }
@@ -93,7 +93,8 @@ describe('the four L9 switches in the APK build', () => {
   describe('C-121 review: the release-film guard, run in bash the way Actions runs it', () => {
     const GUARD: string = yaml.load(WORKFLOW).jobs.build.steps.find((s: { name?: string }) => s.name === 'Staging switch guard').run;
     const MUST_BE_EMPTY = ['COMPOSIO_CONNECT', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'AGENT_AUTOMATIONS', 'SPEND_APPROVAL_CARD', 'AGENT_VAULT_SETUP_V1_ENABLED',
-      'DEVICE_RENTAL_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES', 'TRUST_LADDER',
+      'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES', 'TRUST_LADDER',
+      // DEVICE_RENTAL_PAYMENT_ENABLED (rpay lane): staging previews only, like device rental itself (coord, C-121).
       // MOBILE_PLAN_DECISION (gaps lane, T-30): staging only until the DESK-7 decision (coord, F1 merge, C-121).
       'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'AGENT_PASS_ISSUE', 'MOBILE_PLAN_DECISION'];
     // eslint-disable-next-line @typescript-eslint/no-var-requires
