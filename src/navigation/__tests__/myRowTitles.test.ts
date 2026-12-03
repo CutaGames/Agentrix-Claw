@@ -69,7 +69,9 @@ describe('the 需要你 row that opens the notifications says so', () => {
   it('is named 通知 like the page, and counts unread notifications', () => {
     const row = matters.slice(matters.indexOf("label={t({ en: 'Notifications', zh: '通知' })}"));
     expect(row.slice(0, row.indexOf('/>'))).toContain("onPress={() => navigation.navigate('Inbox')}");
-    expect(matters).toContain('const unreadNotifications = useNotificationStore((state) => state.unreadCount);');
+    // T-29 (release-1203 gaps #5): the row counts what the line on top calls 「条通知没读」; all unread is the fallback.
+    expect(matters).toContain('const unreadAll = useNotificationStore((state) => state.unreadCount);');
+    expect(matters).toContain('const unreadNotifications = needsYouNoticesRowCount(MOBILE_M0_ENABLED ? noticeParts : null, unreadAll);');
     expect(matters).not.toContain('其他待批准');
     expect(inbox).toContain("{t({ en: 'Notifications', zh: '通知' })}");
   });

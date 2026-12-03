@@ -10,6 +10,7 @@ import * as webLabels from '../../../frontend/lib/l9-orders/labels';
 import { createMobileIntroductionsClient } from '../introductions';
 import {
   REFERRAL_LICENSED_NOTE_WORDS,
+  REFERRAL_ORDER_NEXT_WORDS,
   REFERRAL_RECEIPT_REASON_WORDS,
   REFERRAL_RECEIPT_WORDS,
   REFERRAL_SHARE_CATEGORY_WORDS,
@@ -165,6 +166,19 @@ describe('the page', () => {
 
   it('the receipt shows the rate of the two clicks when the share choice is there, the signed one otherwise', () => {
     expect(block).toContain('const shareText = share === null ? formatShareBps(view.claims.share_bps) : share.agreed && share.agreedBps !== null ? t(referralReceiptBothWantWords(share.agreedBps)) : t(W.byChoices);');
-    expect(block).not.toMatch(/Linking\.openURL/);
+    // R13 B1 T-18: the one web link is the quote page (the deposit is paid from the quote link); no public check link is made here.
+    expect(block.match(/Linking\.openURL/g)).toHaveLength(1);
+    expect(block).toContain('onPress={() => void Linking.openURL(webUrl).catch(() => undefined)}');
+    expect(block).toContain('const webUrl = getTwinIncomeWebUrl(agentAccountId || null);');
+  });
+
+  it('R13 B1 T-18: nothing linked yet says what comes next (quote on the web, active only); a recorded share opens 收入与回执', () => {
+    // Only the receiving side (party b) quotes the client: the introducer gets no quote link.
+    expect(block).toContain("{orders.data.items.length === 0 && active && receiver && webUrl ? (");
+    expect(block).toContain("const receiver = share.data?.yourParty === 'b';");
+    expect(block).toContain("const recorded = orders.data.items.some((item) => item.shareState === 'recorded' || item.shareState === 'reversed');");
+    expect(block).toContain("onPress={() => navigation.navigate('TwinIncome')}");
+    expect(REFERRAL_ORDER_NEXT_WORDS.ordersEmptyNext.zh).toContain('分成已记账');
+    expect(REFERRAL_ORDER_NEXT_WORDS.seeIncome.zh).toContain('收入与回执');
   });
 });

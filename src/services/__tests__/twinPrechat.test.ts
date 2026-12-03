@@ -177,7 +177,8 @@ describe('A5 twins talk first: wiring', () => {
     expect(referrals).toContain("{item.status === 'c_consented' && TWIN_PRECHAT_ENABLED ? <TwinPrechatApprovalBlock introductionId={item.id} peerName={item.b.displayName} /> : null}");
     expect(referrals).toContain("navigation.navigate('TwinPrechatSettings')");
     expect(block).toContain("navigation.navigate('TwinPrechatSettings')");
-    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_TWIN_PRECHAT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}");
+    // C-121: the staging previews and the formal build/mobile-release-film-* builds.
+    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_TWIN_PRECHAT: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}");
   });
 
   it('the settings page saves what twinPrechatSavePatch built, and keeps the form while the owner edits it', () => {

@@ -27,6 +27,6 @@ describe('带入与备份 lets back through on iOS', () => {
     expect(screen).not.toContain('RefreshControl');
     expect(screen).not.toMatch(/navigation\.(push|replace)\(/);
     expect(screen.match(/navigation\.navigate\(/g)).toHaveLength(1);
-    expect(screen).toContain("navigation.navigate('MemoryManagement')");
+    expect(screen).toContain("navigation.navigate('MemoryManagement', MEMORY_BROUGHT_IN_ENABLED ? { tab: 'brought' } : undefined)");
   });
 });

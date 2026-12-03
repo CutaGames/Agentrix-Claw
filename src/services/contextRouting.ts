@@ -49,9 +49,17 @@ export async function allowImportedForPlatformModels(
   current: ContextRoutingSettingsV1,
   fetcher: Fetcher = apiFetch,
 ): Promise<ContextRoutingRead> {
+  return setImportedForPlatformModels(current, true, fetcher);
+}
+/** Turn `imported` on or off for the platform-paid models (the memory center's switch), keeping everything else as stored. */
+export async function setImportedForPlatformModels(
+  current: ContextRoutingSettingsV1,
+  allowed: boolean,
+  fetcher: Fetcher = apiFetch,
+): Promise<ContextRoutingRead> {
   const next: ContextRoutingSettingsV1 = {
     ...current,
-    poolOptInCategories: withPoolOptInCategoryV1(current.poolOptInCategories, 'imported', true),
+    poolOptInCategories: withPoolOptInCategoryV1(current.poolOptInCategories, 'imported', allowed),
   };
   const body = await fetcher<unknown>(CONTEXT_ROUTING_PATH, {
     method: 'PUT',

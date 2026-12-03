@@ -19,6 +19,7 @@ import { digitalTwinEveryoneMandateTermsV1 } from '../../../shared/types/digital
 import { TWIN_ASK_MANDATE_TOPIC_V0, type TwinAskSharingV0 } from '../../../shared/types/twin-ask';
 import {
   TWIN_REPRESENTATION_CHECKS,
+  twinPrechatTopicNote,
   twinRepresentationGap,
   twinRepresentationGapWords,
   twinRepresentationMissingWords,
@@ -141,6 +142,8 @@ describe('M-29: what the 代表范围 still lacks for friends', () => {
     const services: Record<TwinRepresentationUse, string> = {
       ask: 'backend/src/modules/twin-ask/twin-ask.service.ts',
       huddle: 'backend/src/modules/twin-huddle/twin-huddle.service.ts',
+      // prechat asks through twinPrechatMandateRequestV0 (checked in its own block below), not this.mandates.check({.
+      prechat: '',
     };
     for (const use of USES) {
       const call = callIn(services[use]);
@@ -234,5 +237,62 @@ describe('M-29 / M-31 on the settings pages', () => {
     expect(hint).toContain("if (state === 'active') void queryClient.invalidateQueries({ queryKey: " + key + ' });');
     expect(hint).toContain('Linking.openURL(getTwinStatusWebUrl(agentAccountId) ?? getTwinWebUrl(agentAccountId))');
     expect(hint).toContain("if (!canRead || read.data?.kind !== 'ready') return null;");
+  });
+});
+
+describe('C-121 F1 item 3 (T-15): 分身先聊 needs 对别的 Agent and A2A in each side’s 代表范围', () => {
+  it('asks for what the backend asks for both sides of a round (twinPrechatMandateRequestV0, answer kind)', () => {
+    const shared = read('shared/types/twin-prechat.ts');
+    const start = shared.indexOf('export function twinPrechatMandateRequestV0');
+    const body = shared.slice(start, shared.indexOf('\n}\n', start));
+    const check = TWIN_REPRESENTATION_CHECKS.prechat;
+    for (const key of ['mode', 'audience', 'channel', 'dataClass'] as const) expect(body).toContain(`${key}: '${check[key]}'`);
+    expect(body).toContain("action: input.kind === 'slots' ? 'appointment' : 'answer'");
+    expect(check.action).toBe('answer');
+    expect(check.topic).toBeUndefined();
+  });
+
+  it('as on staging C (no mandate) and D (answer only, no Agent / A2A): names what to set up or add on the web', () => {
+    const none = twinRepresentationGap(null, 'prechat', NOW);
+    expect(none.kind).toBe('none');
+    const oneTap = twinRepresentationGap(mandate(), 'prechat', NOW);
+    expect(oneTap).toEqual({ kind: 'missing', missing: [{ field: 'audiences', value: 'agent' }, { field: 'channels', value: 'a2a' }] });
+    const words = twinRepresentationGapWords('prechat', oneTap as Exclude<typeof oneTap, { kind: 'ok' }>);
+    expect(words.title.zh).toBe('分身现在还不能和同行的分身先聊');
+    expect(words.detail.zh).toContain('对谁「别的 Agent」、在哪里「Agent 之间（A2A）」');
+    expect(words.detail.zh).toContain('同行那边也要开');
+    expect(words.detail.zh).toContain('手机上只能收窄范围');
+    expect(words.action.zh).toBe('去网页修改范围');
+  });
+
+  it('is fine once both boxes are ticked, and a topic list does not count against it (the topic is the referral’s)', () => {
+    expect(twinRepresentationGap(mandate(AGENTS_A2A), 'prechat', NOW)).toEqual({ kind: 'ok' });
+    expect(twinRepresentationGap(mandate({ ...AGENTS_A2A, topics: ['photo_video'] }), 'prechat', NOW)).toEqual({ kind: 'ok' });
+    // ask and huddle still judge topics.
+    expect(twinRepresentationGap(mandate({ ...AGENTS_A2A, topics: ['photo_video'] }), 'ask', NOW)).toEqual({ kind: 'missing', missing: [{ field: 'topics' }] });
+  });
+
+  it('C-121 review L5: with a topic list and nothing else missing, a neutral note says the topic is the referral’s kind of need', () => {
+    const note = twinPrechatTopicNote(mandate({ ...AGENTS_A2A, topics: ['photo_video'] }), NOW);
+    expect(note?.title.zh).toBe('分身先聊只谈你开放的话题');
+    expect(note?.detail.zh).toContain('话题是那条转介的需求类别');
+    expect(note?.detail.zh).toContain('网页「公开状态 → 代表范围」');
+    expect(note?.detail.zh.replace(/[「」]/g, '')).not.toMatch(/[A-Za-z]/);
+    // No note: every topic open, no mandate, or a gap that the gap hint already names.
+    expect(twinPrechatTopicNote(mandate(AGENTS_A2A), NOW)).toBeNull();
+    expect(twinPrechatTopicNote(null, NOW)).toBeNull();
+    expect(twinPrechatTopicNote(mandate({ topics: ['photo_video'] }), NOW)).toBeNull();
+    const hint = read('src/screens/four-zone/TwinRepresentationHint.tsx');
+    expect(hint).toContain("use === 'prechat' ? twinPrechatTopicNote(read.data.mandate) : null");
+  });
+
+  it('sits right under the two 分身先聊 switches, only while one is on, and never widens on the phone', () => {
+    const screen = read('src/screens/four-zone/TwinPrechatSettingsScreen.tsx');
+    const responder = screen.indexOf('testID="twin-prechat-responder-opt-in"');
+    const hint = screen.indexOf('<TwinRepresentationHint use="prechat" on={form.initiatorOptIn || form.responderOptIn} />');
+    expect(responder).toBeGreaterThan(-1);
+    expect(hint).toBeGreaterThan(responder);
+    expect(screen.indexOf('testID="twin-prechat-daily-cap"')).toBeGreaterThan(hint);
+    expect(screen).not.toMatch(/services\/twinMandate|mandate\/preview/);
   });
 });

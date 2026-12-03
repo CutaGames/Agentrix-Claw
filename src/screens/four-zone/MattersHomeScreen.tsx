@@ -70,11 +70,12 @@ import { SPEND_APPROVAL_CARD_ENABLED, isSpendApprovalRef } from '../../services/
 import { SpendApprovalCard } from '../../components/SpendApprovalCard';
 import { NeedsYouSection } from '../../components/NeedsYouSection';
 import { AGENT_REQUESTS_QUERY_KEY } from '../../components/AgentRequestsCard';
-import { NEEDS_YOU_QUERY_KEY } from '../../services/needsYou';
+import { NEEDS_YOU_QUERY_KEY, needsYouNoticesRowCount } from '../../services/needsYou';
+import { needsYouNewPartsFor, useNeedsYouNewStore } from '../../stores/needsYouNewStore';
 import { SignInCard } from '../../components/SignInRequired';
 import { NotificationPrompt } from '../../components/NotificationPrompt';
 import { MOBILE_M0_ENABLED, MOBILE_M0_NEEDS_YOU_LABEL } from '../../services/mobileM0';
-import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { GLOBAL_PTT_HOME_SCROLL_INSET as GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getConnectivity, subscribeConnectivity, withRequestDeadline } from '../../services/connectivity';
 import {
   NEEDS_YOU_OFFLINE_LINE,
@@ -170,7 +171,11 @@ export function MattersHomeScreen() {
   const buyerOrderUrl = orderRef ? getBuyerOrderWebUrl(orderRef) : null;
   // L9 referral push (`int_…`): the address uses the signed-in user's own Agent id, never one from the push.
   const introLanding = resolveIntroductionLanding({ routeRef: route.params?.ref, sessionAgentAccountId: agentAccountId });
-  const unreadNotifications = useNotificationStore((state) => state.unreadCount);
+  const unreadAll = useNotificationStore((state) => state.unreadCount);
+  // T-29 (release-1203 gaps #5): the 通知 row counts what the line on top calls 「条通知没读」 / 「条别的通知没读」, so the two agree.
+  const noticeUserId = useAuthStore((state) => (state.isAuthenticated ? state.user?.id ?? null : null));
+  const noticeParts = useNeedsYouNewStore((state) => needsYouNewPartsFor(state, noticeUserId));
+  const unreadNotifications = needsYouNoticesRowCount(MOBILE_M0_ENABLED ? noticeParts : null, unreadAll);
   const setApprovalCount = useNotificationStore((state) => state.setApprovalCount);
   const desktop = useQuery({
     queryKey: DESKTOP_STATE_KEY,

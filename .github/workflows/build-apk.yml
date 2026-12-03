@@ -58,77 +58,101 @@ jobs:
       EXPO_PUBLIC_PHONE_DEVICE_KEY: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       # Owner 10-07 (card baseline-m0-20261007 ①): the M0 preview is a staging preview with every phone switch on.
       # Same refs as the staging switch; formal builds leave all of these empty, so their screens stay as shipped.
-      EXPO_PUBLIC_MOBILE_M0: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_MOBILE_GLOBAL_PTT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      # C-121 (12-03, inventory 3.1 item 1): build/mobile-release-film-* is a formal build (production signing,
+      # download-server deploy, GitHub Release) that carries the film's switches. It sets the film group, the
+      # signing-check group, push-to-talk (EXPO_PUBLIC_MOBILE_GLOBAL_PTT), follow-ups (EXPO_PUBLIC_OWNER_FOLLOW_UPS) and
+      # the spend limit card (EXPO_PUBLIC_SPEND_BUDGET_CARD: lower a budget, or raise it after a fresh sign-in), and never the staging switch, the phone
+      # device key, Composio, channel inbox, mailbox, automations, the spend approval card, vault setup, device rental,
+      # the device market, the identity credential (it needs the wallet), goals, seed invites, trust ladder,
+      # collaboration, device mesh or the new phone Pass (the "Staging switch guard" step refuses those on this prefix, in the env or a .env file). Every other ref
+      # keeps its old value. An OTA (eas update) for a release-film build must set the same values.
+      EXPO_PUBLIC_MOBILE_M0: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_MOBILE_GLOBAL_PTT: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_COMPOSIO_CONNECT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_AGENT_MAILBOX: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_AGENT_AUTOMATIONS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_SPEND_APPROVAL_CARD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_SPEND_BUDGET_CARD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_SPEND_BUDGET_CARD: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_TRUST_LADDER: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_SHARE_PAGES: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_SHARE_PAGES: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_SEED_INVITES: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_OWNER_GOALS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_OWNER_FOLLOW_UPS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_OWNER_FOLLOW_UPS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_AGENT_COLLABORATION: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_CHANNEL_INBOX: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_DEVICE_MESH_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_DEVICE_MARKET_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      # C-121 (12-03, B2 devices lane): the agent's own vault setup and device rental phone switches. Staging previews
+      # only; formal builds, build/mobile-release-film-* included, leave both empty until real money and device rental
+      # are cleared.
+      EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_DEVICE_RENTAL_ENABLED: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      # C-121 F1 item 4 (T-23): a new Pass (share link) from the phone, inside EXPO_PUBLIC_AGENT_PASS builds
+      # (src/services/agentPassIssue.ts). Staging previews only until coord adds it to build/mobile-release-film-*.
+      EXPO_PUBLIC_AGENT_PASS_ISSUE: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       # Twin huddle staging trial (owner 11-16): the huddle screens need the agent pass, relationship book and card
       # exchange switches as well (src/services/twinHuddle.ts, agentPass.ts, relationshipBook.ts, cardExchange.ts).
       # Same refs as the staging switch; formal builds leave all four empty.
-      EXPO_PUBLIC_AGENT_PASS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_RELATIONSHIP_BOOK: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_CARD_EXCHANGE: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_HUDDLE: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      # Since C-121 (12-03) these and the film switches below are also set on build/mobile-release-film-*.
+      EXPO_PUBLIC_AGENT_PASS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_RELATIONSHIP_BOOK: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_CARD_EXCHANGE: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # Twin ask staging trial (owner 11-16): the ask screens (src/services/twinAsk.ts) have their own switch.
       # Same refs as the staging switch; formal builds leave it empty.
-      EXPO_PUBLIC_TWIN_ASK: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_ASK: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # Twin ask phase 2 staging trial (owner 11-17): the phone-confirm step and the memory card with its
       # "friends may be told" tick each have their own switch. Same refs as the staging switch; formal builds
       # leave both empty.
-      EXPO_PUBLIC_TWIN_ASK_DEVICE_PROOF: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_MEMORY_PROPOSALS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_ASK_DEVICE_PROOF: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_MEMORY_PROPOSALS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      # 记忆中心「带进来的」 (T-20, release-1203 gaps #1, src/services/broughtInMemories.ts). Staging trial only for now;
+      # coord adds build/mobile-release-film-* after the staging device pass (C-121).
+      EXPO_PUBLIC_MEMORY_BROUGHT_IN: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      # 伙伴 plan 「批准」「拒绝」 (T-30, release-1203 gaps #4, src/services/planDecision.ts). Staging trial only; it waits
+      # for the DESK-7 decision, so the release-film guard below refuses it (C-121).
+      EXPO_PUBLIC_MOBILE_PLAN_DECISION: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       # Twin find, weekly plans, places and the bill card (test mode only) staging trial (owner 11-18): each has
       # its own switch (src/services/twinFind.ts, twinHuddleSeries.ts, twinHuddlePlaces.ts, twinHuddleMoney.ts).
       # Same refs as the staging switch; formal builds leave all four empty. The Telegram button
       # (src/services/twinTelegram.ts) is not switched on here: staging has no bot.
-      EXPO_PUBLIC_TWIN_FIND: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_HUDDLE_SERIES: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_HUDDLE_PLACES: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_HUDDLE_MONEY: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_FIND: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE_SERIES: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE_PLACES: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE_MONEY: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # Short of people (bring someone along) and the dating condition card staging trial (owner 11-20): fill sits
       # on EXPO_PUBLIC_TWIN_HUDDLE (src/services/twinHuddleFill.ts); the card only shows inside a dating build, so
       # dating is switched on with it (src/services/twinFind.ts). Same refs as the staging switch; formal builds leave
       # all three empty. Meeting up after an introduction (EXPO_PUBLIC_TWIN_FIND_MEET) is not switched on here.
-      EXPO_PUBLIC_TWIN_HUDDLE_FILL: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_FIND_DATING: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_FIND_CARD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE_FILL: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_FIND_DATING: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_FIND_CARD: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # Meeting up after an introduction, the bill cap and Telegram staging trial (film-ready-1120 P1 step 1): the
       # four phone switches the trials above left off. Meeting up sits on EXPO_PUBLIC_TWIN_FIND and
       # EXPO_PUBLIC_TWIN_HUDDLE (src/services/twinFind.ts), the cap on EXPO_PUBLIC_TWIN_HUDDLE_MONEY
       # (twinHuddleMoney.ts), groups on EXPO_PUBLIC_TWIN_TELEGRAM (twinTelegram.ts). The Telegram button and the group
       # card stay hidden while the server names no bot, as staging does. Same refs as the staging switch; formal
       # builds leave all four empty.
-      EXPO_PUBLIC_TWIN_FIND_MEET: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_HUDDLE_MONEY_CAP: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_TELEGRAM: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_TWIN_TELEGRAM_GROUP: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_FIND_MEET: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_HUDDLE_MONEY_CAP: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_TELEGRAM: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_TWIN_TELEGRAM_GROUP: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # A5 (12-01): the owner's side of referrals (src/services/introductions.ts). The pages draw only for an owner on
       # the L9 list or with something waiting, as the web does. Same refs as the staging switch; formal builds leave it empty.
-      EXPO_PUBLIC_INTRODUCTIONS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_INTRODUCTIONS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # Two twins talk first before the owner approves a referral (src/services/twinPrechat.ts); needs EXPO_PUBLIC_INTRODUCTIONS.
-      EXPO_PUBLIC_TWIN_PRECHAT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_TWIN_PRECHAT: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       # L9 package 3 (backlog 3.3): the L9 owner-facing screens whose server switches are on in production.
       # build/mobile-signing-check-* (formal signing, no download-server deploy, no Release) and, since C-113
       # (12-01), the staging previews build/mobile-four-zone-staging-* set them, so a preview has what the formal
-      # builds have; every other ref, including build/mobile-release-*, leaves them empty. The business export
-      # card needs the full export switch on as well (src/services/businessExport.ts).
-      EXPO_PUBLIC_TWIN_FAST_PATH_V1_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
-      EXPO_PUBLIC_ACCOUNT_EXPORT: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
-      EXPO_PUBLIC_ACCOUNT_EXPORT_BUSINESS_V1: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
-      EXPO_PUBLIC_DEVICE_ASSETS_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-')) && '1' || '' }}
+      # builds have; since C-121 (12-03) build/mobile-release-film-* sets them too; every other ref, including the
+      # other build/mobile-release-* refs, leaves them empty. The business export card needs the full export switch
+      # on as well (src/services/businessExport.ts).
+      EXPO_PUBLIC_TWIN_FAST_PATH_V1_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_ACCOUNT_EXPORT: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_ACCOUNT_EXPORT_BUSINESS_V1: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      EXPO_PUBLIC_DEVICE_ASSETS_ENABLED: ${{ (startsWith(github.ref_name, 'build/mobile-signing-check-') || startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       release-apk: ${{ steps.paths.outputs.release }}
@@ -174,6 +198,19 @@ jobs:
           echo "[ci] fill / dating / card switches: TWIN_HUDDLE_FILL='${EXPO_PUBLIC_TWIN_HUDDLE_FILL:-}' TWIN_FIND_DATING='${EXPO_PUBLIC_TWIN_FIND_DATING:-}' TWIN_FIND_CARD='${EXPO_PUBLIC_TWIN_FIND_CARD:-}' TWIN_FIND_MEET='${EXPO_PUBLIC_TWIN_FIND_MEET:-}'"
           echo "[ci] meet / cap / telegram switches: TWIN_FIND_MEET='${EXPO_PUBLIC_TWIN_FIND_MEET:-}' TWIN_HUDDLE_MONEY_CAP='${EXPO_PUBLIC_TWIN_HUDDLE_MONEY_CAP:-}' TWIN_TELEGRAM='${EXPO_PUBLIC_TWIN_TELEGRAM:-}' TWIN_TELEGRAM_GROUP='${EXPO_PUBLIC_TWIN_TELEGRAM_GROUP:-}'"
           echo "[ci] introductions switches: INTRODUCTIONS='${EXPO_PUBLIC_INTRODUCTIONS:-}' TWIN_PRECHAT='${EXPO_PUBLIC_TWIN_PRECHAT:-}'"
+          echo "[ci] release-film switches: MOBILE_M0='${EXPO_PUBLIC_MOBILE_M0:-}' MOBILE_GLOBAL_PTT='${EXPO_PUBLIC_MOBILE_GLOBAL_PTT:-}' OWNER_FOLLOW_UPS='${EXPO_PUBLIC_OWNER_FOLLOW_UPS:-}' SHARE_PAGES='${EXPO_PUBLIC_SHARE_PAGES:-}' SPEND_BUDGET_CARD='${EXPO_PUBLIC_SPEND_BUDGET_CARD:-}'"
+          echo "[ci] release-film must be empty: COMPOSIO_CONNECT='${EXPO_PUBLIC_COMPOSIO_CONNECT:-}' CHANNEL_INBOX='${EXPO_PUBLIC_CHANNEL_INBOX:-}' AGENT_MAILBOX='${EXPO_PUBLIC_AGENT_MAILBOX:-}' AGENT_AUTOMATIONS='${EXPO_PUBLIC_AGENT_AUTOMATIONS:-}' SPEND_APPROVAL_CARD='${EXPO_PUBLIC_SPEND_APPROVAL_CARD:-}' AGENT_VAULT_SETUP_V1_ENABLED='${EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED:-}' DEVICE_RENTAL_ENABLED='${EXPO_PUBLIC_DEVICE_RENTAL_ENABLED:-}' DEVICE_MARKET_ENABLED='${EXPO_PUBLIC_DEVICE_MARKET_ENABLED:-}' SOUL_CORE_IDENTITY_VC_ENABLED='${EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED:-}' OWNER_GOALS='${EXPO_PUBLIC_OWNER_GOALS:-}' SEED_INVITES='${EXPO_PUBLIC_SEED_INVITES:-}' TRUST_LADDER='${EXPO_PUBLIC_TRUST_LADDER:-}' AGENT_COLLABORATION='${EXPO_PUBLIC_AGENT_COLLABORATION:-}' DEVICE_MESH_ENABLED='${EXPO_PUBLIC_DEVICE_MESH_ENABLED:-}' AGENT_PASS_ISSUE='${EXPO_PUBLIC_AGENT_PASS_ISSUE:-}' MOBILE_PLAN_DECISION='${EXPO_PUBLIC_MOBILE_PLAN_DECISION:-}'"
+          case "$GITHUB_REF_NAME" in
+            build/mobile-release-film-*)
+              for v in COMPOSIO_CONNECT CHANNEL_INBOX AGENT_MAILBOX AGENT_AUTOMATIONS SPEND_APPROVAL_CARD AGENT_VAULT_SETUP_V1_ENABLED DEVICE_RENTAL_ENABLED DEVICE_MARKET_ENABLED SOUL_CORE_IDENTITY_VC_ENABLED OWNER_GOALS SEED_INVITES TRUST_LADDER AGENT_COLLABORATION DEVICE_MESH_ENABLED AGENT_PASS_ISSUE MOBILE_PLAN_DECISION; do
+                eval "val=\${EXPO_PUBLIC_$v:-}"; if [ -z "$val" ]; then val=$(ls -1a .env* 2>/dev/null | xargs -r grep -lE "^[[:space:]]*(export[[:space:]]+)?EXPO_PUBLIC_${v}=" 2>/dev/null || true); fi
+                if [ -n "$val" ]; then
+                  echo "[ci] release-film build with EXPO_PUBLIC_$v set; refusing (C-121)"
+                  exit 1
+                fi
+              done
+              ;;
+          esac
           files=$(ls -1a .env* 2>/dev/null | xargs -r grep -lE '^[[:space:]]*(export[[:space:]]+)?EXPO_PUBLIC_(STAGING_SWITCH|PHONE_DEVICE_KEY)=' 2>/dev/null || true)
           if [ "$RELEASE_SIGNING" = "true" ]; then
             if [ -n "${EXPO_PUBLIC_STAGING_SWITCH:-}" ] || [ -n "${EXPO_PUBLIC_PHONE_DEVICE_KEY:-}" ] || [ -n "$files" ]; then

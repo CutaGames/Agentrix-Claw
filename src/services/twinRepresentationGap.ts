@@ -19,7 +19,12 @@ import {
 } from '../../shared/types/representation-mandate';
 import { TWIN_ASK_MANDATE_TOPIC_V0 } from '../../shared/types/twin-ask';
 
-export type TwinRepresentationUse = 'ask' | 'huddle';
+/**
+ * `prechat` (C-121 F1 item 3, T-15): two twins talking first before a referral is approved. The backend asks
+ * `twinPrechatMandateRequestV0` (shared/types/twin-prechat.ts) for both sides; its topic is the referral's kind of need,
+ * which the settings page cannot know, so topics are not judged for it.
+ */
+export type TwinRepresentationUse = 'ask' | 'huddle' | 'prechat';
 type Words = { en: string; zh: string };
 type Check = Omit<RepresentationMandateCheckRequestV1, 'agentAccountId' | 'at'>;
 
@@ -27,6 +32,7 @@ type Check = Omit<RepresentationMandateCheckRequestV1, 'agentAccountId' | 'at'>;
 export const TWIN_REPRESENTATION_CHECKS: Readonly<Record<TwinRepresentationUse, Check>> = {
   ask: { action: 'answer', mode: 'text', audience: 'agent', channel: 'a2a', dataClass: 'public_facet', topic: TWIN_ASK_MANDATE_TOPIC_V0 },
   huddle: { action: 'appointment', mode: 'text', audience: 'agent', channel: 'a2a', dataClass: 'public_facet', topic: 'twin_huddle' },
+  prechat: { action: 'answer', mode: 'text', audience: 'agent', channel: 'a2a', dataClass: 'public_facet' },
 };
 
 /**
@@ -57,7 +63,7 @@ function missingFrom(terms: Granted, check: Check): TwinRepresentationMissing[] 
   if (!terms.modes.includes(check.mode)) missing.push({ field: 'modes', value: check.mode });
   if (!terms.audiences.includes(check.audience)) missing.push({ field: 'audiences', value: check.audience });
   if (!terms.channels.includes(check.channel)) missing.push({ field: 'channels', value: check.channel });
-  if (terms.topics.length > 0 && !(check.topic && terms.topics.includes(check.topic))) missing.push({ field: 'topics' });
+  if (check.topic !== undefined && terms.topics.length > 0 && !terms.topics.includes(check.topic)) missing.push({ field: 'topics' });
   return missing;
 }
 
@@ -73,6 +79,10 @@ export function twinRepresentationGap(mandate: RepresentationMandateV1 | null, u
         return { kind: 'inactive', missing: missingFrom(NOTHING, check) };
       case 'mandate_expired':
         return { kind: 'expired', missing: missingFrom(NOTHING, check) };
+      case 'topic_not_granted':
+        // No topic to judge (prechat): the evaluator got none, so a topic list says nothing about this use.
+        if (check.topic === undefined) return { kind: 'ok' };
+        return { kind: 'missing', missing: mandate ? missingFrom(mandate.terms, check) : [] };
       default:
         return { kind: 'missing', missing: mandate ? missingFrom(mandate.terms, check) : [] };
     }
@@ -147,10 +157,15 @@ export interface TwinRepresentationGapWords {
 const TITLE_WORDS: Readonly<Record<TwinRepresentationUse, Words>> = {
   ask: { zh: '分身现在还不能替你答', en: "Your twin can't answer for you yet" },
   huddle: { zh: '分身现在还不能替你商量', en: "Your twin can't plan for you yet" },
+  prechat: { zh: '分身现在还不能和同行的分身先聊', en: "Your twin can't talk to a peer's twin first yet" },
 };
 const WHEN_WORDS: Readonly<Record<TwinRepresentationUse, Words>> = {
   ask: { zh: '朋友在 App 里问你时，分身替你答之前要先按「代表范围」检查', en: 'Before your twin answers a friend who asks you in the app, it checks what it may do for you' },
   huddle: { zh: '朋友约你时，分身替你商量之前要先按「代表范围」检查', en: 'Before your twin plans with friends for you, it checks what it may do for you' },
+  prechat: {
+    zh: '两边分身先聊时，每一边的分身开口之前都要先按自己的「代表范围」检查（同行那边也要开）',
+    en: "When two twins talk first, each twin checks what its owner allows before it speaks (the peer's side needs it too)",
+  },
 };
 const WEB_PLACE: Words = { zh: '网页「公开状态 → 代表范围」', en: 'Visibility → What your twin may do for you on the web' };
 
@@ -188,5 +203,22 @@ export function twinRepresentationGapWords(use: TwinRepresentationUse, gap: Excl
       en: `${when.en}, ${why.en}. At ${WEB_PLACE.en}, set it up with ${list.en}.`,
     },
     action: { zh: '去网页设代表范围', en: 'Set it up on the web' },
+  };
+}
+
+/**
+ * C-121 review L5: 分身先聊 is judged fine with a topic list, but every round asks for the referral's kind of need as its
+ * topic (twin-prechat.service.ts), which the settings page cannot know. When the rest is fine and topics are limited,
+ * a neutral note says so; with every topic open, or anything else missing, it is null.
+ */
+export function twinPrechatTopicNote(mandate: RepresentationMandateV1 | null, nowMs: number = Date.now()): TwinRepresentationGapWords | null {
+  if (!mandate || mandate.terms.topics.length === 0 || twinRepresentationGap(mandate, 'prechat', nowMs).kind !== 'ok') return null;
+  return {
+    title: { zh: '分身先聊只谈你开放的话题', en: 'Twins talk first only on the topics you opened' },
+    detail: {
+      zh: `你的代表范围只开了部分话题。两边分身先聊时，话题是那条转介的需求类别，不在「能谈的话题」里就不会开口。要谈更多，请到${WEB_PLACE.zh}把那一类加上，或者打开全部话题。`,
+      en: `Your scope opens only some topics. When two twins talk first, the topic is the referral's kind of need; outside your topics your twin stays silent. To allow more, add that kind or open every topic at ${WEB_PLACE.en}.`,
+    },
+    action: { zh: '去网页看看', en: 'Open it on the web' },
   };
 }

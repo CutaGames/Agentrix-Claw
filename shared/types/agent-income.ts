@@ -57,7 +57,92 @@ export function agentIncomeCapsV1(
 }
 
 export const AGENT_WITHDRAWAL_STATES_V0 = ['pending', 'paid', 'failed', 'not_configured'] as const;
-export type AgentWithdrawalStateV0 = (typeof AGENT_WITHDRAWAL_STATES_V0)[number];
+/**
+ * R13 B1（12-03）：提现流程 v1 多两个状态（迁移 2330 放宽表上的 CHECK）。`processing` = 处理中，`cancelled` = 主人撤回了，钱已退回可提。
+ * 只有 `AGENT_WITHDRAWAL_FLOW_V1_ENABLED` 开着才会出现；关着时状态只有 V0 那四个。
+ */
+export const AGENT_WITHDRAWAL_STATES_V1 = [...AGENT_WITHDRAWAL_STATES_V0, 'processing', 'cancelled'] as const;
+export type AgentWithdrawalStateV0 = (typeof AGENT_WITHDRAWAL_STATES_V1)[number];
+
+/**
+ * R13 B1（12-03）收入口径 v1（后端开关，默认关；关着时汇总和现在一模一样）：
+ * - 可提不为负：能提现的贷记减借记是负数时（比如卖方付了转介分成，而订单所得放款时已直接给了卖方，平台托着的钱不够扣），
+ *   可提记 0，差额记「待抵扣」（`owedMinor`），以后进来的可提收入先抵它；
+ * - 累计收入 = 各类收入的贷记减借记（订单、转介分成、设备出租、技能和 Maker 分成；不算提现和提现退回），不为负；
+ * - 另给「待结算」（买方已付、还没放款的订单，放款后到手）、「提现处理中」「已提现」；
+ * - 每条记录带 `origin`：哪个订单、哪条转介、哪台设备。
+ */
+export const AGENT_INCOME_BALANCES_V1_FLAG = 'AGENT_INCOME_BALANCES_V1_ENABLED';
+/**
+ * R13 B1（12-03）提现流程 v1（后端开关，默认关；关着时提现接口和现在一模一样）：汇总带 `withdrawalFlow: 'v1'`，两端据此显示提现入口。
+ * 测试模式（付款端口不是真钱）：不调付款端口、不看收款资料，状态 已提交（`pending`）→ 处理中（`processing`）→ 已完成（测试，`paid`），
+ * 完成前可以撤回（`cancelled`，钱退回可提）。真钱：走现有的付款端口那条路，不变。
+ */
+export const AGENT_WITHDRAWAL_FLOW_V1_FLAG = 'AGENT_WITHDRAWAL_FLOW_V1_ENABLED';
+/** 测试提现从提交到「处理中」、再到「已完成（测试）」的秒数。 */
+export const AGENT_TEST_WITHDRAWAL_PROCESSING_AFTER_SECONDS_V1 = 10;
+export const AGENT_TEST_WITHDRAWAL_PAID_AFTER_SECONDS_V1 = 60;
+
+/** 收入页的分组：订单、转介分成、设备出租（含 Maker 设备分成）、其他分成、提现。 */
+export const AGENT_INCOME_GROUPS_V1 = ['order', 'referral', 'device', 'other', 'withdrawal'] as const;
+export type AgentIncomeGroupV1 = (typeof AGENT_INCOME_GROUPS_V1)[number];
+
+export function agentIncomeGroupV1(source: AgentIncomeSourceV1): AgentIncomeGroupV1 {
+  switch (source) {
+    case 'order':
+      return 'order';
+    case 'referral_share':
+      return 'referral';
+    case 'device_rental':
+    case 'maker_share':
+      return 'device';
+    case 'withdrawal':
+    case 'withdrawal_reversal':
+      return 'withdrawal';
+    default:
+      return 'other';
+  }
+}
+
+/** 一条记录的来源（v1）。不含买方、介绍人或对方的账号。 */
+export type AgentIncomeOriginV1 =
+  /** `role`：`seller` = 你接的单；`member` = 工作室里别人接的单，分给你的那份。`title` 只在你是卖方时有。 */
+  | { kind: 'order'; orderId: string; role: 'seller' | 'member'; reversal: boolean; title: string | null }
+  /** `role`：`introducer` = 你介绍的，分成记给你；`seller` = 你接的单，分成从你的所得里付给介绍人。 */
+  | { kind: 'referral'; orderId: string; role: 'introducer' | 'seller'; reversal: boolean; introductionId: string | null }
+  /** `check`：平台抽检设备的报酬（没有出租任务）。`deviceId` 是你自己的设备。 */
+  | { kind: 'device'; jobRef: string | null; deviceId: string | null; capabilityType: string | null; check: boolean }
+  | { kind: 'withdrawal'; withdrawalRef: string }
+  | { kind: 'other' };
+
+const ORIGIN_ORDER_ID = /^ord_[0-9a-f]{32}$/;
+const ORIGIN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function decodeOrigin(value: unknown): AgentIncomeOriginV1 | null {
+  if (!isRecord(value)) return null;
+  const optString = (v: unknown, max: number) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= max);
+  switch (value.kind) {
+    case 'order':
+      if (typeof value.orderId !== 'string' || !ORIGIN_ORDER_ID.test(value.orderId) || (value.role !== 'seller' && value.role !== 'member')) return null;
+      if (typeof value.reversal !== 'boolean' || !optString(value.title, 80)) return null;
+      return { kind: 'order', orderId: value.orderId, role: value.role, reversal: value.reversal, title: value.title as string | null };
+    case 'referral':
+      if (typeof value.orderId !== 'string' || !ORIGIN_ORDER_ID.test(value.orderId) || (value.role !== 'introducer' && value.role !== 'seller')) return null;
+      if (typeof value.reversal !== 'boolean') return null;
+      if (!(value.introductionId === null || (typeof value.introductionId === 'string' && ORIGIN_UUID.test(value.introductionId)))) return null;
+      return { kind: 'referral', orderId: value.orderId, role: value.role, reversal: value.reversal, introductionId: value.introductionId as string | null };
+    case 'device':
+      if (!optString(value.jobRef, 64) || !optString(value.deviceId, 128) || !optString(value.capabilityType, 96) || typeof value.check !== 'boolean') return null;
+      return { kind: 'device', jobRef: value.jobRef as string | null, deviceId: value.deviceId as string | null, capabilityType: value.capabilityType as string | null, check: value.check };
+    case 'withdrawal':
+      if (typeof value.withdrawalRef !== 'string' || !AGENT_WITHDRAWAL_REF_PATTERN_V0.test(value.withdrawalRef)) return null;
+      return { kind: 'withdrawal', withdrawalRef: value.withdrawalRef };
+    case 'other':
+      return { kind: 'other' };
+    default:
+      return null;
+  }
+}
 
 /** L8 D7 widened this with MYR and THB so a settled order in them is booked (migration 2095 widens the table's CHECK). */
 export const AGENT_INCOME_CURRENCIES_V0 = ['USD', 'SGD', 'MYR', 'THB'] as const;
@@ -75,6 +160,8 @@ export const AGENT_INCOME_ROUTES_V0 = {
   summary: 'GET /api/agent-income/:agentId',
   withdraw: 'POST /api/agent-income/:agentId/withdrawals',
   withdrawals: 'GET /api/agent-income/:agentId/withdrawals',
+  /** 提现流程 v1：撤回一笔还没完成的测试提现（开关关着时 404）。 */
+  cancelWithdrawal: 'POST /api/agent-income/:agentId/withdrawals/:withdrawalRef/cancel',
 } as const;
 
 export interface AgentIncomeEntryViewV0 {
@@ -89,6 +176,8 @@ export interface AgentIncomeEntryViewV0 {
   /** 这笔钱是不是由平台托着、能提现（订单所得放款时已直接转给卖方，为 false）。 */
   withdrawable: boolean;
   at: string;
+  /** 收入口径 v1：这笔从哪来。开关关着时没有这一项。 */
+  origin?: AgentIncomeOriginV1;
 }
 
 export interface AgentIncomeBalanceV0 {
@@ -96,8 +185,16 @@ export interface AgentIncomeBalanceV0 {
   environment: 'test' | 'live';
   /** 可提：能提现的贷记减借记（含冲回）。 */
   availableMinor: string;
-  /** 累计收入：所有贷记（不含冲回），包括已直接放款的订单所得。 */
+  /** 累计收入：所有贷记（不含冲回），包括已直接放款的订单所得。v1：各类收入贷记减借记，不为负。 */
   earnedMinor: string;
+  /** 以下四项只在收入口径 v1 开着时有（都不为负）。待抵扣：欠平台、以后的可提收入先抵的。 */
+  owedMinor?: string;
+  /** 待结算：买方已付、还没放款的订单，放款后到手（扣平台费）。 */
+  pendingMinor?: string;
+  /** 提现处理中（已从可提里扣掉）。 */
+  withdrawingMinor?: string;
+  /** 已提现。 */
+  withdrawnMinor?: string;
 }
 
 export interface AgentIncomeSummaryV0 {
@@ -106,6 +203,8 @@ export interface AgentIncomeSummaryV0 {
   balances: AgentIncomeBalanceV0[];
   /** 最近的记录，新的在前，最多 50 条。 */
   entries: AgentIncomeEntryViewV0[];
+  /** 提现流程 v1 开着时为 `'v1'`：两端显示提现入口（填金额、确认、记录、撤回）。 */
+  withdrawalFlow?: 'v1';
 }
 
 export interface AgentWithdrawalViewV0 {
@@ -116,6 +215,8 @@ export interface AgentWithdrawalViewV0 {
   state: AgentWithdrawalStateV0;
   createdAt: string;
   updatedAt: string;
+  /** 提现流程 v1：现在还能撤回（测试提现，还没完成）。 */
+  cancellable?: boolean;
 }
 
 export interface AgentWithdrawRequestV0 {
@@ -158,8 +259,16 @@ function decodeEntry(value: unknown): AgentIncomeEntryViewV0 | null {
   if (typeof value.amountMinor !== 'string' || !MINOR.test(value.amountMinor)) return null;
   if (!isOneOf(value.currency, AGENT_INCOME_CURRENCIES_V0) || (value.environment !== 'test' && value.environment !== 'live')) return null;
   if (typeof value.withdrawable !== 'boolean' || typeof value.at !== 'string' || !ISO.test(value.at)) return null;
-  return { entryRef: value.entryRef, source: value.source, sourceRef: value.sourceRef, direction: value.direction, amountMinor: value.amountMinor, currency: value.currency, environment: value.environment, withdrawable: value.withdrawable, at: value.at };
+  const entry: AgentIncomeEntryViewV0 = { entryRef: value.entryRef, source: value.source, sourceRef: value.sourceRef, direction: value.direction, amountMinor: value.amountMinor, currency: value.currency, environment: value.environment, withdrawable: value.withdrawable, at: value.at };
+  if (value.origin !== undefined) {
+    const origin = decodeOrigin(value.origin);
+    if (!origin) return null;
+    entry.origin = origin;
+  }
+  return entry;
 }
+
+const BALANCE_V1_FIELDS = ['owedMinor', 'pendingMinor', 'withdrawingMinor', 'withdrawnMinor'] as const;
 
 /** 三端用：解码收入汇总。任何一项不对整份不收。 */
 export function decodeAgentIncomeSummaryV0(value: unknown): AgentIncomeSummaryV0 | null {
@@ -169,7 +278,14 @@ export function decodeAgentIncomeSummaryV0(value: unknown): AgentIncomeSummaryV0
     if (!isRecord(item) || !isOneOf(item.currency, AGENT_INCOME_CURRENCIES_V0) || (item.environment !== 'test' && item.environment !== 'live')) return null;
     if (typeof item.availableMinor !== 'string' || !/^-?(0|[1-9][0-9]{0,15})$/.test(item.availableMinor)) return null;
     if (typeof item.earnedMinor !== 'string' || !MINOR.test(item.earnedMinor)) return null;
-    balances.push({ currency: item.currency, environment: item.environment, availableMinor: item.availableMinor, earnedMinor: item.earnedMinor });
+    const balance: AgentIncomeBalanceV0 = { currency: item.currency, environment: item.environment, availableMinor: item.availableMinor, earnedMinor: item.earnedMinor };
+    for (const field of BALANCE_V1_FIELDS) {
+      const raw = item[field];
+      if (raw === undefined) continue;
+      if (typeof raw !== 'string' || !MINOR.test(raw)) return null;
+      balance[field] = raw;
+    }
+    balances.push(balance);
   }
   const entries: AgentIncomeEntryViewV0[] = [];
   for (const item of value.entries) {
@@ -177,7 +293,8 @@ export function decodeAgentIncomeSummaryV0(value: unknown): AgentIncomeSummaryV0
     if (!entry) return null;
     entries.push(entry);
   }
-  return { schemaVersion: 0, agentId: value.agentId, balances, entries };
+  if (value.withdrawalFlow !== undefined && value.withdrawalFlow !== 'v1') return null;
+  return { schemaVersion: 0, agentId: value.agentId, balances, entries, ...(value.withdrawalFlow === 'v1' ? { withdrawalFlow: 'v1' as const } : {}) };
 }
 
 /** 三端用：解码一笔提现。 */
@@ -186,9 +303,31 @@ export function decodeAgentWithdrawalViewV0(value: unknown): AgentWithdrawalView
   if (typeof value.withdrawalRef !== 'string' || !AGENT_WITHDRAWAL_REF_PATTERN_V0.test(value.withdrawalRef)) return null;
   if (typeof value.amountMinor !== 'string' || !MINOR.test(value.amountMinor)) return null;
   if (!isOneOf(value.currency, AGENT_INCOME_CURRENCIES_V0) || (value.environment !== 'test' && value.environment !== 'live')) return null;
-  if (!isOneOf(value.state, AGENT_WITHDRAWAL_STATES_V0)) return null;
+  if (!isOneOf(value.state, AGENT_WITHDRAWAL_STATES_V1)) return null;
   if (typeof value.createdAt !== 'string' || !ISO.test(value.createdAt) || typeof value.updatedAt !== 'string' || !ISO.test(value.updatedAt)) return null;
-  return { withdrawalRef: value.withdrawalRef, amountMinor: value.amountMinor, currency: value.currency, environment: value.environment, state: value.state, createdAt: value.createdAt, updatedAt: value.updatedAt };
+  if (value.cancellable !== undefined && typeof value.cancellable !== 'boolean') return null;
+  return {
+    withdrawalRef: value.withdrawalRef,
+    amountMinor: value.amountMinor,
+    currency: value.currency,
+    environment: value.environment,
+    state: value.state,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    ...(typeof value.cancellable === 'boolean' ? { cancellable: value.cancellable } : {}),
+  };
+}
+
+/** 三端用：解码提现列表（任何一笔不对整份不收）。 */
+export function decodeAgentWithdrawalListV1(value: unknown): { items: AgentWithdrawalViewV0[] } | null {
+  if (!isRecord(value) || !Array.isArray(value.items)) return null;
+  const items: AgentWithdrawalViewV0[] = [];
+  for (const item of value.items) {
+    const view = decodeAgentWithdrawalViewV0(item);
+    if (!view) return null;
+    items.push(view);
+  }
+  return { items };
 }
 
 /** 引荐分成：按基点算、向下取整到最小单位；比例超上限或不是整数一律拒绝（返回 null）。 */

@@ -86,6 +86,21 @@ export function stripInlineMarkdown(text: string): string {
  * step must have a plain description, so an answer that only looks a bit like a plan is left alone. Tool names are
  * internal and are not shown. Only for finished assistant answers; copy still gives the original text.
  */
+/**
+ * T-30 (release-1203 gaps #4): the newest finished assistant answer that reads as a plan (the rule above), or null.
+ * Only the newest one gets 「批准」「拒绝」; the server decides whether it is still waiting.
+ */
+export function latestPlanMessageIdOf(messages: readonly { id: string; role: string; content?: string; streaming?: boolean; error?: boolean }[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role !== 'assistant') continue;
+    if (message.streaming || message.error) return null;
+    const content = message.content || '';
+    return readablePlanText(content, 'zh') !== content ? message.id : null;
+  }
+  return null;
+}
+
 export function readablePlanText(content: string, language: 'zh' | 'en'): string {
   const match = findAgentPlanInTextV1(content);
   if (!match || match.plan.steps.length === 0) return content;

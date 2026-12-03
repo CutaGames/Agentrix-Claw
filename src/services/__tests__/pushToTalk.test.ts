@@ -247,8 +247,11 @@ describe('the mic only on a tab first page', () => {
     // Back on the first page it is there again.
     expect(globalPttOnTabHome(root('Matters', { index: 0, routes: [{ name: 'MattersHome' }, { name: 'TwinHuddleDetail' }] }))).toBe(true);
   });
-  it('a tab with no first page listed (the hidden legacy ones) keeps the mic as before', () => {
-    expect(globalPttOnTabHome(root('Me', { index: 1, routes: [{ name: 'Profile' }, { name: 'Settings' }] }))).toBe(true);
+  it('a tab with no first page listed (the hidden legacy ones) shows it only on the bottom page of its stack', () => {
+    // release-1203 gaps #2: pages opened from another page leave no room for the mic any more, so it steps aside there too.
+    expect(globalPttOnTabHome(root('Me', { index: 1, routes: [{ name: 'Profile' }, { name: 'Settings' }] }))).toBe(false);
+    expect(globalPttOnTabHome(root('Me', { index: 0, routes: [{ name: 'Profile' }, { name: 'Settings' }] }))).toBe(true);
+    expect(globalPttOnTabHome(root('Me'))).toBe(true);
   });
   it('the button reads it from the navigation state and stays mounted while a hold is still going on', () => {
     const fs = require('fs') as typeof import('fs');

@@ -9,6 +9,7 @@ import { appInstallHeadersForV1 } from './appInstallHeaders';
 import { mobileV6HttpTransport } from './mobileV6Runtime';
 import { useAuthStore } from '../stores/authStore';
 import { createMemoryBringInClient, type MemoryBringInClient } from './memoryBringIn';
+import { createBroughtInClient, type BroughtInClient } from './broughtInMemories';
 
 async function uploadBytes(input: { path: string; headers: Record<string, string>; bytes: Uint8Array }) {
   const installHeaders = await appInstallHeadersForV1(input.path, getApiConfig().baseUrl);
@@ -27,6 +28,15 @@ export function mobileMemoryBringInClient(): MemoryBringInClient {
   return createMemoryBringInClient({
     http: mobileV6HttpTransport,
     upload: uploadBytes,
+    baseUrl: getApiConfig().baseUrl || 'https://api.agentrix.top/api',
+    token: () => getApiConfig().token || useAuthStore.getState().token,
+    newKey: () => Crypto.randomUUID(),
+  });
+}
+/** 记忆中心「带进来的」 (broughtInMemories.ts), on the same session. */
+export function mobileBroughtInClient(): BroughtInClient {
+  return createBroughtInClient({
+    http: mobileV6HttpTransport,
     baseUrl: getApiConfig().baseUrl || 'https://api.agentrix.top/api',
     token: () => getApiConfig().token || useAuthStore.getState().token,
     newKey: () => Crypto.randomUUID(),

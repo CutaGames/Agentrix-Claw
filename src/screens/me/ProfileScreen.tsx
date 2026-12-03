@@ -218,7 +218,7 @@ export function ProfileScreen() {
       {/* ── 2. Wallet glance (user + AXP) ────────────── */}
       <Pressable
         style={styles.walletCard}
-        onPress={() => navigation.navigate('WalletConnect')}
+        onPress={() => navigation.navigate('MyWallet')}
         testID="me-wallet-glance"
       >
         <Text style={styles.cardLabel}>{t({ en: 'My Wallet', zh: '我的钱包' })}</Text>

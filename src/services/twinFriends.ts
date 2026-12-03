@@ -12,6 +12,17 @@ import {
   type TwinFriendWordsV1,
 } from '../../shared/types/twin-friends';
 
+/**
+ * C-121 F1 item 6 (inventory 3.2 item 9): adding a friend is its own entry now, not a screen of 约个时间. It reads T-13's
+ * existing switch on its own (no new switch): the phone's EXPO_PUBLIC_TWIN_HUDDLE, as the backend (`twinFriendsEnabled`,
+ * TWIN_HUDDLE_V0_ENABLED) and the web `/friend` page (NEXT_PUBLIC_TWIN_HUDDLE_ENABLED) do.
+ */
+export function twinFriendsMobileEnabled(value: unknown): boolean {
+  return value === '1';
+}
+// Read as a literal member expression so the Expo build inlines it.
+export const TWIN_FRIENDS_ENABLED = twinFriendsMobileEnabled(process.env.EXPO_PUBLIC_TWIN_HUDDLE);
+
 export type TwinFriendsFailure = 'no_session' | 'not_open' | 'too_many' | 'rate_limited' | 'not_found' | 'unreadable' | 'unavailable';
 
 export class TwinFriendsError extends Error {

@@ -73,7 +73,8 @@ describe('the pages hand off to the web and write nothing', () => {
   it('带入与备份 itself makes no request and opens the web page; pasted text goes through the paste card (F-13)', () => {
     expect(importScreen).toContain("getZoneWebUrl('my', 'import')");
     expect(importScreen).not.toMatch(/fetch\(|apiFetch|transport|\.request\(/);
-    expect(importScreen).toContain("navigation.navigate('MemoryManagement')");
+    // With EXPO_PUBLIC_MEMORY_BROUGHT_IN on it opens on 「带进来的」 (release-1203 gaps #1); off, no params, as before.
+    expect(importScreen).toContain("navigation.navigate('MemoryManagement', MEMORY_BROUGHT_IN_ENABLED ? { tab: 'brought' } : undefined)");
     expect(importScreen).toContain('<MyImportPasteCard webUrl={webUrl} />');
   });
 

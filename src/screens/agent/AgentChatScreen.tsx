@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
   FlatList, Platform, ActivityIndicator, Alert, Modal, ScrollView, Linking,
@@ -79,7 +79,7 @@ import type { SpendApprovalSummaryV0 } from '../../../shared/types/spend-budget'
 // E1 / E2 第 4 片：Agent 在对话里提议的自动化确认卡。和自动化列表同一个开关，只在 EXPO_PUBLIC_AGENT_AUTOMATIONS=1 的构建里出现。
 import { AutomationProposalCard } from '../../components/AutomationProposalCard';
 import { collectAutomationProposal } from '../../services/automationProposal';
-import { readChatRiskLabels, type ChatRiskLabels as ChatRiskLabelsData } from '../../services/chatRiskLabels';
+import { readChatRiskLabels, withTurnRiskLabels, type ChatRiskLabels as ChatRiskLabelsData } from '../../services/chatRiskLabels';
 import { ChatRiskLabels } from '../../components/ChatRiskLabels';
 import { GLOBAL_PTT_ENABLED } from '../../services/pushToTalk';
 import { chatFailureText } from '../../../shared/types/chat-failure-text';
@@ -459,7 +459,10 @@ import {
   chatModelUnavailable,
   CHAT_STILL_WAITING_AFTER_MS,
   CHAT_STILL_WAITING_TEXT,
+  latestPlanMessageIdOf,
 } from './chatMessage.utils';
+import { MOBILE_PLAN_DECISION_ENABLED } from '../../services/planDecision';
+import { PlanDecisionCard } from '../../components/PlanDecisionCard';
 import { themedStyles } from '../../theme/useTheme';
 import { chatExecutionModeVisible } from '../../services/chatChrome';
 const extractUrlsFromMessage = _extractUrlsFromMessage;
@@ -964,6 +967,7 @@ export function AgentChatScreen() {
   const [provisionFailed, setProvisionFailed] = useState(false);
   // A guest (「先逛逛」) has no account to make an Agent for; the welcome page offers sign-in instead (Q-5).
   const signedIn = useAuthStore((state) => state.isAuthenticated);
+  const signedInUserId = useAuthStore((state) => (state.isAuthenticated ? state.user?.id ?? null : null));
   const openSignIn = useOpenSignIn();
   const [remoteClipboard, setRemoteClipboard] = useState<MobileDesktopClipboardSnapshot | null>(null);
 
@@ -1056,6 +1060,8 @@ export function AgentChatScreen() {
   const activeAssistantMessageIdRef = useRef<string | null>(null);
   const responseInterruptedRef = useRef(false);
   const streamChunkBufferRef = useRef<Map<string, string[]>>(new Map());
+  // 「已隐去 N 条」 that came before this turn's bubble was in the list (handleChatRiskMeta).
+  const pendingRiskLabelsRef = useRef<{ turnId: string; labels: ChatRiskLabelsData } | null>(null);
   const streamChunkFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleSendRef = useRef<(overrideText?: string | any, overrideAttachments?: UploadedChatAttachment[]) => Promise<void>>(async () => {});
   /** The next handleSend carries something the owner said (voice-first builds): its reply is read aloud. Taken by that send. */
@@ -1471,14 +1477,25 @@ export function AgentChatScreen() {
     streamChunkBufferRef.current.clear();
     if (entries.length === 0) return;
 
-    setMessages((prev) =>
-      prev.map((m) => {
+    setMessages((prev) => {
+      const updated = prev.map((m) => {
         const chunks = entries.find(([id]) => id === m.id)?.[1];
         if (!chunks?.length) return m;
         return { ...m, content: m.content + chunks.join('') };
-      })
-    );
+      });
+      // Labels that came before this turn's bubble was in the list go on now. Merging is idempotent, so a replayed
+      // updater (StrictMode / concurrent render) puts them on again; the effect below clears them once committed.
+      const pending = pendingRiskLabelsRef.current;
+      if (!pending) return updated;
+      return withTurnRiskLabels(updated, pending.turnId, pending.labels).messages;
+    });
   }, []);
+
+  // Clear held labels only after a committed list has this turn's bubble (they were merged onto it by then).
+  useEffect(() => {
+    const pending = pendingRiskLabelsRef.current;
+    if (pending && messages.some((m) => m.id === pending.turnId && m.role === 'assistant')) pendingRiskLabelsRef.current = null;
+  }, [messages]);
 
   useEffect(() => () => {
     if (streamChunkFlushTimerRef.current) {
@@ -1488,7 +1505,8 @@ export function AgentChatScreen() {
     streamChunkBufferRef.current.clear();
   }, []);
 
-  const stopCurrentResponse = useCallback((showInterruptedHint = false) => {
+  // C-120 (A5-49): `stoppedWords` lets the text-mode stop button say 「已停止回复。」 instead of the voice wording.
+  const stopCurrentResponse = useCallback((showInterruptedHint = false, stoppedWords?: { en: string; zh: string }) => {
     responseInterruptedRef.current = true;
     if (autoContinueTimerRef.current) {
       clearTimeout(autoContinueTimerRef.current);
@@ -1513,7 +1531,7 @@ export function AgentChatScreen() {
       return {
         ...m,
         content: showInterruptedHint
-          ? t({ en: 'Reply stopped. You can continue speaking.', zh: '当前回复已停止，你可以继续说话。' })
+          ? t(stoppedWords ?? { en: 'Reply stopped. You can continue speaking.', zh: '当前回复已停止，你可以继续说话。' })
           : m.content,
         streaming: false,
       };
@@ -1541,19 +1559,20 @@ export function AgentChatScreen() {
     pendingAutoContinueSessionIdRef.current = sessionIdRef.current;
   }, []);
 
-  // L8 1b A3 / A4：流里的 meta 若是「已隐去 N 条」或风险标签，挂到最近的助手气泡下面；认不出的不显示。
+  // L8 1b A3 / A4：流里的 meta 若是「已隐去 N 条」或风险标签，挂到这一轮的助手气泡下面；认不出的不显示。
+  // release-1203 gaps（T-20）：只挂这一轮的气泡（activeAssistantMessageIdRef），不挂上一轮的；气泡还没出来就先记下，出来再挂。
   const handleChatRiskMeta = useCallback((meta: unknown) => {
     const labels = readChatRiskLabels(meta);
     if (!labels) return;
+    const turnId = activeAssistantMessageIdRef.current;
+    if (!turnId) return;
     setMessages((prev) => {
-      for (let i = prev.length - 1; i >= 0; i--) {
-        if (prev[i].role === 'assistant') {
-          const next = [...prev];
-          next[i] = { ...prev[i], riskLabels: { ...(prev[i].riskLabels ?? {}), ...labels } };
-          return next;
-        }
+      const result = withTurnRiskLabels(prev, turnId, labels);
+      if (!result.attached) {
+        const held = pendingRiskLabelsRef.current?.turnId === turnId ? pendingRiskLabelsRef.current.labels : {};
+        pendingRiskLabelsRef.current = { turnId, labels: { ...held, ...labels } };
       }
-      return prev;
+      return result.messages;
     });
   }, []);
   const handleStructuredStreamEvent = useCallback((event: StreamEvent) => {
@@ -3004,6 +3023,11 @@ export function AgentChatScreen() {
     setPreviewImageUri(uri);
   }, []);
 
+  // T-30: the newest finished assistant answer that is a Plan-mode plan (same rule as the list text, readablePlanText).
+  const latestPlanMessageId = useMemo(() => {
+    if (!MOBILE_PLAN_DECISION_ENABLED) return null;
+    return latestPlanMessageIdOf(messages);
+  }, [messages]);
   const renderMessage = useCallback(({ item }: { item: Message }) => {
     return (
       <View>
@@ -3054,9 +3078,13 @@ export function AgentChatScreen() {
             ))}
           </View>
         ) : null}
+        {/* T-30 (release-1203 gaps #4): 「批准」「拒绝」 under the latest plan, only while the server says it is waiting. */}
+        {MOBILE_PLAN_DECISION_ENABLED && item.id === latestPlanMessageId ? (
+          <PlanDecisionCard sessionId={sessionIdRef.current} userId={signedInUserId} onApproved={() => void handleSendRef.current('approve', [])} />
+        ) : null}
       </View>
     );
-  }, [handleExportNote, handlePreviewImage, handleQuoteMessage, handleSpeakMessage, speakingMessageId, stopSpeaking]);
+  }, [handleExportNote, handlePreviewImage, handleQuoteMessage, handleSpeakMessage, speakingMessageId, stopSpeaking, latestPlanMessageId, signedInUserId]);
 
   // Sprint 2: Auto-provision — when no agent instance exists, show friendly welcome
   const handleAutoProvision = useCallback(async () => {
@@ -3540,8 +3568,18 @@ export function AgentChatScreen() {
           )}
         </TouchableOpacity>
 
-        {/* Right: Send (when has text) or Mic toggle (when empty) */}
-        {(input.trim().length > 0 || pendingAttachments.length > 0) && !voiceMode ? (
+        {/* Right: Stop (while a text reply is on its way, C-120 A5-49), Send (when has text) or Mic toggle (when empty) */}
+        {sending && !uploadingAttachment && !voiceMode ? (
+          <TouchableOpacity
+            testID="chat-stop-button"
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Stop the reply', zh: '停止回复' })}
+            style={styles.sendBtn}
+            onPress={() => stopCurrentResponse(true, { en: 'Reply stopped.', zh: '已停止回复。' })}
+          >
+            <Text style={styles.sendIcon}>⏹</Text>
+          </TouchableOpacity>
+        ) : (input.trim().length > 0 || pendingAttachments.length > 0) && !voiceMode ? (
           <TouchableOpacity
             testID="chat-send-button"
             accessibilityLabel="chat-send-button"

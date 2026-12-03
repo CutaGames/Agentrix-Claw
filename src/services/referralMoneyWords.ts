@@ -86,6 +86,13 @@ function money(amountMinor: string, currency: string): string {
   return formatMoney({ amountMinor, currency, decimals: 2 });
 }
 
+/** R13 B1 T-18 (phone only): what the next step is, and where the recorded share shows. */
+export const REFERRAL_ORDER_NEXT_WORDS = {
+  ordersEmptyNext: { zh: '接收转介的一方在网页上给客户报价，客户用报价链接付定金（测试模式）；放款以后这里会显示「分成已记账」。', en: 'The receiving side sends the client a quote on the web; the client pays the deposit from its link (test mode). After release this shows “Share recorded”.' },
+  quoteOnWeb: { zh: '到网页上给客户报价（定金）', en: 'Send the client a quote on the web' },
+  seeIncome: { zh: '在「收入与回执」里看这笔转介分成', en: 'See this referral share in Income' },
+} as const;
+
 /** A linked order line, as the web's LinkedOrdersBlock. */
 export function referralLinkedOrderWords(item: IntroductionLinkedOrderV1): Words {
   const state = REFERRAL_SHARE_STATE_WORDS[item.shareState];

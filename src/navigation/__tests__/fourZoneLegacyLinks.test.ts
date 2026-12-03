@@ -65,7 +65,7 @@ describe('four-zone equivalents', () => {
 
   it('me/settings opens 我的 → 设置 without carrying the query', () => {
     expect(fourZoneStateFromLegacyPath('me/settings?tab=danger&ref=x', parser)).toEqual({
-      routes: [{ name: 'Main', state: { routes: [{ name: 'My', state: { routes: [{ name: 'Settings', params: { tab: 'settings' } }] } }] } }],
+      routes: [{ name: 'Main', state: { routes: [{ name: 'My', state: { routes: [{ name: 'MyHome' }, { name: 'Settings', params: { tab: 'settings' } }] } }] } }],
     });
   });
 
@@ -105,12 +105,13 @@ describe('hidden legacy routes and unknown links', () => {
   });
 
   it('an unregistered old 设备 / 高级 / 钱包 link opens that family on 我的 (M1-o)', () => {
-    const tabOf = (p: string) => (fourZoneStateFromLegacyPath(p, parser) as any).routes[0].state?.routes[0].state?.routes[0];
+    // The page a link opens is the top of its zone stack (its home sits under it, release-1203 gaps #3).
+    const tabOf = (p: string) => (fourZoneStateFromLegacyPath(p, parser) as any).routes[0].state?.routes[0].state?.routes.slice(-1)[0];
     expect(tabOf('agent/openclaw-bind')).toEqual({ name: 'MyDevices', params: { tab: 'devices' } });
     expect(tabOf('agent/cloud-deploy')).toEqual({ name: 'MyDevices', params: { tab: 'devices' } });
     expect(tabOf('agent/wearable-monitor/w1?x=1')).toEqual({ name: 'MyDevices', params: { tab: 'devices' } });
     expect(tabOf('agent/mcp')).toEqual({ name: 'Settings', params: { tab: 'settings' } });
-    expect(tabOf('wallet/history/tx1')).toEqual({ name: 'WalletConnect', params: { tab: 'wallet' } });
+    expect(tabOf('wallet/history/tx1')).toEqual({ name: 'MyWallet', params: { tab: 'wallet' } });
   });
 
   it('a registered hidden route still wins over the family (D7)', () => {
@@ -197,7 +198,7 @@ describe('resolveFourZoneLinkState (App.tsx getStateFromPath, four-zone build)',
   it('a zone link wins and the legacy parser is not asked', () => {
     const legacy = jest.fn(parser);
     const state = resolveFourZoneLinkState('my/appearance', legacy) as any;
-    expect(state.routes[0].state.routes[0]).toEqual({ name: 'My', state: { routes: [{ name: 'Appearance', params: { tab: 'appearance' } }] } });
+    expect(state.routes[0].state.routes[0]).toEqual({ name: 'My', state: { routes: [{ name: 'MyHome' }, { name: 'Appearance', params: { tab: 'appearance' } }] } });
     expect(legacy).not.toHaveBeenCalled();
   });
   it('anything else goes through the legacy mapping', () => {

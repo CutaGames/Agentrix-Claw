@@ -14,7 +14,7 @@ import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { NAV_CATALOG } from '../../navigation/navCatalog';
 import { ZONE_UNAVAILABLE_ROUTE, fourZoneTarget } from '../../navigation/four-zone/fourZoneRoutes';
 import { MY_HOME_FEATURED_TABS, myHomeTabOrder } from '../../navigation/four-zone/myHome';
-import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { GLOBAL_PTT_HOME_SCROLL_INSET as GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { SignInCard } from '../../components/SignInRequired';
 
 export function MyHomeScreen() {

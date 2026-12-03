@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { colors } from '../../theme/colors';
 import { useI18n } from '../../stores/i18nStore';
 import { fetchMySubscription, type SubscriptionTier } from '../../services/subscription.api';
+import { llmBudgetTierLabel } from '../../services/chatChrome';
 import {
   AXP_NOTE,
   ESCROW_NOTE,
@@ -26,13 +27,14 @@ import {
 } from '../../services/planCopy';
 import { themedStyles } from '../../theme/useTheme';
 
+// C-121 review L7: the same Chinese tier names as the AI usage strip (chatChrome.ts), so 「专业版」 there is 「专业版」 here.
 const TIER_LABELS: Record<SubscriptionTier, { en: string; zh: string }> = {
-  free: { en: 'Free', zh: '免费' },
-  lite: { en: 'Lite', zh: 'Lite' },
-  plus: { en: 'Plus', zh: 'Plus' },
-  pro: { en: 'Pro', zh: 'Pro' },
-  elite: { en: 'Elite', zh: 'Elite' },
-  enterprise: { en: 'Enterprise', zh: '企业' },
+  free: llmBudgetTierLabel('free'),
+  lite: llmBudgetTierLabel('lite'),
+  plus: llmBudgetTierLabel('plus'),
+  pro: llmBudgetTierLabel('pro'),
+  elite: llmBudgetTierLabel('elite'),
+  enterprise: llmBudgetTierLabel('enterprise'),
 };
 
 export function SubscribePlanScreen() {

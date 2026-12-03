@@ -37,7 +37,8 @@ describe('the memory review card on the phone', () => {
   });
 
   it('has no "add" button on that tab: the add sheet only knows knowledge files and preferences', () => {
-    expect(screen).toMatch(/\{tab !== 'review' && \(\s*<TouchableOpacity style=\{styles\.addBtn\} onPress=\{\(\) => setShowAdd\(true\)\}>/);
+    // 「带进来的」 (EXPO_PUBLIC_MEMORY_BROUGHT_IN) has none either: nothing is added there by hand.
+    expect(screen).toMatch(/\{tab !== 'review' && tab !== 'brought' && \(\s*<TouchableOpacity style=\{styles\.addBtn\} onPress=\{\(\) => setShowAdd\(true\)\}>/);
   });
 
   it('the memory page is a registered screen, and My -> Identity & memory opens it', () => {

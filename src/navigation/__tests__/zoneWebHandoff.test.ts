@@ -44,9 +44,9 @@ describe('web handoff for unbuilt tabs', () => {
     expect(getZoneWebPath('my', '../import')).toBeNull();
   });
 
-  it('the notice screen offers the web link only through getZoneWebUrl and carries no ref', () => {
+  it('the notice screen offers the web link only through getZoneWebUrl (or the owner’s own page, C-121) and carries no ref', () => {
     const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'ZoneUnavailableScreen.tsx'), 'utf8');
-    expect(screen).toMatch(/const webUrl = zone && tab \? getZoneWebUrl\(zone, tab\) : null;/);
+    expect(screen).toMatch(/const webUrl = ownPageUrl \?\? \(zone && tab \? getZoneWebUrl\(zone, tab\) : null\);/);
     expect(screen).toMatch(/testID="zone-unavailable-open-web"/);
     expect(screen).not.toMatch(/params\?\.ref/);
   });

@@ -18,6 +18,8 @@
  * - L5 backend 9 option B: the identity credential the platform signed onto
  *   the Agent's DID (`TwinIdentityCredential`, read-only, behind
  *   EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED=1); issuing stays on Web.
+ * - T-22 (R13): the Agent's wallet (`AgentWalletCard`, behind EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED=1): create one or
+ *   see the kind, short address and balance; the limits are the spending budget card under it.
  * - D1 settings entry: the owner's spending budget (`SpendBudgetCard`, behind EXPO_PUBLIC_SPEND_BUDGET_CARD=1);
  *   lowering saves at once, raising confirms identity on the spot first.
  */
@@ -39,6 +41,8 @@ import {
 import { getPassportWebUrl } from '../../services/webHandoff';
 import { TwinIdentityCredential } from './TwinIdentityCredential';
 import { SpendBudgetCard } from '../../components/SpendBudgetCard';
+import { AgentWalletCard } from '../../components/AgentWalletCard';
+import { AGENT_VAULT_SETUP_ENABLED } from '../../services/agentVault';
 import { SPEND_BUDGET_CARD_ENABLED } from '../../services/spendBudget';
 import { SeedInvitesCard } from '../../components/SeedInvitesCard';
 import { SEED_INVITES_ENABLED } from '../../services/seedInvites';
@@ -48,6 +52,7 @@ import { AgentRequestsCard } from '../../components/AgentRequestsCard';
 import { AGENT_COLLABORATION_ENABLED } from '../../services/agentCollaboration';
 import { AgentPassCard } from '../../components/AgentPassCard';
 import { AGENT_PASS_ENABLED } from '../../services/agentPass';
+import { AGENT_PASS_ISSUE_ENABLED } from '../../services/agentPassIssue';
 import { SignInAppsCard } from '../../components/SignInAppsCard';
 import { AGENTRIX_OAUTH_ENABLED } from '../../services/agentrixOauthApps';
 import { StandingGoalsCard } from '../../components/StandingGoalsCard';
@@ -249,13 +254,14 @@ export function TwinPassportScreen() {
         ))}
       </View>
 
+      {AGENT_VAULT_SETUP_ENABLED && agentAccountId ? <AgentWalletCard agentAccountId={agentAccountId} /> : null}
       {IDENTITY_CREDENTIAL_ENABLED && agentAccountId ? <TwinIdentityCredential agentAccountId={agentAccountId} /> : null}
       {SPEND_BUDGET_CARD_ENABLED && agentAccountId ? <SpendBudgetCard agentAccountId={agentAccountId} /> : null}
       {TRUST_LADDER_ENABLED && agentAccountId ? <TrustLadderCard agentAccountId={agentAccountId} /> : null}
       {SEED_INVITES_ENABLED ? <SeedInvitesCard /> : null}
       {OWNER_GOALS_ENABLED ? <OwnerGoalsCard /> : null}
       {AGENT_COLLABORATION_ENABLED ? <AgentRequestsCard onLayout={toRequests ? landOnRequests : undefined} /> : null}
-      {AGENT_PASS_ENABLED ? <AgentPassCard /> : null}
+      {AGENT_PASS_ENABLED ? <AgentPassCard agentAccountId={agentAccountId} /> : null}
       {AGENTRIX_OAUTH_ENABLED ? <SignInAppsCard /> : null}
       {STANDING_GOALS_ENABLED ? <StandingGoalsCard /> : null}
       {SHARE_PAGES_ENABLED ? <SharePagesCard /> : null}
@@ -349,10 +355,15 @@ export function TwinPassportScreen() {
         <Text style={styles.secondaryButtonText}>{t({ en: 'Edit or share on the web', zh: '到网页上编辑或新建分享' })}</Text>
       </TouchableOpacity>
       <Text style={styles.helper}>
-        {t({
-          en: 'On the phone you can only narrow what is shared: revoke a link, hide a field or shorten its expiry. New links, more fields and longer expiry need the web preview and confirmation.',
-          zh: '手机上只能收紧：收回链接、隐藏某项内容、缩短有效期。新建链接、公开更多字段、延长有效期要在网页上预览并确认。',
-        })}
+        {AGENT_PASS_ISSUE_ENABLED
+          ? t({
+              en: 'On the phone you can create a link under "Passes you have given out" (preview, then confirm it is you), revoke a link, hide a field or shorten its expiry. More fields on an existing link and longer expiry need the web.',
+              zh: '手机上可以在「你发出去的通行证」里新建链接（先预览，再确认是你本人），也可以收回链接、隐藏某项内容、缩短有效期。给已有链接加内容、延长有效期要在网页上做。',
+            })
+          : t({
+              en: 'On the phone you can only narrow what is shared: revoke a link, hide a field or shorten its expiry. New links, more fields and longer expiry need the web preview and confirmation.',
+              zh: '手机上只能收紧：收回链接、隐藏某项内容、缩短有效期。新建链接、公开更多字段、延长有效期要在网页上预览并确认。',
+            })}
       </Text>
     </ScrollView>
   );

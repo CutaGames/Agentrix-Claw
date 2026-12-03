@@ -51,6 +51,8 @@ export function ClawSettingsScreen() {
   const [themeMode, setThemeModeState] = useState<ThemeMode>(getThemeMode());
   // Preview builds only (EXPO_PUBLIC_STAGING_SWITCH=1, I-046): a long press on 应用版本 opens "连接 staging".
   const [stagingSwitchOpen, setStagingSwitchOpen] = useState(false);
+  // C-121 F1 item 7: the 高级 fold (local AI model, wearables) starts closed.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const appVersion: string = ((Constants.expoConfig?.version ?? (Constants as any).manifest?.version) || '') as string;
   // REQ-mobile-089: a newer APK on the download page (GET /app/version); unreadable = just the version.
   const [updateOffer, setUpdateOffer] = useState<AppUpdateOfferV1 | null>(null);
@@ -325,10 +327,12 @@ export function ClawSettingsScreen() {
   // developer rows show in Advanced and Professional (C-15: the page was too technical for most people).
   const showTechnical = uiComplexity !== 'beginner';
 
-  const settingGroups = [
-    {
-      title: t({ en: 'AI Engine', zh: 'AI 引擎' }),
-      items: [
+  // C-121 F1 item 7 (inventory 3.2 item 5): the local AI model and wearables are in neither the film nor L9. They stay,
+  // folded under 高级 at the bottom (closed until tapped) instead of being the first group on the page.
+  const advancedGroup = {
+    title: t({ en: 'Advanced: local AI model and wearables', zh: '高级：本地 AI 模型和可穿戴设备' }),
+    advanced: true,
+    items: [
         {
           id: 'local-ai',
           icon: '🧠',
@@ -348,7 +352,8 @@ export function ClawSettingsScreen() {
           value: '',
         },
       ],
-    },
+  };
+  const settingGroups: Array<{ title: string; technical?: boolean; advanced?: boolean; items: Array<{ id: string; icon: string; label: string; value: string }> }> = [
     {
       title: t({ en: 'Agent', zh: '智能体' }),
       items: [
@@ -382,6 +387,7 @@ export function ClawSettingsScreen() {
         { id: 'delete-account', icon: '🗑️', label: t({ en: 'Delete Account', zh: '删除账号' }), value: '' },
       ],
     },
+    advancedGroup,
   ];
 
   return (
@@ -637,9 +643,20 @@ export function ClawSettingsScreen() {
 
       {settingGroups.filter((group) => showTechnical || !group.technical).map((group) => (
         <View key={group.title} style={styles.group}>
-          <Text style={styles.groupTitle}>{group.title}</Text>
-          <View style={styles.groupItems}>
-            {group.items.map((item, i) => (
+          {group.advanced ? (
+            <TouchableOpacity
+              onPress={() => setAdvancedOpen((open) => !open)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: advancedOpen }}
+              testID="settings-advanced-toggle"
+            >
+              <Text style={styles.groupTitle}>{`${group.title} ${advancedOpen ? '⌄' : '›'}`}</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={styles.groupTitle}>{group.title}</Text>
+          )}
+          <View style={group.advanced && !advancedOpen ? undefined : styles.groupItems}>
+            {(group.advanced && !advancedOpen ? [] : group.items).map((item, i) => (
               <TouchableOpacity
                 key={item.id}
                 style={[styles.item, i < group.items.length - 1 && styles.itemBorder]}

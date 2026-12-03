@@ -384,7 +384,8 @@ describe('A5 wiring', () => {
     expect(nav).toMatch(/INTRODUCTIONS_ENABLED \? \(\s*<TwinStack\.Screen name="TwinReferrals" component=\{TwinReferralsScreen\}/);
     expect(nav).toMatch(/INTRODUCTIONS_ENABLED \? \(\s*<TwinStack\.Screen name="TwinReferralStart" component=\{TwinReferralStartScreen\}/);
     expect(read('src/services/introductions.ts')).toContain('isIntroductionsMobileEnabled(process.env.EXPO_PUBLIC_INTRODUCTIONS)');
-    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_INTRODUCTIONS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}");
+    // C-121: the staging previews and the formal build/mobile-release-film-* builds.
+    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_INTRODUCTIONS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}");
   });
 
   it('the twin home row follows the L9 list and says what waits', () => {

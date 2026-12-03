@@ -22,7 +22,7 @@
  */
 
 import type { NavZoneId } from '../navigation/navCatalog';
-import { resolveFourZoneNavigation, type FourZoneNavigation } from '../navigation/four-zone/fourZoneRoutes';
+import { fourZoneNavigationFromOutside, resolveFourZoneNavigation, type FourZoneNavigation } from '../navigation/four-zone/fourZoneRoutes';
 import {
   PUSH_ACCEPTED_SCHEMA_VERSIONS,
   PUSH_CHANNELS,
@@ -144,7 +144,8 @@ export function resolveMobilePushNavigation(
 ): MobilePushNavigation | FourZoneNavigation {
   if (options.fourZone && parsed.ok && parsed.kind === 'typed') {
     const destination = MOBILE_PUSH_DESTINATIONS[parsed.payload.type];
-    return resolveFourZoneNavigation({ zone: destination.zone, tab: destination.tab, ref: parsed.payload.ref });
+    // release-1203 gaps #3: a tap from outside the app gets the zone's first page underneath, so back goes there.
+    return fourZoneNavigationFromOutside(resolveFourZoneNavigation({ zone: destination.zone, tab: destination.tab, ref: parsed.payload.ref }));
   }
   if (parsed.ok && parsed.kind === 'typed') {
     const destination = MOBILE_PUSH_DESTINATIONS[parsed.payload.type];

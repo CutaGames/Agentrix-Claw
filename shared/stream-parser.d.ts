@@ -98,6 +98,7 @@ export interface StreamParserCallbacks {
     onError?: (event: ErrorStreamEvent) => void;
     onLegacyChunk?: (data: LegacyChunkData) => void;
     onMeta?: (meta: Record<string, any>) => void;
+    onStructuredMeta?: (meta: Record<string, any>) => void;
 }
 export declare class AgentrixStreamParser {
     private readonly callbacks;

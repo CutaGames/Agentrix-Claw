@@ -171,11 +171,17 @@ describe('identity credential on the phone · screen wiring', () => {
     );
   });
 
-  it('the phone only reads: no issuing request anywhere, and the service has no React Native import', () => {
+  it('T-21 (R13): the phone writes only the issue and the revoke routes; the panel sends nothing itself; no React Native in the service', () => {
     const service = read('services/identityCredential.ts');
     const panel = read('screens/four-zone/TwinIdentityCredential.tsx');
-    for (const source of [service, panel]) expect(source).not.toMatch(/'POST'|method: 'POST'|\.issue\(/);
+    expect(service.match(/method: 'POST'/g)).toHaveLength(2);
+    expect(service).toContain('identityCredentialPath(agentAccountId)');
+    expect(service).toContain('/did/revoke');
+    expect(panel).not.toMatch(/'POST'|method: 'POST'|transport\.request/);
     expect(service).not.toMatch(/from 'react-native'|from 'expo-/);
     expect(panel).toContain('identityCredentialView(');
+    // Revoking is one way: the panel asks first and goes through the step-up sheet.
+    expect(panel).toMatch(/Alert\.alert\([\s\S]*revokeTitle/);
+    expect(panel).toContain('<StepUpSheet');
   });
 });

@@ -14,7 +14,8 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { NAV_CATALOG, isNavTab, isNavZoneId } from '../../navigation/navCatalog';
 import { isFourZoneLinkNoticeReason } from '../../navigation/four-zone/fourZoneLegacyLinks';
-import { getZoneWebUrl } from '../../services/webHandoff';
+import { ZONE_OWN_AGENT_PAGE_WORDS, getZoneOwnAgentWebUrl, getZoneWebUrl } from '../../services/webHandoff';
+import { useAuthStore } from '../../stores/authStore';
 
 export function ZoneUnavailableScreen() {
   const { t } = useI18n();
@@ -26,8 +27,13 @@ export function ZoneUnavailableScreen() {
   const zoneLabel = zone ? t(NAV_CATALOG[zone].label) : '';
   const tabLabel = zone && tab ? t(NAV_CATALOG[zone].tabs.find((item) => item.id === tab)!.label) : '';
   const linkReason = !zone && isFourZoneLinkNoticeReason(route.params?.reason) ? route.params.reason : null;
+  const activeInstance = useAuthStore((state) => state.activeInstance);
+  const agentAccountId: string = activeInstance?.agentAccountId ?? activeInstance?.metadata?.agentAccountId ?? '';
+  // C-121 F1 item 5: a page the web has under the owner's own Agent (预约), opened with the signed-in owner's Agent id.
+  const ownPageUrl = zone && tab ? getZoneOwnAgentWebUrl(zone, tab, agentAccountId) : null;
+  const ownPageWords = ownPageUrl && zone && tab ? ZONE_OWN_AGENT_PAGE_WORDS[zone]?.[tab] ?? null : null;
   // M1-j: a tab Web already serves can be opened there (shared `/go/` link, no ref carried).
-  const webUrl = zone && tab ? getZoneWebUrl(zone, tab) : null;
+  const webUrl = ownPageUrl ?? (zone && tab ? getZoneWebUrl(zone, tab) : null);
   if (linkReason) {
     return (
       <View style={styles.screen} testID="zone-link-notice-screen">
@@ -63,12 +69,16 @@ export function ZoneUnavailableScreen() {
         {tabLabel || t({ en: 'Not available yet', zh: '暂未开放' })}
       </Text>
       {zoneLabel ? <Text style={styles.meta}>{zoneLabel}</Text> : null}
-      <Text style={styles.body}>
-        {t({
-          en: 'This part is not on the phone yet. Nothing was started and no data is shown in its place.',
-          zh: '这部分还没有上线到手机。没有启动任何操作，也不会用示例数据代替。',
-        })}
-      </Text>
+      {ownPageWords ? (
+        <Text style={styles.body} testID="zone-web-page-note">{t(ownPageWords)}</Text>
+      ) : (
+        <Text style={styles.body}>
+          {t({
+            en: 'This part is not on the phone yet. Nothing was started and no data is shown in its place.',
+            zh: '这部分还没有上线到手机。没有启动任何操作，也不会用示例数据代替。',
+          })}
+        </Text>
+      )}
       {webUrl ? (
         <TouchableOpacity
           style={styles.primary}

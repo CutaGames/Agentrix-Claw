@@ -161,6 +161,12 @@ export interface StreamParserCallbacks {
   onLegacyChunk?: (data: LegacyChunkData) => void;
   /** Legacy: called for { meta } events */
   onMeta?: (meta: Record<string, any>) => void;
+  /**
+   * A structured `{ type: 'meta', kind, ... }` line (context_layers, context_withheld, risk_label, the request id).
+   * release-1203 gaps (T-20): these were dropped here, so the phone and the desktop never showed 「已隐去 N 条」.
+   * A separate callback, so a consumer that reads `onMeta` as the turn's model meta is not changed by them.
+   */
+  onStructuredMeta?: (meta: Record<string, any>) => void;
 }
 
 // ============================================================
@@ -302,6 +308,10 @@ export class AgentrixStreamParser {
     // resets its idle timer. They carry no chat semantics; never bubble up.
     if ((event as any).type === 'keepalive') {
       this.keepaliveCount += 1;
+      return;
+    }
+    if ((event as any).type === 'meta') {
+      this.callbacks.onStructuredMeta?.(event as unknown as Record<string, any>);
       return;
     }
     switch (event.type) {

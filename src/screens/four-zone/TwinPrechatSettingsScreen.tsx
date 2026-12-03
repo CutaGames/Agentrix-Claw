@@ -28,6 +28,7 @@ import {
 } from '../../services/twinPrechat';
 import { mobileTwinPrechatClient } from '../../services/twinPrechatSession';
 import { TwinFormFrame } from './TwinFormFrame';
+import { TwinRepresentationHint } from './TwinRepresentationHint';
 import { TwinEveryoneButton, TwinEveryoneCheck, makeTwinEveryoneStyles } from './TwinEveryoneParts';
 import { REFERRALS_KEY, useSignedInUserId } from './referralQueries';
 
@@ -116,6 +117,8 @@ export function TwinPrechatSettingsScreen() {
           <View style={styles.card}>
             <TwinEveryoneCheck styles={styles} checked={form.initiatorOptIn} onChange={(on) => edit((current) => ({ ...current, initiatorOptIn: on }))} label={t(W.initiatorOptIn)} testID="twin-prechat-initiator-opt-in" />
             <TwinEveryoneCheck styles={styles} checked={form.responderOptIn} onChange={(on) => edit((current) => ({ ...current, responderOptIn: on }))} label={t(W.responderOptIn)} testID="twin-prechat-responder-opt-in" />
+            {/* C-121 F1 item 3 (T-15): each twin passes its own 代表范围 (other Agents, A2A) before a round; widening is on the web only. */}
+            <TwinRepresentationHint use="prechat" on={form.initiatorOptIn || form.responderOptIn} />
             <Text style={styles.label}>{t(W.dailyCap)}</Text>
             <TextInput
               style={styles.inputLine}

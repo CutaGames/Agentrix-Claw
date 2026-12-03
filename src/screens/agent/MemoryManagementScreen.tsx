@@ -3,18 +3,21 @@
  * Lists, uploads, and deletes knowledge files in the ai-rag module.
  * Backend: GET/POST/DELETE /api/ai-rag/knowledge
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, FlatList, ScrollView, TouchableOpacity, StyleSheet,
   Alert, ActivityIndicator, RefreshControl, TextInput,
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRoute } from '@react-navigation/native';
 import { apiFetch, memoryApi } from '../../services/api';
 import { colors } from '../../theme/colors';
 import { useI18n } from '../../stores/i18nStore';
 import { themedStyles } from '../../theme/useTheme';
 import { MemoryInboxCard } from '../../components/MemoryInboxCard';
 import { MEMORY_PROPOSALS_ENABLED } from '../../services/memoryProposals';
+import { MEMORY_BROUGHT_IN_ENABLED, BROUGHT_IN_COPY } from '../../services/broughtInMemories';
+import { BroughtInMemoriesTab } from './BroughtInMemoriesTab';
 
 // ─── Types ────────────────────────────────────────────────────
 interface KnowledgeFile {
@@ -180,7 +183,16 @@ function AddKnowledgeSheet({
 export function MemoryManagementScreen() {
   const { t, language } = useI18n();
   const [showAdd, setShowAdd] = useState(false);
-  const [tab, setTab] = useState<'knowledge' | 'preferences' | 'review'>('knowledge');
+  // 带入与备份 opens this page on 「带进来的」 (`{ tab: 'brought' }`), only while that tab exists.
+  const route = useRoute<any>();
+  const [tab, setTab] = useState<'knowledge' | 'preferences' | 'review' | 'brought'>(
+    MEMORY_BROUGHT_IN_ENABLED && route?.params?.tab === 'brought' ? 'brought' : 'knowledge',
+  );
+  // Already in the stack: a later navigate('MemoryManagement', { tab: 'brought' }) switches to it too.
+  const requestedTab = route?.params?.tab;
+  useEffect(() => {
+    if (MEMORY_BROUGHT_IN_ENABLED && requestedTab === 'brought') setTab('brought');
+  }, [requestedTab]);
   const queryClient = useQueryClient();
 
   const formatTimeAgo = (iso: string) => {
@@ -259,14 +271,16 @@ export function MemoryManagementScreen() {
         <View>
           <Text style={styles.headerTitle}>🧠 {t({ en: 'Memory Hub', zh: '记忆中心' })}</Text>
           <Text style={styles.headerSub}>
-            {tab === 'review'
+            {tab === 'brought'
+              ? t({ en: 'From other AI apps', zh: '从别的 AI 带进来的' })
+              : tab === 'review'
               ? t({ en: 'Waiting for you', zh: '等你确认' })
               : tab === 'knowledge'
               ? t({ en: `${files.length} files · ${files.reduce((a, f) => a + f.chunks, 0)} chunks indexed`, zh: `${files.length} 个文件 · 已索引 ${files.reduce((a, f) => a + f.chunks, 0)} 个分块` })
               : t({ en: `${prefs.length} memory preferences`, zh: `${prefs.length} 条记忆偏好` })}
           </Text>
         </View>
-        {tab !== 'review' && (
+        {tab !== 'review' && tab !== 'brought' && (
           <TouchableOpacity style={styles.addBtn} onPress={() => setShowAdd(true)}>
             <Text style={styles.addBtnText}>+ {t({ en: 'Add', zh: '添加' })}</Text>
           </TouchableOpacity>
@@ -285,10 +299,15 @@ export function MemoryManagementScreen() {
             <Text style={[styles.tabText, tab === 'review' && styles.tabTextActive]}>{t({ en: 'To review', zh: '待确认' })}</Text>
           </TouchableOpacity>
         )}
+        {MEMORY_BROUGHT_IN_ENABLED && (
+          <TouchableOpacity style={[styles.tabBtn, tab === 'brought' && styles.tabBtnActive]} onPress={() => setTab('brought')} testID="memory-tab-brought-in">
+            <Text style={[styles.tabText, tab === 'brought' && styles.tabTextActive]}>{t(BROUGHT_IN_COPY.tab)}</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      {/* Info Banner */}
-      <View style={styles.infoBanner}>
+      {/* Info Banner (the brought-in tab has its own words) */}
+      {tab !== 'brought' && <View style={styles.infoBanner}>
         <Text style={styles.infoBannerText}>
           {tab === 'review'
             ? t({ en: 'What your Agent wants to remember is listed here first, waiting for you.', zh: 'Agent 想记住的事会先列在这里，等你确认。' })
@@ -296,7 +315,7 @@ export function MemoryManagementScreen() {
             ? t({ en: '🔍 Knowledge files are chunked and vectorised. Your agent searches them automatically during conversations.', zh: '🔍 知识文件会被切分并向量化，智能体会在对话中自动检索它们。' })
             : t({ en: '💡 Memory preferences tell your agent how to behave and what to remember about you.', zh: '💡 记忆偏好会告诉智能体该如何行动，以及需要记住你的哪些信息。' })}
         </Text>
-      </View>
+      </View>}
 
       {/* Add Sheet */}
       {showAdd && tab === 'knowledge' && (
@@ -407,6 +426,8 @@ export function MemoryManagementScreen() {
           )}
         </>
       )}
+
+      {tab === 'brought' && MEMORY_BROUGHT_IN_ENABLED && <BroughtInMemoriesTab />}
 
       {tab === 'review' && MEMORY_PROPOSALS_ENABLED && (
         <ScrollView contentContainerStyle={styles.reviewContent} keyboardShouldPersistTaps="handled" testID="memory-review-tab">

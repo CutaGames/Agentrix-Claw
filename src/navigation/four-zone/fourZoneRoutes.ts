@@ -50,7 +50,7 @@ export const FOUR_ZONE_STACK_SCREENS: Readonly<Record<FourZoneTabRoute, readonly
   Matters: ['MattersHome', 'MattersDesktop', 'MattersSchedule'],
   Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads'],
   // `My` reuses MeStackNavigator; these are its existing route names.
-  My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'WalletConnect', 'SovereigntyControlPlane', 'Subscribe', 'Settings', 'MyImport'],
+  My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'MyWallet', 'SovereigntyControlPlane', 'Subscribe', 'Settings', 'MyImport'],
 };
 
 export const ZONE_UNAVAILABLE_ROUTE = 'ZoneUnavailable' as const;
@@ -95,7 +95,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
     connections: COMPOSIO_CONNECT_MOBILE_ENABLED ? { tab: 'My', screen: 'MyConnections' } : 'unavailable',
     // M1-k: computers + hardware in one list; pairing stays on ToyBinding.
     devices: { tab: 'My', screen: 'MyDevices' },
-    wallet: { tab: 'My', screen: 'WalletConnect' },
+    // R13 (inventory 3.1 #2): never WalletConnect, whose signature signs in as the wallet's account.
+    wallet: { tab: 'My', screen: 'MyWallet' },
     permissions: { tab: 'My', screen: 'SovereigntyControlPlane' },
     plan: { tab: 'My', screen: 'Subscribe' },
     trust: 'unavailable',
@@ -108,9 +109,26 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
 export type FourZoneNavigation =
   | {
       name: 'Main';
-      params: { screen: FourZoneTabRoute; params: { screen: string; params: { tab: string; ref?: string } } };
+      params: { screen: FourZoneTabRoute; params: { screen: string; params: { tab: string; ref?: string }; initial?: false } };
     }
   | { name: typeof ZONE_UNAVAILABLE_ROUTE; params: { zone: NavZoneId; tab: string } };
+
+/** The first page of a zone's stack (需要你, 分身, 我的, 伙伴). */
+export function fourZoneStackHome(tab: FourZoneTabRoute): string {
+  return FOUR_ZONE_STACK_SCREENS[tab][0];
+}
+
+/**
+ * release-1203 gaps #3: a page opened from outside the app (a tapped notification) with its zone's stack not open yet
+ * was the only page in that stack, so on Android the header had no back arrow and back left the tab, and on iOS the JS
+ * back had nothing to pop. `initial: false` makes the stack put its home underneath first, so the header back and the
+ * system back both go to the zone's first page. In-app navigation is not changed (it goes back where it came from).
+ */
+export function fourZoneNavigationFromOutside(nav: FourZoneNavigation): FourZoneNavigation {
+  if (nav.name !== 'Main') return nav;
+  if (nav.params.params.screen === fourZoneStackHome(nav.params.screen)) return nav;
+  return { ...nav, params: { ...nav.params, params: { ...nav.params.params, initial: false } } };
+}
 
 export function fourZoneTarget(zone: NavZoneId, tab: string): ScreenTarget {
   return TAB_TARGETS[zone]?.[tab] ?? 'unavailable';

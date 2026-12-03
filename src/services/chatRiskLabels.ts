@@ -19,6 +19,30 @@ export interface ChatRiskLabels {
   contextWithheld?: ContextWithheldMetaV1;
 }
 
+/** A structured stream meta that is one of the two labels (read by kind; the decoders still decide what shows). */
+export function isChatLabelMetaKind(meta: unknown): boolean {
+  const kind = (meta as { kind?: unknown } | null)?.kind;
+  return kind === 'context_withheld' || kind === 'risk_label';
+}
+
+/**
+ * release-1203 gaps (T-20): put the labels on THIS turn's assistant bubble (`turnId`), never on an earlier one. When the
+ * bubble is not in the list yet, nothing changes and `attached` is false: the caller keeps the labels and puts them on
+ * once the bubble is there. Text arriving before or after, and the final text, keep them (they are a separate field).
+ */
+export function withTurnRiskLabels<M extends { id: string; role: string; riskLabels?: ChatRiskLabels }>(
+  messages: readonly M[],
+  turnId: string | null,
+  labels: ChatRiskLabels,
+): { messages: M[]; attached: boolean } {
+  if (!turnId) return { messages: messages as M[], attached: false };
+  const index = messages.findIndex((message) => message.id === turnId && message.role === 'assistant');
+  if (index < 0) return { messages: messages as M[], attached: false };
+  const next = [...messages];
+  next[index] = { ...messages[index], riskLabels: { ...(messages[index].riskLabels ?? {}), ...labels } };
+  return { messages: next, attached: true };
+}
+
 /** The labels in one stream meta, or null when it is neither label. */
 export function readChatRiskLabels(meta: unknown): ChatRiskLabels | null {
   const risk = decodeOwnerLockdownRiskLabelMetaV1(meta);

@@ -13,7 +13,9 @@
  *   `delivery_digest_mismatch` and the phone re-reads.
  * - Every 409 (including `action_not_allowed_in_status`: delivered elsewhere, refunded)
  *   and a 404 mean "re-read". A retry reuses the same idempotency key.
- * - Writing the answer, refunds and disputes stay on the Web.
+ * - R13 B1 T-25: the owner can also rewrite the draft (`PUT …/delivery-draft`) and send it back to the Agent
+ *   (`POST …/delivery-draft/return`, behind its server switch); a rewritten draft is read again before delivery.
+ * - Refunds and disputes stay on the Web.
  *
  * `sellerAgentId` and `?agentId=` are the Agent's external id (`agentUniqueId`, `AGT-…`), not the
  * account UUID (order contract comments since v0.4, `8ebf2189`); the screen takes it from the owner's
@@ -93,7 +95,7 @@ export function twinOrderActionPath(orderId: string): string {
 }
 
 async function send(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body: unknown,
   input: TwinStatusTransportInput,
@@ -197,6 +199,60 @@ export function summarizeTwinOrder(order: OrderSellerView, nowMs: number = Date.
 export function twinOrderDeliverIdempotencyKey(order: Pick<OrderSellerView, 'orderId' | 'version'>, digest: string): string {
   const hex = /^sha256:([0-9a-f]{64})$/.exec(digest)?.[1] ?? '';
   return `order:mobile:deliver:${order.orderId}:v${order.version}:${hex.slice(0, 32)}`;
+}
+
+export type TwinOrderDraftOutcome =
+  /** Saved (or sent back); `order` is the server's view afterwards, to be read again before delivering. */
+  | { kind: 'saved'; order: OrderSellerView }
+  | { kind: 'changed'; reason: string }
+  /** The server does not offer this yet (its switch is off). */
+  | { kind: 'not_open' }
+  | { kind: 'needs_web'; reason: string }
+  | { kind: 'blocked'; reason: 'not_paid' | 'text_invalid' | 'authentication_required' | 'order_ref_invalid' }
+  | { kind: 'failed'; reason: string; retryable: boolean };
+
+export function twinOrderDraftPath(orderId: string): string {
+  return `/order-escrow/orders/${encodeURIComponent(orderId)}/delivery-draft`;
+}
+
+/** Same limit as the server (`ORDER_DELIVERY_ANSWER_MAX_CHARS`). */
+export const TWIN_ORDER_ANSWER_MAX_CHARS = 8000;
+
+async function sendDraft(method: 'PUT' | 'POST', path: string, body: unknown, order: OrderSellerView, input: TwinStatusTransportInput): Promise<TwinOrderDraftOutcome> {
+  const { baseUrl, token, transport } = resolveTwinTransport(input);
+  if (!token) return { kind: 'blocked', reason: 'authentication_required' };
+  let response;
+  try {
+    response = await transport.request({ method, path: `${baseUrl}${path}`, headers: { ...twinAuthHeaders(token), 'Content-Type': 'application/json' }, body });
+  } catch {
+    return { kind: 'failed', reason: 'network', retryable: true };
+  }
+  const code = codeOf(response.body);
+  if (response.status === 409) return { kind: 'changed', reason: code || 'conflict' };
+  if (response.status === 404) return method === 'POST' ? { kind: 'not_open' } : { kind: 'changed', reason: 'order_not_found' };
+  if (response.status === 403 || response.status === 401) return { kind: 'needs_web', reason: code || `http_${response.status}` };
+  if (response.status < 200 || response.status >= 300) return { kind: 'failed', reason: code || `http_${response.status}`, retryable: response.status >= 500 || response.status === 429 };
+  const next = decodeOrderSellerView(dataOf(response.body));
+  if (!next || next.orderId !== order.orderId) return { kind: 'changed', reason: 'response_malformed' };
+  return { kind: 'saved', order: next };
+}
+
+/**
+ * R13 B1 T-25: the owner rewrites the answer on the phone (`PUT …/delivery-draft`, the owner's own sign-in, paid only). The
+ * saved draft gets a new digest: the owner reads it again before delivering (the deliver button takes the new digest).
+ */
+export async function saveTwinOrderDraft(order: OrderSellerView, answerText: string, input: TwinStatusTransportInput = {}): Promise<TwinOrderDraftOutcome> {
+  if (!isOrderRef(order.orderId)) return { kind: 'blocked', reason: 'order_ref_invalid' };
+  if (order.status !== 'paid') return { kind: 'blocked', reason: 'not_paid' };
+  if (typeof answerText !== 'string' || answerText.trim().length === 0 || answerText.length > TWIN_ORDER_ANSWER_MAX_CHARS) return { kind: 'blocked', reason: 'text_invalid' };
+  return sendDraft('PUT', twinOrderDraftPath(order.orderId), { expectedVersion: order.version, answerText, deliveryRefs: [] }, order, input);
+}
+
+/** R13 B1 T-25: the owner sends the draft back (cleared; the Agent writes again). `not_open` while the server switch is off. */
+export async function returnTwinOrderDraft(order: OrderSellerView, input: TwinStatusTransportInput = {}): Promise<TwinOrderDraftOutcome> {
+  if (!isOrderRef(order.orderId)) return { kind: 'blocked', reason: 'order_ref_invalid' };
+  if (order.status !== 'paid') return { kind: 'blocked', reason: 'not_paid' };
+  return sendDraft('POST', `${twinOrderDraftPath(order.orderId)}/return`, { expectedVersion: order.version }, order, input);
 }
 
 /**

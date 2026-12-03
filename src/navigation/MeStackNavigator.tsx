@@ -13,7 +13,6 @@ import { MySkillsScreen } from '../screens/me/MySkillsScreen';
 import { MyOrdersScreen } from '../screens/me/MyOrdersScreen';
 import { NotificationCenterScreen } from '../screens/notifications/NotificationCenterScreen';
 import { ShareCardScreen } from '../screens/ShareCardScreen';
-import { WalletConnectScreen } from '../screens/WalletConnectScreen';
 import { WalletBackupScreen } from '../screens/me/WalletBackupScreen';
 import { WalletSetupScreen } from '../screens/me/WalletSetupScreen';
 import { SocialListenerScreen } from '../screens/social/SocialListenerScreen';
@@ -55,6 +54,9 @@ import { MyHomeScreen } from '../screens/four-zone/MyHomeScreen';
 import { tabPageLayout } from '../components/ScreenShell';
 import { AppearanceScreen } from '../screens/four-zone/AppearanceScreen';
 import { MyDevicesScreen } from '../screens/four-zone/MyDevicesScreen';
+import { MyWalletScreen } from '../screens/four-zone/MyWalletScreen';
+import { DeviceRentalScreen } from '../screens/four-zone/DeviceRentalScreen';
+import { DEVICE_RENTAL_COPY, DEVICE_RENTAL_MOBILE_ENABLED } from '../services/deviceRental';
 import { MyThingsScreen } from '../screens/four-zone/MyThingsScreen';
 import { AddThingScreen } from '../screens/four-zone/AddThingScreen';
 import { ThingDetailScreen } from '../screens/four-zone/ThingDetailScreen';
@@ -131,7 +133,12 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
       <Stack.Screen name="Account" component={AccountScreen} options={{ title: t({ en: 'Account', zh: '账户' }) }} />
       <Stack.Screen name="MySkills" component={MySkillsScreen} options={{ title: t({ en: 'My Skills', zh: '我的技能' }) }} />
       <Stack.Screen name="MyOrders" component={MyOrdersScreen} options={{ title: t({ en: 'My Orders', zh: '我的订单' }) }} />
-      <Stack.Screen name="WalletConnect" component={WalletConnectScreen} options={{ title: t(myRowTitle('wallet')) }} />
+      {/* R13 (inventory 3.1 #2): the sign-in page's 连接钱包 is not in this stack: a signature there
+          signs in as the wallet's account. 我的 → 钱包 is MyWallet, which never signs and never changes who is signed in. */}
+      <Stack.Screen name="MyWallet" component={MyWalletScreen} options={{ title: t(myRowTitle('wallet')) }} />
+      {DEVICE_RENTAL_MOBILE_ENABLED ? (
+        <Stack.Screen name="DeviceRental" component={DeviceRentalScreen} options={{ title: t(DEVICE_RENTAL_COPY.title) }} />
+      ) : null}
       <Stack.Screen name="WalletSetup" component={WalletSetupScreen} options={{ title: t({ en: 'Wallet Setup', zh: '钱包设置' }) }} />
       <Stack.Screen name="WalletBackup" component={WalletBackupScreen} options={{ title: t({ en: 'Wallet Backup', zh: '钱包备份' }) }} />
       <Stack.Screen name="NotificationCenter" component={NotificationCenterScreen} options={{ title: t({ en: 'Notifications', zh: '通知' }) }} />

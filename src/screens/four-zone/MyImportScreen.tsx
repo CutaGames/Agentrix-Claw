@@ -15,6 +15,7 @@ import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getZoneWebUrl } from '../../services/webHandoff';
 import { MY_IMPORT_STEPS, MY_IMPORT_PROMISES } from '../../services/myImportWords';
 import { MyImportPasteCard } from './MyImportPasteCard';
+import { MEMORY_BROUGHT_IN_ENABLED } from '../../services/broughtInMemories';
 
 export function MyImportScreen() {
   const { t } = useI18n();
@@ -53,14 +54,24 @@ export function MyImportScreen() {
       ) : null}
       <Text style={styles.muted}>{t({ en: 'You may need to sign in again on the web.', zh: '网页那边可能要重新登录。' })}</Text>
       {/* C-120: the memory center lists what you added by hand (preferences, knowledge files), not what was brought in here. */}
-      <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('MemoryManagement')} accessibilityRole="button" testID="my-import-memory">
+      <TouchableOpacity
+        style={styles.button}
+        onPress={() => navigation.navigate('MemoryManagement', MEMORY_BROUGHT_IN_ENABLED ? { tab: 'brought' } : undefined)}
+        accessibilityRole="button"
+        testID="my-import-memory"
+      >
         <Text style={styles.buttonText}>{t({ en: 'Memory center', zh: '记忆中心' })}</Text>
       </TouchableOpacity>
       <Text style={styles.muted} testID="my-import-memory-note">
-        {t({
-          en: 'The memory center lists what you added by hand. What you bring in here is listed, with its receipt and undo, under Bring in & backup on the web.',
-          zh: '记忆中心里是你手动加的偏好和知识库。在这里带进来的内容，到网页「带入与备份」里看、看回执、撤回。',
-        })}
+        {MEMORY_BROUGHT_IN_ENABLED
+          ? t({
+              en: 'What you bring in is listed under Brought in in the memory center: where it came from, removing one, and whether the platform’s models may use it. The receipt is on the web.',
+              zh: '带进来的内容列在记忆中心的「带进来的」里：从哪儿带的、删一条、平台的模型能不能用。回执在网页「带入与备份」里看。',
+            })
+          : t({
+              en: 'The memory center lists what you added by hand. What you bring in here is listed, with its receipt and undo, under Bring in & backup on the web.',
+              zh: '记忆中心里是你手动加的偏好和知识库。在这里带进来的内容，到网页「带入与备份」里看、看回执、撤回。',
+            })}
       </Text>
     </ScrollView>
   );

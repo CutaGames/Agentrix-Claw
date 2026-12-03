@@ -15,7 +15,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { readTwinMandate } from '../../services/twinMandate';
 import { isSafeTwinAgentId } from '../../services/twinStatus';
-import { twinRepresentationGap, twinRepresentationGapWords, type TwinRepresentationUse } from '../../services/twinRepresentationGap';
+import { twinPrechatTopicNote, twinRepresentationGap, twinRepresentationGapWords, type TwinRepresentationUse } from '../../services/twinRepresentationGap';
 import { getTwinStatusWebUrl, getTwinWebUrl } from '../../services/webHandoff';
 
 type Words = { en: string; zh: string };
@@ -52,8 +52,9 @@ export function TwinRepresentationHint({ use, on }: { use: TwinRepresentationUse
 
   if (!canRead || read.data?.kind !== 'ready') return null;
   const gap = twinRepresentationGap(read.data.mandate, use);
-  if (gap.kind === 'ok') return null;
-  const words = twinRepresentationGapWords(use, gap);
+  // 分身先聊 with a topic list: nothing is missing, but each round's topic is the referral's kind of need.
+  const words = gap.kind !== 'ok' ? twinRepresentationGapWords(use, gap) : use === 'prechat' ? twinPrechatTopicNote(read.data.mandate) : null;
+  if (!words) return null;
   return (
     <TwinHintBox
       title={words.title}

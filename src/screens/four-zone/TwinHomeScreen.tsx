@@ -41,11 +41,12 @@ import { CARD_EXCHANGE_ENABLED } from '../../services/cardExchange';
 import { TWIN_VOICE_ENABLED } from '../../services/twinVoice';
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import { useTwinSocialEntries } from './useTwinSocialEntries';
+import { TWIN_FRIENDS_ENABLED } from '../../services/twinFriends';
 import { useReferralsEntry } from './referralQueries';
 import { referralsAnswerWords, referralsWaitingWords } from '../../services/introductionWords';
 import { twinAskListQuery } from './twinAskListQuery';
 import { twinAsksWaitingForMe, twinAsksWaitingWords } from '../../services/twinAskView';
-import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { GLOBAL_PTT_HOME_SCROLL_INSET as GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { createTwinEveryone, fetchTwinEveryoneHome, getTwinEveryoneWebUrl } from '../../services/twinEveryone';
 import { TWIN_EVERYONE_ROUTES } from '../../services/twinEveryonePages';
 import { twinEveryoneNothingAdded } from '../../services/twinEveryoneEdit';
@@ -341,9 +342,22 @@ export function TwinHomeScreen() {
 
   // M-07: the friend entries come first, each once the server has answered for it (useTwinSocialEntries).
   const socialCards =
-    social.huddle || social.ask || social.find ? (
+    social.huddle || social.ask || social.find || TWIN_FRIENDS_ENABLED ? (
       <>
         <Text style={styles.section}>{t({ en: 'With friends', zh: '和朋友' })}</Text>
+        {/* C-121 F1 item 6: adding a friend is its own entry, not only a button inside 约个时间 / 问 / 找. */}
+        {TWIN_FRIENDS_ENABLED ? (
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('TwinFriendInvite')}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Add a friend', zh: '加朋友' })}
+            testID="twin-open-friend-invite"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Add a friend', zh: '加朋友' })}</Text>
+            <Text style={styles.rowHint}>{t({ en: 'Send an invite link · they agree on the web', zh: '发一条邀请链接 · 对方在网页上同意' })}</Text>
+          </TouchableOpacity>
+        ) : null}
         {social.huddle ? (
           <TouchableOpacity
             style={styles.row}

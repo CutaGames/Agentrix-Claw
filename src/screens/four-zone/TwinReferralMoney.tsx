@@ -10,14 +10,18 @@
  * A 404 (a server switch off, outside the L9 list, not A or B of it) draws that part not at all.
  */
 import React, { useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Text, TouchableOpacity, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuthStore } from '../../stores/authStore';
+import { getTwinIncomeWebUrl } from '../../services/webHandoff';
 import { INTRODUCTION_SHARE_CATEGORIES_V1, type IntroductionShareCategoryV1, type IntroductionShareOptinStatusV1 } from '../../../shared/types/l9-orders';
 import type { IntroductionReceiptViewV1 } from '../../../shared/types/introduction-receipt-view';
 import { IntroductionsError } from '../../services/introductions';
 import { mobileIntroductionsClient } from '../../services/introductionsSession';
 import {
   REFERRAL_LICENSED_NOTE_WORDS,
+  REFERRAL_ORDER_NEXT_WORDS,
   REFERRAL_RECEIPT_REASON_WORDS,
   REFERRAL_RECEIPT_WORDS,
   REFERRAL_SHARE_CATEGORY_WORDS,
@@ -161,20 +165,42 @@ function ShareBlock({ introductionId, active, styles, t }: { introductionId: str
   );
 }
 
-function LinkedOrders({ introductionId, styles, t }: { introductionId: string; styles: TwinEveryoneStyles; t: T }) {
+function LinkedOrders({ introductionId, active, styles, t }: { introductionId: string; active: boolean; styles: TwinEveryoneStyles; t: T }) {
   const userId = useSignedInUserId();
+  const navigation = useNavigation<any>();
+  const activeInstance = useAuthStore((state) => state.activeInstance);
+  const agentAccountId: string = activeInstance?.agentAccountId ?? activeInstance?.metadata?.agentAccountId ?? '';
   const orders = useQuery({ queryKey: referralMoneyKeys.orders(introductionId, userId), queryFn: () => mobileIntroductionsClient().linkedOrders(introductionId), enabled: !!userId, retry: 0 });
+  // The same read as ShareBlock (one request): only the receiving side (party b) quotes the client, so only they get the quote link.
+  const share = useQuery({ queryKey: referralMoneyKeys.share(introductionId, userId), queryFn: () => mobileIntroductionsClient().shareStatus(introductionId), enabled: !!userId, retry: 0 });
+  const receiver = share.data?.yourParty === 'b';
   if (orders.isLoading || referralBlockHidden(orders.error)) return null;
   if (orders.isError || !orders.data) return <Text style={styles.muted}>{t(REFERRAL_SHARE_WORDS.ordersUnreadable)}</Text>;
+  // R13 B1 T-18: with nothing linked yet, say what comes next and open the web quote (the deposit is paid from the quote link);
+  // once a share is recorded, open 收入与回执 where the 转介分成 line is.
+  const webUrl = getTwinIncomeWebUrl(agentAccountId || null);
+  const recorded = orders.data.items.some((item) => item.shareState === 'recorded' || item.shareState === 'reversed');
   return (
     <View style={styles.item} testID={`referral-orders-${introductionId}`}>
       <Text style={styles.cardTitle}>{t(REFERRAL_SHARE_WORDS.ordersTitle)}</Text>
       {orders.data.items.length === 0 ? <Text style={styles.muted}>{t(REFERRAL_SHARE_WORDS.ordersEmpty)}</Text> : null}
+      {orders.data.items.length === 0 && active ? <Text style={styles.muted} testID={`referral-orders-next-${introductionId}`}>{t(REFERRAL_ORDER_NEXT_WORDS.ordersEmptyNext)}</Text> : null}
+      {orders.data.items.length === 0 && active && receiver && webUrl ? (
+        <TwinEveryoneButton
+          styles={styles}
+          label={t(REFERRAL_ORDER_NEXT_WORDS.quoteOnWeb)}
+          onPress={() => void Linking.openURL(webUrl).catch(() => undefined)}
+          testID={`referral-orders-quote-web-${introductionId}`}
+        />
+      ) : null}
       {orders.data.items.map((item) => (
         <Text key={item.linkId} style={item.shareState === 'recorded' ? styles.ok : styles.body} testID={`referral-order-${item.linkId}`}>
           {t(referralLinkedOrderWords(item))}
         </Text>
       ))}
+      {recorded ? (
+        <TwinEveryoneButton styles={styles} label={t(REFERRAL_ORDER_NEXT_WORDS.seeIncome)} onPress={() => navigation.navigate('TwinIncome')} testID={`referral-orders-income-${introductionId}`} />
+      ) : null}
     </View>
   );
 }
@@ -207,7 +233,7 @@ export function ReferralMoneyBlock({ introductionId, active, styles, t }: { intr
     <View testID={`referral-money-${introductionId}`}>
       <Text style={styles.label}>{t(REFERRAL_TEST_MODE_WORDS)}</Text>
       <ShareBlock introductionId={introductionId} active={active} styles={styles} t={t} />
-      <LinkedOrders introductionId={introductionId} styles={styles} t={t} />
+      <LinkedOrders introductionId={introductionId} active={active} styles={styles} t={t} />
       <TwinEveryoneButton
         styles={styles}
         label={t(open ? REFERRAL_RECEIPT_WORDS.hide : REFERRAL_RECEIPT_WORDS.open)}

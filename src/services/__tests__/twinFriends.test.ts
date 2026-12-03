@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 jest.mock('../api', () => ({ apiFetch: async () => [] }));
 import { parseServerNotifications } from '../serverNotifications';
-import { TwinFriendsError, createMobileTwinFriendsClient } from '../twinFriends';
+import { TwinFriendsError, createMobileTwinFriendsClient, twinFriendsMobileEnabled } from '../twinFriends';
 
 const read = (relative: string) => fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
 const CODE = 'AbCdEfGhIjKlMnOpQrSt_-';
@@ -76,14 +76,27 @@ describe('the way in and the screen', () => {
     expect(read(`src/screens/four-zone/${name}.tsx`)).toContain(`{friends.data ? <TwinInviteFriendButton testID="${testID}" /> : null}`);
   });
 
-  it('the button opens the invite screen, only in builds with 约个时间, and the screen is registered there', () => {
+  it('the button opens the invite screen, only with the friends switch (T-13’s), and the screen is registered under it', () => {
     const button = read('src/screens/four-zone/TwinInviteFriendButton.tsx');
     expect(button).toContain("export const TWIN_INVITE_FRIEND_WORDS = { en: 'Invite a friend by link', zh: '发邀请链接加朋友' } as const;");
     expect(button).toContain("onPress={() => navigation.navigate('TwinFriendInvite')}");
-    expect(button).toContain('if (!TWIN_HUDDLE_ENABLED) return null;');
+    expect(button).toContain('if (!TWIN_FRIENDS_ENABLED) return null;');
     const nav = read('src/navigation/four-zone/FourZoneTabNavigator.tsx');
     expect(nav).toContain('  TwinFriendInvite: undefined;');
-    expect(nav).toMatch(/\{TWIN_HUDDLE_ENABLED \? \(\n\s+<TwinStack\.Screen name="TwinFriendInvite" component=\{TwinFriendInviteScreen\}/);
+    expect(nav).toMatch(/\{TWIN_FRIENDS_ENABLED \? \(\n\s+<TwinStack\.Screen name="TwinFriendInvite" component=\{TwinFriendInviteScreen\}/);
+  });
+
+  it('C-121 F1 item 6: adding a friend has its own row on 分身 → 和朋友 and its own switch constant, the existing T-13 switch', () => {
+    expect(twinFriendsMobileEnabled('1')).toBe(true);
+    expect(twinFriendsMobileEnabled(undefined)).toBe(false);
+    expect(twinFriendsMobileEnabled('true')).toBe(false);
+    expect(read('src/services/twinFriends.ts')).toContain('twinFriendsMobileEnabled(process.env.EXPO_PUBLIC_TWIN_HUDDLE)');
+    const home = read('src/screens/four-zone/TwinHomeScreen.tsx');
+    expect(home).toContain('social.huddle || social.ask || social.find || TWIN_FRIENDS_ENABLED ? (');
+    expect(home).toContain("onPress={() => navigation.navigate('TwinFriendInvite')}");
+    expect(home).toContain('testID="twin-open-friend-invite"');
+    // The registration no longer sits under the 约个时间 constant.
+    expect(read('src/navigation/four-zone/FourZoneTabNavigator.tsx')).not.toMatch(/\{TWIN_HUDDLE_ENABLED \? \(\n\s+<TwinStack\.Screen name="TwinFriendInvite"/);
   });
 
   it('the screen says what it is for and the link rule, forwards with the shared sentence, and can withdraw', () => {

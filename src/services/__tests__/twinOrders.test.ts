@@ -14,9 +14,12 @@ import {
   deliverTwinOrderDraft,
   readTwinOrder,
   readTwinOrders,
+  returnTwinOrderDraft,
+  saveTwinOrderDraft,
   summarizeTwinOrder,
   twinOrderActionPath,
   twinOrderDeliverIdempotencyKey,
+  twinOrderDraftPath,
   twinOrderPath,
   twinOrdersListPath,
 } from '../twinOrders';
@@ -217,15 +220,64 @@ describe('summary', () => {
   });
 });
 
+describe('R13 B1 T-25 · the owner edits or sends back the draft on the phone', () => {
+  const DRAFT = `PUT ${twinOrderDraftPath(ORDER_ID)}`;
+  const RETURN = `POST ${twinOrderDraftPath(ORDER_ID)}/return`;
+
+  it('edit: PUT the new text with the version (no attachments); the saved view has the new digest, so deliver needs it', async () => {
+    const saved = sellerJson({ version: 4, deliveryDraft: draftOf(ORDER_ID, '改过的回答') });
+    const http = transport({ [DRAFT]: ok(saved) });
+    const outcome = await saveTwinOrderDraft(view(), '改过的回答', { ...base, transport: http });
+    expect(outcome.kind).toBe('saved');
+    expect(http.calls[0]).toMatchObject({ method: 'PUT', path: `${BASE}/order-escrow/orders/${ORDER_ID}/delivery-draft`, body: { expectedVersion: 3, answerText: '改过的回答', deliveryRefs: [] } });
+    const next = (outcome as { order: OrderSellerView }).order;
+    expect(summarizeTwinOrder(next, NOW).reviewable?.digest).toBe(draftOf(ORDER_ID, '改过的回答').digest);
+    // The old digest no longer delivers.
+    expect(await deliverTwinOrderDraft(next, view().deliveryDraft!.digest, 'k', { ...base, transport: http, nowMs: NOW })).toEqual({ kind: 'blocked', reason: 'not_reviewed' });
+  });
+
+  it('send back: POST with the version; the saved view has no draft; 404 (switch off) is not open', async () => {
+    const http = transport({ [RETURN]: ok(sellerJson({ version: 4, deliveryDraft: null })) });
+    const outcome = await returnTwinOrderDraft(view(), { ...base, transport: http });
+    expect(outcome.kind).toBe('saved');
+    expect(http.calls[0]).toMatchObject({ method: 'POST', body: { expectedVersion: 3 } });
+    expect(summarizeTwinOrder((outcome as { order: OrderSellerView }).order, NOW).reviewable).toBeNull();
+    expect(await returnTwinOrderDraft(view(), { ...base, transport: transport({ [RETURN]: { status: 404, body: {} } }) })).toEqual({ kind: 'not_open' });
+  });
+
+  it('refused without sending: not paid, empty or too long text, signed out; 409 means read again', async () => {
+    const http = transport({ [DRAFT]: { status: 409, body: { code: 'order_version_conflict' } } });
+    expect(await saveTwinOrderDraft(view({ status: 'delivered', deliveryDraft: null, delivery: { answerText: 'x', deliveryRefs: [] }, deliveredAt: '2026-09-29T07:00:00.000Z' }), 'x', { ...base, transport: http })).toEqual({ kind: 'blocked', reason: 'not_paid' });
+    expect(await saveTwinOrderDraft(view(), '   ', { ...base, transport: http })).toEqual({ kind: 'blocked', reason: 'text_invalid' });
+    expect(await saveTwinOrderDraft(view(), 'x'.repeat(8001), { ...base, transport: http })).toEqual({ kind: 'blocked', reason: 'text_invalid' });
+    expect(await saveTwinOrderDraft(view(), 'x', { baseUrl: BASE, token: '', transport: http })).toEqual({ kind: 'blocked', reason: 'authentication_required' });
+    expect(http.calls).toHaveLength(0);
+    expect(await saveTwinOrderDraft(view(), 'x', { ...base, transport: http })).toEqual({ kind: 'changed', reason: 'order_version_conflict' });
+  });
+
+  it('the screen: 修改 and 退回重写 next to the draft, 退回 asks first, a save reads the orders again', () => {
+    const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinIncomeScreen.tsx'), 'utf8');
+    expect(screen).toContain("zh: '修改'");
+    expect(screen).toContain("zh: '退回重写'");
+    expect(screen).toContain('onPress={() => confirmReturn(order)}');
+    expect(screen).toContain("zh: '你在这里批准以后，买方才会收到。'");
+    expect(screen.match(/void queryClient\.invalidateQueries\(\{ queryKey: ordersKey \}\)/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe('source guards', () => {
   const read = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', ...parts), 'utf8');
   const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const service = withoutComments(read('twinOrders.ts'));
   const screen = read('..', 'screens', 'four-zone', 'TwinIncomeScreen.tsx');
 
-  it('the only write is deliver, and it carries no content', () => {
+  it('the only order action is deliver, and it carries no content; the only other writes are the draft (R13 B1 T-25)', () => {
     expect(service.match(/action: '([a-z_]+)'/g)).toEqual(["action: 'deliver'"]);
-    expect(service).not.toMatch(/answerText:|deliveryRefs:|delivery-draft|refund|open_dispute|cancel|'PUT'/);
+    expect(service).not.toMatch(/refund|open_dispute|cancel/);
+    const deliverBody = service.slice(service.indexOf('export async function deliverTwinOrderDraft('));
+    expect(deliverBody).not.toMatch(/answerText:|deliveryRefs:|delivery-draft|'PUT'/);
+    // Writing and sending back the draft go only to the draft route, never to actions.
+    expect(service.match(/sendDraft\('(PUT|POST)'/g)).toEqual(["sendDraft('PUT'", "sendDraft('POST'"]);
   });
 
   it('the screen writes only through deliverTwinOrderDraft, after a confirmation, and reads back', () => {
@@ -234,7 +286,8 @@ describe('source guards', () => {
     expect(screen).toMatch(/Alert\.alert\(/);
     expect(screen).toMatch(/onSettled: \(\) => void queryClient\.invalidateQueries\(\{ queryKey: ordersKey \}\)/);
     // The button only exists for a reviewable draft; its digest is that draft's.
-    expect(screen).toMatch(/summary\.reviewable \? \(/);
+    // (R13 B1 T-25: hidden while that order's answer is being edited.)
+    expect(screen).toMatch(/summary\.reviewable && editing\?\.orderId !== order\.orderId \? \(/);
     expect(screen).toMatch(/confirmDeliver\(order, summary\.reviewable!\.digest\)/);
   });
 });

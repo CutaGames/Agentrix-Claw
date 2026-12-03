@@ -203,6 +203,17 @@ export function needsYouNewLine(parts: NeedsYouCountPartsV1 | null, lang: Lang, 
   return `${afterCards ? 'Also ' : ''}${total} new: ${list.join(', ')}.`;
 }
 
+/**
+ * T-29 (release-1203 gaps #5): the number on 需要你's 通知 row. The line on top said 「21 条通知没读」 while the row said 34:
+ * the row counted every unread notice, the line left out the notices of things it counts on their own (a computer
+ * approval, a request from another Agent, a friend's question or a plan that waits for me) and those of approvals and
+ * requests already decided. The row now counts the same notices as the line (`parts.notices`), so the two agree; the
+ * tab number is unchanged. Before the tab has worked its parts out (or in a build without them), the unread count as before.
+ */
+export function needsYouNoticesRowCount(parts: Pick<NeedsYouCountPartsV1, 'notices'> | null, unreadAll: number): number {
+  return parts ? parts.notices : unreadAll;
+}
+
 /** The line on top of 需要你: the decision cards, then what else is new (needsYouNewLine). */
 export function needsYouHeadline(summary: string | null, newLine: string | null, lang: Lang): string | null {
   if (summary && newLine) return lang === 'zh' ? `${summary}${newLine}` : `${summary} ${newLine}`;

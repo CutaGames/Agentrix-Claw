@@ -84,6 +84,34 @@ export function getZoneWebUrl(zone: string, tab: string, baseUrl: string = APP_U
 }
 
 /**
+ * C-121 F1 item 5 (inventory 3.2 item 7): tabs the phone has no page for, whose web page sits under the owner's own Agent
+ * (web's `/go/` link has no route for them: `frontend/lib/navigation/nav-catalog.ts` maps twin/bookings to null). The
+ * `booking_new` push (guest bookings, `visitor-booking-guest.service.ts`) lands on twin/bookings; the landing offers
+ * `/agents/:id/twin/bookings` (the page the web owner digest links, `owner-digest-narrative.ts`). The Agent id is the
+ * signed-in user's own, never one taken from a push or a link.
+ */
+export const WEB_OWN_AGENT_PAGE_TABS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  twin: { bookings: 'twin/bookings' },
+};
+
+export function getZoneOwnAgentWebUrl(zone: string, tab: string, agentAccountId: string | null | undefined, baseUrl: string = APP_URL): string | null {
+  if (!Object.prototype.hasOwnProperty.call(WEB_OWN_AGENT_PAGE_TABS, zone)) return null;
+  const page = Object.prototype.hasOwnProperty.call(WEB_OWN_AGENT_PAGE_TABS[zone], tab) ? WEB_OWN_AGENT_PAGE_TABS[zone][tab] : null;
+  if (!page || typeof agentAccountId !== 'string' || !SAFE_AGENT_ID.test(agentAccountId)) return null;
+  return joinWebUrl(baseUrl, `/agents/${encodeURIComponent(agentAccountId)}/${page}`);
+}
+
+/** What the landing for a web-served page says instead of 「这部分还没有上线到手机」. */
+export const ZONE_OWN_AGENT_PAGE_WORDS: Readonly<Record<string, Readonly<Record<string, { zh: string; en: string }>>>> = {
+  twin: {
+    bookings: {
+      zh: '新预约和预约记录在网页的「预约」页里看和处理：谁约的、约在什么时候、确认或改期。',
+      en: 'New and past bookings are on the Bookings page on the web: who booked, when, and confirming or moving them.',
+    },
+  },
+};
+
+/**
  * T7 orders (`order_update` push, REQ-backend-036): the phone has no order page yet, so a
  * push that names an order offers Web: the seller's view under 分身 → 收入与回执
  * (`/agents/:id/twin/income/:orderId`) or the buyer's `/orders/:orderId`. Web decides

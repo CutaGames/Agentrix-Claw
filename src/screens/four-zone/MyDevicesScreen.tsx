@@ -23,6 +23,8 @@
  * what it can do (shell binding + signed capability declaration, phoneCapabilityDeclaration.ts).
  *
  * L9 S16: with the "My things" build switch on, one more row opens 我的东西 (deviceAssets.ts); without it nothing changes.
+ *
+ * R13 T-24: with EXPO_PUBLIC_DEVICE_RENTAL_ENABLED=1 one more row opens 设备出租和机器任务 (DeviceRentalScreen).
  */
 import React from 'react';
 import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -48,6 +50,7 @@ import { declareThisPhone, enrollThisPhone, readThisPhone } from '../../services
 import { isDeviceMeshReadonlyEnabled, readMyDevices, readRentalEarnings } from '../../services/deviceMeshReadonly';
 import { devicePassportJobsText, devicePassportServicesText, isDevicePassportsEnabled, readDevicePassports } from '../../services/devicePassports';
 import { myDevicesThingsEntry } from '../../services/deviceAssets';
+import { DEVICE_RENTAL_COPY, DEVICE_RENTAL_MOBILE_ENABLED } from '../../services/deviceRental';
 import { getApiConfig } from '../../services/api';
 import { mobileV6HttpTransport } from '../../services/mobileV6Runtime';
 import {
@@ -62,11 +65,14 @@ import { useNotificationStore } from '../../stores/notificationStore';
 
 type Lang = 'zh' | 'en';
 
+/** C-121 F1 item 7: the fold that holds hardware pairing and watches. */
+export const MY_DEVICES_ADVANCED_WORDS = { en: 'Advanced: hardware and watches', zh: '高级：硬件和手表' } as const;
 export function MyDevicesScreen() {
   const { t, language } = useI18n();
   const lang: Lang = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<any>();
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
   const route = useRoute<any>();
   const signedIn = useAuthStore((state) => !!state.token);
   // Same key as 事项, so both screens share one read.
@@ -418,6 +424,21 @@ export function MyDevicesScreen() {
         })}
       </View>
 
+      {DEVICE_RENTAL_MOBILE_ENABLED ? (
+        <TouchableOpacity
+          style={styles.row}
+          onPress={() => navigation.navigate('DeviceRental')}
+          accessibilityRole="button"
+          accessibilityLabel={t(DEVICE_RENTAL_COPY.entry)}
+          testID="my-devices-rental"
+        >
+          <View style={styles.hardwareText}>
+            <Text style={styles.rowLabel}>{t(DEVICE_RENTAL_COPY.entry)}</Text>
+            <Text style={styles.itemHint}>{t(DEVICE_RENTAL_COPY.entryHint)}</Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </TouchableOpacity>
+      ) : null}
       {thingsEntry ? (
         <TouchableOpacity
           style={styles.row}
@@ -433,26 +454,42 @@ export function MyDevicesScreen() {
           <Text style={styles.chevron}>›</Text>
         </TouchableOpacity>
       ) : null}
+      {/* C-121 F1 item 7 (inventory 3.2 item 5): hardware pairing and watches are in neither the film nor L9; kept, folded under 高级. */}
       <TouchableOpacity
         style={styles.row}
-        onPress={() => navigation.navigate('ToyBinding')}
+        onPress={() => setAdvancedOpen((open) => !open)}
         accessibilityRole="button"
-        accessibilityLabel={t({ en: 'Pair or remove hardware', zh: '配对或移除硬件设备' })}
-        testID="my-devices-manage-hardware"
+        accessibilityState={{ expanded: advancedOpen }}
+        accessibilityLabel={t(MY_DEVICES_ADVANCED_WORDS)}
+        testID="my-devices-advanced"
       >
-        <Text style={styles.rowLabel}>{t({ en: 'Pair or remove hardware', zh: '配对或移除硬件设备' })}</Text>
-        <Text style={styles.chevron}>›</Text>
+        <Text style={styles.rowLabel}>{t(MY_DEVICES_ADVANCED_WORDS)}</Text>
+        <Text style={styles.chevron}>{advancedOpen ? '⌄' : '›'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity
-        style={styles.row}
-        onPress={() => navigation.navigate('WearableHub')}
-        accessibilityRole="button"
-        accessibilityLabel={t({ en: 'Watches and wearables', zh: '手表与穿戴设备' })}
-        testID="my-devices-wearables"
-      >
-        <Text style={styles.rowLabel}>{t({ en: 'Watches and wearables', zh: '手表与穿戴设备' })}</Text>
-        <Text style={styles.chevron}>›</Text>
-      </TouchableOpacity>
+      {advancedOpen ? (
+        <>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('ToyBinding')}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Pair or remove hardware', zh: '配对或移除硬件设备' })}
+            testID="my-devices-manage-hardware"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Pair or remove hardware', zh: '配对或移除硬件设备' })}</Text>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('WearableHub')}
+            accessibilityRole="button"
+            accessibilityLabel={t({ en: 'Watches and wearables', zh: '手表与穿戴设备' })}
+            testID="my-devices-wearables"
+          >
+            <Text style={styles.rowLabel}>{t({ en: 'Watches and wearables', zh: '手表与穿戴设备' })}</Text>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+        </>
+      ) : null}
     </ScrollView>
   );
 }

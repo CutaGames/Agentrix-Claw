@@ -450,7 +450,12 @@ export const TWIN_HUDDLE_SERIES_SKIP_LABELS_V0: Readonly<Record<TwinHuddleSeries
   nobody_joined: { zh: '这一周没有可约的人', en: 'Nobody to ask this week' },
   initiator_not_opted_in: { zh: '你关掉了「让分身替我商量」', en: 'You turned off planning by your twin' },
   initiator_daily_limit: { zh: '那天你发起的商量已经满了', en: 'You had reached the daily limit of plans' },
-  none_available: { zh: '那天联系不上任何一位', en: 'Nobody could be reached that day' },
+  // QA-6 (release-1203 gaps #5): a friend who has joined can still be left out because you already asked them 5 times
+  // that week (the same cap as a one-off plan); the words say so instead of 「联系不上」.
+  none_available: {
+    zh: '那天一位都约不上：可能都没空，或者这周已经约过他们 5 次了',
+    en: 'Nobody could be asked that day: they may all be busy, or you already asked them 5 times that week',
+  },
   missed: { zh: '没赶上开单', en: 'It was too late to set up' },
   failed: { zh: '开单时出了问题', en: 'Something went wrong while setting up' },
 };

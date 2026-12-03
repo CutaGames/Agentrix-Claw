@@ -157,7 +157,10 @@ export type MeStackParamList = {
   Account: undefined;
   MySkills: undefined;
   MyOrders: undefined;
-  WalletConnect: undefined;
+  /** R13: 我的 → 钱包与预算 (the Agent's wallet and spending budget); never the sign-in wallet page. */
+  MyWallet: { tab?: string; ref?: string } | undefined;
+  /** R13 T-24: device rental and machine tasks, behind EXPO_PUBLIC_DEVICE_RENTAL_ENABLED (not registered with it off). */
+  DeviceRental: undefined;
   WalletSetup: undefined;
   WalletBackup: undefined;
   NotificationCenter: undefined;

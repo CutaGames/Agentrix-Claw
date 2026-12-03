@@ -9,6 +9,8 @@
  * No React Native import: the transport and token are injected (TwinIdentityCredential.tsx binds them).
  */
 import type { HttpResponseV1, HttpTransportV1 } from '../../shared/client/transport';
+import { parseApiErrorBodyV1 } from '../../shared/types/api-error';
+import { needsStepUp } from './stepUp';
 import {
   agentIdentityCredentialPathV1,
   decodeIdentityCredentialStateV1,
@@ -77,6 +79,177 @@ export function createMobileIdentityCredentialClient(deps: {
   };
 }
 
+// ── T-21 (R13): issue, present, revoke on the phone ─────────────────────────────────────
+
+export type IdentityCredentialActionFailureV1 =
+  | 'no_wallet'
+  | 'revoked'
+  | 'not_active'
+  | 'issuer_unavailable'
+  | 'step_up_required'
+  | 'step_up_cancelled'
+  | 'step_up_again'
+  | 'already_revoked'
+  | 'not_found'
+  | 'unavailable'
+  | 'unreadable'
+  | 'no_session';
+
+/** What the owner hands to someone else: the credential and the issuer addresses it must verify against. */
+export interface IdentityCredentialPresentationV1 {
+  did: string;
+  credential: IdentityCredentialV1Shape;
+  issuerKeyHistory: Array<{ version: string; address: string }>;
+  howToVerify: string;
+}
+type IdentityCredentialV1Shape = NonNullable<IdentityCredentialStateV1['credential']>;
+
+const ISSUER_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+function failureOfAction(status: number, body: unknown): IdentityCredentialActionFailureV1 {
+  if (needsStepUp(status, body)) return 'step_up_required';
+  const { code } = parseApiErrorBodyV1(body);
+  if (status === 404) return 'not_found';
+  if (status === 400) return 'no_wallet';
+  if (status === 409 && code === 'did_revoked') return 'revoked';
+  if (status === 409 && code === 'did_already_revoked') return 'already_revoked';
+  if (status === 409 && code === 'agent_not_active') return 'not_active';
+  if (status === 503 && code === 'identity_issuer_unavailable') return 'issuer_unavailable';
+  return 'unavailable';
+}
+
+export type IdentityCredentialIssueOutcomeV1 = { ok: true; presentation: IdentityCredentialPresentationV1 } | { ok: false; failure: IdentityCredentialActionFailureV1 };
+
+/**
+ * `POST …/identity-credential`: issues it the first time, and answers the same credential every later time (created=false),
+ * with the issuer's published addresses. So it is also how the phone gets what to present. A revoked DID gets none (409).
+ */
+export async function issueIdentityCredentialV1(deps: { transport: HttpTransportV1; baseUrl: string; token: () => string | null | undefined }, agentAccountId: string): Promise<IdentityCredentialIssueOutcomeV1> {
+  if (!SAFE_ID.test(agentAccountId)) return { ok: false, failure: 'not_found' };
+  const token = deps.token();
+  if (!token) return { ok: false, failure: 'no_session' };
+  let response: HttpResponseV1;
+  try {
+    response = await deps.transport.request({
+      method: 'POST',
+      path: `${deps.baseUrl.replace(/\/+$/, '')}${identityCredentialPath(agentAccountId)}`,
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Agentrix-Surface': 'mobile' },
+      body: {},
+    });
+  } catch {
+    return { ok: false, failure: 'unavailable' };
+  }
+  if (response.status !== 200 && response.status !== 201) return { ok: false, failure: failureOfAction(response.status, response.body) };
+  const body = response.body as Record<string, unknown> | null;
+  const data = body && typeof body === 'object' && body.data && typeof body.data === 'object' ? (body.data as Record<string, unknown>) : body;
+  const state = decodeIdentityCredentialStateV1({ success: true, data: { did: data?.did, credential: data?.credential, verified: data?.verified } });
+  const keys = Array.isArray(data?.issuerKeyHistory)
+    ? (data!.issuerKeyHistory as unknown[]).filter((k): k is { version: string; address: string } => !!k && typeof k === 'object' && typeof (k as any).version === 'string' && typeof (k as any).address === 'string' && ISSUER_ADDRESS.test((k as any).address))
+    : [];
+  if (!state || !state.did || !state.credential || keys.length === 0) return { ok: false, failure: 'unreadable' };
+  return {
+    ok: true,
+    presentation: {
+      did: state.did,
+      credential: state.credential,
+      issuerKeyHistory: keys.map((k) => ({ version: k.version, address: k.address })),
+      howToVerify: typeof data?.howToVerify === 'string' ? data.howToVerify.slice(0, 1000) : '',
+    },
+  };
+}
+
+/** The text the share sheet sends: plain lines, then the credential JSON. Nothing about the owner beyond the credential itself. */
+export function identityCredentialShareText(p: IdentityCredentialPresentationV1): string {
+  return [
+    'Agentrix 身份凭证 / Agentrix identity credential',
+    `DID: ${p.did}`,
+    `签发地址 / Issuer addresses: ${p.issuerKeyHistory.map((k) => `${k.address} (${k.version})`).join(', ')}`,
+    '验证：用上面的签发地址离线验签；不用登录 Agentrix。 / Verify offline against the issuer addresses above; no Agentrix sign-in needed.',
+    p.howToVerify,
+    '',
+    JSON.stringify(p.credential, null, 2),
+    '',
+  ].join('\n');
+}
+
+export type IdentityCredentialRevokeOutcomeV1 = { ok: true; revokedAt: string } | { ok: false; failure: IdentityCredentialActionFailureV1 };
+
+/**
+ * `POST …/did/revoke` (one way). The server asks for a recent sign-in (403 STEP_UP_REQUIRED): `confirmStepUp` opens the
+ * sheet, then the same request is sent once more; asked again → stop. A DID already revoked reads as done-before.
+ */
+export async function revokeIdentityDidV1(
+  deps: { transport: HttpTransportV1; baseUrl: string; token: () => string | null | undefined },
+  agentAccountId: string,
+  confirmStepUp: () => Promise<boolean>,
+): Promise<IdentityCredentialRevokeOutcomeV1> {
+  if (!SAFE_ID.test(agentAccountId)) return { ok: false, failure: 'not_found' };
+  const send = async (): Promise<IdentityCredentialRevokeOutcomeV1> => {
+    const token = deps.token();
+    if (!token) return { ok: false, failure: 'no_session' };
+    let response: HttpResponseV1;
+    try {
+      response = await deps.transport.request({
+        method: 'POST',
+        path: `${deps.baseUrl.replace(/\/+$/, '')}/agent-accounts/${encodeURIComponent(agentAccountId)}/did/revoke`,
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Agentrix-Surface': 'mobile' },
+        body: { reason: 'other' },
+      });
+    } catch {
+      return { ok: false, failure: 'unavailable' };
+    }
+    if (response.status !== 200 && response.status !== 201) return { ok: false, failure: failureOfAction(response.status, response.body) };
+    const body = response.body as Record<string, unknown> | null;
+    const data = body && typeof body === 'object' && body.data && typeof body.data === 'object' ? (body.data as Record<string, unknown>) : body;
+    return typeof data?.revokedAt === 'string' ? { ok: true, revokedAt: data.revokedAt } : { ok: false, failure: 'unreadable' };
+  };
+  const first = await send();
+  if (first.ok === true || first.failure !== 'step_up_required') return first;
+  let confirmed = false;
+  try {
+    confirmed = await confirmStepUp();
+  } catch {
+    confirmed = false;
+  }
+  if (!confirmed) return { ok: false, failure: 'step_up_cancelled' };
+  const second = await send();
+  if (second.ok === false && second.failure === 'step_up_required') return { ok: false, failure: 'step_up_again' };
+  return second;
+}
+
+export const IDENTITY_CREDENTIAL_ACTION_COPY = {
+  issue: { zh: '签发身份凭证', en: 'Issue identity credential' },
+  issuing: { zh: '正在签发…', en: 'Issuing…' },
+  present: { zh: '出示给别人验证', en: 'Show to someone to verify' },
+  revoke: { zh: '撤销', en: 'Revoke' },
+  revokeTitle: { zh: '撤销这只 Agent 的 DID？', en: "Revoke this Agent's DID?" },
+  // The server revokes the wallet address, so every Agent on the same address loses its credential too (say so).
+  revokeBody: {
+    zh: '撤销以后，它的身份凭证不再通过验证，也不能再签发；用同一个钱包地址的其他 Agent 也一样。这一步不能撤回。',
+    en: 'After this its identity credential no longer verifies and none can be issued again; the same goes for every other Agent on the same wallet address. This cannot be undone.',
+  },
+  revokeConfirm: { zh: '确认撤销', en: 'Revoke' },
+  cancel: { zh: '取消', en: 'Cancel' },
+  revoked: { zh: '已撤销。', en: 'Revoked.' },
+  stepUpTitle: { zh: '确认撤销身份', en: 'Confirm the revocation' },
+  stepUpWhy: { zh: '撤销以后不能撤回。', en: 'A revocation cannot be undone.' },
+} as const;
+
+export const IDENTITY_CREDENTIAL_ACTION_FAILURE_COPY: Readonly<Record<IdentityCredentialActionFailureV1, Copy>> = {
+  no_wallet: { zh: '这只 Agent 还没有钱包，先建钱包。', en: 'This Agent has no wallet yet; create one first.' },
+  revoked: { zh: '这个 DID 已撤销，不能再签发或出示。', en: 'This DID is revoked; nothing can be issued or shown.' },
+  not_active: { zh: '这只 Agent 停用了，先恢复它。', en: 'This Agent is paused; resume it first.' },
+  issuer_unavailable: { zh: '平台签发钥匙暂时用不了，没有签发。', en: 'The platform signing key is unavailable; nothing was issued.' },
+  step_up_required: { zh: '要再确认一次是你本人。', en: 'Confirm it is you first.' },
+  step_up_cancelled: { zh: '没有确认身份，什么都没变。', en: 'Identity not confirmed; nothing changed.' },
+  step_up_again: { zh: '还是需要确认是你本人。请重新登录后再试。', en: 'Your identity still needs confirming. Sign in again and retry.' },
+  already_revoked: { zh: '这个 DID 之前已经撤销了。', en: 'This DID was already revoked.' },
+  not_found: { zh: '这只 Agent 现在不能这样做。', en: 'This cannot be done for this Agent right now.' },
+  unavailable: { zh: '没有成功，什么都没变。请稍后再试。', en: 'That did not work and nothing changed. Try again later.' },
+  unreadable: { zh: '读不懂服务器的回答，请重新读取。', en: 'The answer could not be read. Read again.' },
+  no_session: { zh: '请先登录。', en: 'Sign in first.' },
+};
+
 // ── What the passport screen shows ──────────────────────────────────────────────────────
 
 export type IdentityCredentialSignature = 'checks_out' | 'does_not_check_out';
@@ -133,8 +306,8 @@ export function identityCredentialView(read: IdentityCredentialRead | 'loading')
       did,
       notes: [
         {
-          zh: '在网页的元神控制台里签发：平台会用签发钥匙给这只 Agent 的 DID 签一张身份凭证，写明公开编号和「主人已验证」。',
-          en: 'Issue it in the Soul Core console on the Web: the platform signing key signs an identity credential onto this Agent\u2019s DID, with its public ID and "owner verified".',
+          zh: '点下面的「签发身份凭证」，或者在网页的元神控制台里签发：平台会用签发钥匙给这只 Agent 的 DID 签一张身份凭证，写明公开编号和「主人已验证」。',
+          en: 'Tap Issue identity credential below, or issue it in the Soul Core console on the Web: the platform signing key signs an identity credential onto this Agent\u2019s DID, with its public ID and "owner verified".',
         },
         IDENTITY_CREDENTIAL_OWNER_VERIFIED_MEANS,
       ],
@@ -148,7 +321,7 @@ export function identityCredentialView(read: IdentityCredentialRead | 'loading')
     notes: [
       { zh: `公开编号 ${subject.agentRef} · 护照号 ${subject.passportNumber}`, en: `Public ID ${subject.agentRef} · Passport ${subject.passportNumber}` },
       IDENTITY_CREDENTIAL_OWNER_VERIFIED_MEANS,
-      { zh: '任何人可凭这张凭证和平台公开的签发地址离线验签；下载凭证在网页上。', en: 'Anyone can verify it offline against the platform\u2019s published signing address; download it on the Web.' },
+      { zh: '任何人可凭这张凭证和平台公开的签发地址离线验签；点「出示给别人验证」把它发给对方。', en: 'Anyone can verify it offline against the platform\u2019s published signing address; tap Show to someone to verify to send it.' },
     ],
   };
 }

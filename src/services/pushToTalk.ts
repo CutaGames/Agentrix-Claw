@@ -21,7 +21,14 @@ export const GLOBAL_PTT_ENABLED = globalPttEnabled(process.env.EXPO_PUBLIC_MOBIL
 export function globalPttScrollInset(enabled: boolean): number {
   return enabled ? 88 : 0;
 }
-export const GLOBAL_PTT_SCROLL_INSET = globalPttScrollInset(GLOBAL_PTT_ENABLED);
+/** The room on the first page of 需要你, 分身 and 我的, the only pages the mic shows on (globalPttOnTabHome). */
+export const GLOBAL_PTT_HOME_SCROLL_INSET = globalPttScrollInset(GLOBAL_PTT_ENABLED);
+/**
+ * The room on every page opened from a tab's first page. Since QA-3 ① (12-01) the mic is not shown there, so the 88 pt
+ * those 40-odd pages kept at the bottom was empty space (C-120 #7, release-1203 gaps #2): none now. Kept as a name so the
+ * pages keep one line for the mic's room in case it comes back.
+ */
+export const GLOBAL_PTT_SCROLL_INSET = 0;
 
 /** The first page of each four-zone tab that shows the mic (FourZoneTabNavigator; 我的 is MeStackNavigator's MyHome). */
 export const GLOBAL_PTT_TAB_HOMES: Readonly<Record<string, string>> = { Matters: 'MattersHome', Twin: 'TwinHome', My: 'MyHome' };
@@ -40,14 +47,21 @@ function focusedRoute(state: PttNavStateLike) {
  * only helps the last row. So the mic shows on the first page of 需要你, 分身 and 我的, and steps aside on the pages
  * opened from them, where those buttons are; back on the first page it is there again. Read from the root state
  * (the focused root route is Main, then the focused tab, then that tab's stack). A stack not built yet is on its first
- * page. A tab with no first page listed here (the hidden legacy ones) keeps the mic as before.
+ * page. A tab with no first page listed here (the hidden legacy ones) shows it only on the bottom page of its stack, so
+ * no page opened from another one has the mic over it (those pages leave no room for it, GLOBAL_PTT_SCROLL_INSET).
  */
 export function globalPttOnTabHome(rootState: PttNavStateLike): boolean {
   const tab = focusedRoute(focusedRoute(rootState)?.state);
   if (!tab) return true;
   const home = GLOBAL_PTT_TAB_HOMES[tab.name];
-  if (!home) return true;
-  const page = focusedRoute(tab.state);
+  const stack = tab.state;
+  if (!home) {
+    const routes = stack?.routes;
+    if (!routes || routes.length === 0) return true;
+    const index = typeof stack?.index === 'number' ? stack.index : routes.length - 1;
+    return index === 0;
+  }
+  const page = focusedRoute(stack);
   return !page || page.name === home;
 }
 

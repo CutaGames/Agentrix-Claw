@@ -295,6 +295,23 @@ export const ORDER_DELIVERY_ROUTES = {
   draft: 'PUT /api/order-escrow/orders/:orderId/delivery-draft',
 } as const;
 /**
+ * R13 B1（12-03，T-25）：主人审稿时「退回」。只认主人本人的登录凭据，只在 `paid` 状态、有草稿时能退，带 `expectedVersion`，
+ * 退了草稿清空、`version` +1，Agent（或电脑上的运行时）看到没有草稿就重写。开关 `ORDER_DRAFT_RETURN_V1_ENABLED` 默认关，关着 404。
+ * 请求体 `{ expectedVersion }` → `OrderSellerViewV1`（`deliveryDraft: null`）。
+ */
+export const ORDER_DRAFT_RETURN_FLAG_V1 = 'ORDER_DRAFT_RETURN_V1_ENABLED';
+export const ORDER_DRAFT_RETURN_ROUTES_V1 = {
+  returnDraft: 'POST /api/order-escrow/orders/:orderId/delivery-draft/return',
+} as const;
+export function validateReturnOrderDeliveryDraftRequestV1(value: unknown): { valid: boolean; errors: string[] } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return { valid: false, errors: ['body: expected object'] };
+  const record = value as Record<string, unknown>;
+  const errors: string[] = [];
+  for (const key of Object.keys(record)) if (key !== 'expectedVersion') errors.push(`${key}: unexpected field`);
+  if (!Number.isInteger(record.expectedVersion) || (record.expectedVersion as number) < 1) errors.push('expectedVersion: positive integer');
+  return { valid: errors.length === 0, errors };
+}
+/**
  * v0.11（D5 第 2 片，REQ-desktop-032）：配对电脑上的开发者运行时替主人备草稿，WebView 不用开着。
  * - 只认运行时凭据（E32）；用户 JWT 即使开了 Gate B 过渡开关也不认（401 `DEVELOPER_RUNTIME_CREDENTIAL_REQUIRED`）。
  *   每次请求照 E32 重查凭据、账号、设备和钥匙、绑定；过期或吊销 401。

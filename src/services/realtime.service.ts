@@ -8,6 +8,7 @@
  */
 import { API_BASE } from '../config/env';
 import { AgentrixStreamParser, type StreamEvent } from '../../shared/stream-parser';
+import { isChatLabelMetaKind } from './chatRiskLabels';
 
 type DoneReason = Extract<StreamEvent, { type: 'done' }>['reason'];
 
@@ -98,6 +99,10 @@ function createStreamConsumer(callbacks: StreamCallbacks) {
       fail(event.error);
     },
     onMeta: (meta) => callbacks.onMeta?.(meta as { resolvedModel?: string; resolvedModelLabel?: string }),
+    // release-1203 gaps (T-20): the two label metas (「已隐去 N 条」, 「已锁定 / 已收紧」) come as structured lines.
+    onStructuredMeta: (meta) => {
+      if (isChatLabelMetaKind(meta)) callbacks.onMeta?.(meta as { resolvedModel?: string; resolvedModelLabel?: string });
+    },
   });
 
   return {

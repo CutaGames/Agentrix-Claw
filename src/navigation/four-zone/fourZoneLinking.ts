@@ -9,7 +9,7 @@
  * v7 / legacy resolution.
  */
 import { parseNavLink, type NavDestination } from '../navCatalog';
-import { resolveFourZoneNavigation, ZONE_UNAVAILABLE_ROUTE } from './fourZoneRoutes';
+import { fourZoneStackHome, resolveFourZoneNavigation, ZONE_UNAVAILABLE_ROUTE } from './fourZoneRoutes';
 
 export interface FourZonePartialState {
   routes: Array<{
@@ -26,6 +26,10 @@ export function fourZoneStateForDestination(destination: NavDestination): FourZo
     return { routes: [{ name: 'Main' }, { name: ZONE_UNAVAILABLE_ROUTE, params: nav.params }] };
   }
   const { screen: tab, params: inner } = nav.params;
+  // release-1203 gaps #3: a link opens a page with its zone's first page underneath, so the header back and the
+  // system back (Android, iOS) go there instead of leaving the tab, sitting still or closing the app.
+  const home = fourZoneStackHome(tab);
+  const page = { name: inner.screen, params: inner.params };
   return {
     routes: [
       {
@@ -34,7 +38,7 @@ export function fourZoneStateForDestination(destination: NavDestination): FourZo
           routes: [
             {
               name: tab,
-              state: { routes: [{ name: inner.screen, params: inner.params }] },
+              state: { routes: inner.screen === home ? [page] : [{ name: home }, page] },
             },
           ],
         },

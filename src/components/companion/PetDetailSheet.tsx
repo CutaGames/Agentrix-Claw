@@ -199,7 +199,7 @@ export const PetDetailSheet = forwardRef<PetDetailSheetHandle>(
                   navigateAndDismiss(() =>
                     navigation.navigate('Main', {
                       screen: 'Me',
-                      params: { screen: 'WalletConnect' },
+                      params: { screen: 'MyWallet' },
                     }),
                   )
                 }

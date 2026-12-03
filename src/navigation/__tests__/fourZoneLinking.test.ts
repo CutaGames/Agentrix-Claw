@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { describeLinkState, fourZoneStateFromPath } from '../four-zone/fourZoneLinking';
+import { fourZoneNavigationFromOutside, resolveFourZoneNavigation } from '../four-zone/fourZoneRoutes';
 import {
   __resetMobilePushStateForTests,
   handleMobilePushResponse,
@@ -36,7 +37,24 @@ describe('fourZoneStateFromPath', () => {
 
   it('my/devices lands on the device list (M1-k)', () => {
     const state = fourZoneStateFromPath('https://agentrix.top/go/my/devices');
-    expect(state?.routes[0].state?.routes[0]).toEqual({ name: 'My', state: { routes: [{ name: 'MyDevices', params: { tab: 'devices' } }] } });
+    // release-1203 gaps #3: the zone's first page sits underneath, so back goes there.
+    expect(state?.routes[0].state?.routes[0]).toEqual({ name: 'My', state: { routes: [{ name: 'MyHome' }, { name: 'MyDevices', params: { tab: 'devices' } }] } });
+  });
+
+  it('release-1203 gaps #3: every page a link opens has its zone home under it; a home itself stays alone', () => {
+    for (const [link, tab, home] of [
+      ['agentrix://my/import', 'My', 'MyHome'],
+      ['agentrix://my/settings', 'My', 'MyHome'],
+      ['agentrix://twin/passport', 'Twin', 'TwinHome'],
+      ['agentrix://matters/schedule', 'Matters', 'MattersHome'],
+    ] as const) {
+      const zone = fourZoneStateFromPath(link)?.routes[0].state?.routes[0];
+      expect(zone?.name).toBe(tab);
+      expect(zone?.state?.routes.map((route) => route.name)[0]).toBe(home);
+      expect(zone?.state?.routes).toHaveLength(2);
+    }
+    expect(fourZoneStateFromPath('agentrix://my/home')?.routes[0].state?.routes[0].state?.routes).toEqual([{ name: 'MyHome', params: { tab: 'home' } }]);
+    expect(fourZoneStateFromPath('agentrix://matters/pending')?.routes[0].state?.routes[0].state?.routes).toHaveLength(1);
   });
 
   it('an unbuilt tab opens the notice over Main', () => {
@@ -49,14 +67,14 @@ describe('fourZoneStateFromPath', () => {
     const state = fourZoneStateFromPath('agentrix://twin/visitors');
     expect(state?.routes[0].state?.routes[0]).toEqual({
       name: 'Twin',
-      state: { routes: [{ name: 'TwinLeads', params: { tab: 'visitors' } }] },
+      state: { routes: [{ name: 'TwinHome' }, { name: 'TwinLeads', params: { tab: 'visitors' } }] },
     });
   });
   it('matters/on-computer opens 电脑上 even without a paired computer (the tab is hidden, the page is not; Maestro 91)', () => {
     const state = fourZoneStateFromPath('agentrix://matters/on-computer');
     expect(state?.routes[0].state?.routes[0]).toEqual({
       name: 'Matters',
-      state: { routes: [{ name: 'MattersDesktop', params: { tab: 'on-computer' } }] },
+      state: { routes: [{ name: 'MattersHome' }, { name: 'MattersDesktop', params: { tab: 'on-computer' } }] },
     });
   });
 
@@ -64,7 +82,7 @@ describe('fourZoneStateFromPath', () => {
     const state = fourZoneStateFromPath('agentrix://twin/income?ref=ord_0123456789abcdef0123456789abcdef');
     expect(state?.routes[0].state?.routes[0]).toEqual({
       name: 'Twin',
-      state: { routes: [{ name: 'TwinIncome', params: { tab: 'income', ref: 'ord_0123456789abcdef0123456789abcdef' } }] },
+      state: { routes: [{ name: 'TwinHome' }, { name: 'TwinIncome', params: { tab: 'income', ref: 'ord_0123456789abcdef0123456789abcdef' } }] },
     });
   });
 
@@ -101,14 +119,25 @@ describe('push taps in four-zone mode', () => {
   it('新留言, the twin digest and a share-page reply open the contacts Visitors left (M-14)', () => {
     expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'twin_lead', ref: 'lead-1' }), { fourZone: true })).toEqual({
       name: 'Main',
-      params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'lead-1' } } },
+      // release-1203 gaps #3: `initial: false` puts 分身's first page under it, so back goes there.
+      params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'lead-1' }, initial: false } },
     });
     for (const type of ['twin_digest', 'share_reply'] as const) {
       expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type, ref: 'r-1' }), { fourZone: true })).toEqual({
         name: 'Main',
-        params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'r-1' } } },
+        params: { screen: 'Twin', params: { screen: 'TwinLeads', params: { tab: 'visitors', ref: 'r-1' }, initial: false } },
       });
     }
+  });
+
+  it('release-1203 gaps #3: a push to a zone home is not marked; in-app navigation to a page is not marked either', () => {
+    // approval_required lands on 需要你 itself (the first test): no `initial`.
+    const home = resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'approval_required', ref: 'appr_9' }), { fourZone: true });
+    expect(JSON.stringify(home)).not.toContain('initial');
+    // The in-app resolver (需要你's order row) keeps going back where it came from.
+    expect(JSON.stringify(resolveFourZoneNavigation({ zone: 'twin', tab: 'income', ref: 'ord_1' }))).not.toContain('initial');
+    expect(fourZoneNavigationFromOutside(resolveFourZoneNavigation({ zone: 'my', tab: 'import' }))).toMatchObject({ params: { screen: 'My', params: { screen: 'MyImport', initial: false } } });
+    expect(fourZoneNavigationFromOutside({ name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'bookings' } })).toEqual({ name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'bookings' } });
   });
 
   it('legacy and malformed payloads still open the inbox', () => {

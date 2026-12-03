@@ -12,17 +12,21 @@
  * twin's may be an order the owner placed: M0 builds open it in 我下的单 (BuyerOrdersScreen), others on the web.
  */
 import React from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import { useAgentPassport } from '../../hooks/useAgentPassport';
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import {
+  TWIN_ORDER_ANSWER_MAX_CHARS,
   deliverTwinOrderDraft,
   readTwinOrders,
+  returnTwinOrderDraft,
+  saveTwinOrderDraft,
   summarizeTwinOrder,
   twinOrderDeliverIdempotencyKey,
   type TwinOrderDeliverOutcome,
+  type TwinOrderDraftOutcome,
   type TwinOrdersRead,
 } from '../../services/twinOrders';
 import { getBuyerOrderWebUrl, getSellerOrderWebUrl, getTwinWebUrl, isOrderRef } from '../../services/webHandoff';
@@ -99,6 +103,21 @@ function deliverProblem(outcome: TwinOrderDeliverOutcome): Copy | null {
   }
 }
 
+function draftProblem(outcome: Exclude<TwinOrderDraftOutcome, { kind: 'saved' } | { kind: 'not_open' }>): Copy {
+  switch (outcome.kind) {
+    case 'changed':
+      return { zh: '订单刚刚变了，已重新读取，请再试一次。', en: 'The order just changed and was read again. Try again.' };
+    case 'needs_web':
+      return { zh: '这一步要到网页上完成（可能要重新登录）。', en: 'Finish this on the web (you may need to sign in again).' };
+    case 'blocked':
+      return outcome.reason === 'text_invalid'
+        ? { zh: '回答不能是空的，也不能超过 8000 字。', en: 'The answer cannot be empty or longer than 8000 characters.' }
+        : { zh: '现在不能改这份回答。', en: 'This answer cannot be changed now.' };
+    default:
+      return outcome.retryable ? { zh: '没有发出去，请重试。', en: 'It was not sent. Try again.' } : { zh: '没有保存，请到网页上处理。', en: 'Not saved. Handle it on the web.' };
+  }
+}
+
 export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string; ref?: string } } }) {
   const { t, language } = useI18n();
   const lang: Lang = language === 'zh' ? 'zh' : 'en';
@@ -146,6 +165,52 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
     // What the list shows is always the server's read-back.
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ordersKey }),
   });
+
+  // R13 B1 T-25: the owner reviews the draft here — edit it, send it back to the Agent, or approve (deliver) it.
+  const [editing, setEditing] = React.useState<{ orderId: string; text: string } | null>(null);
+  const [draftBusy, setDraftBusy] = React.useState(false);
+  const draftResult = (outcome: TwinOrderDraftOutcome, done: Copy) => {
+    if (outcome.kind === 'saved') {
+      Alert.alert(say(done));
+      setEditing(null);
+    } else if (outcome.kind === 'not_open') {
+      Alert.alert(t({ en: 'Not available', zh: '暂时不行' }), t({ en: 'Sending back is not open yet. You can edit the answer instead.', zh: '退回还没开放，可以直接修改回答。' }));
+    } else {
+      Alert.alert(t({ en: 'Not saved', zh: '没有保存' }), say(draftProblem(outcome)));
+    }
+  };
+  const saveDraft = async (order: OrderSellerView, text: string) => {
+    if (draftBusy) return;
+    setDraftBusy(true);
+    try {
+      draftResult(await saveTwinOrderDraft(order, text), { zh: '已保存。请再读一遍，确认无误再批准交付。', en: 'Saved. Read it again before you approve delivery.' });
+    } finally {
+      setDraftBusy(false);
+      void queryClient.invalidateQueries({ queryKey: ordersKey });
+    }
+  };
+  const confirmReturn = (order: OrderSellerView) =>
+    Alert.alert(
+      t({ en: 'Send this answer back?', zh: '退回这份回答？' }),
+      t({ en: 'The draft is cleared and your Agent writes it again. The buyer sees nothing.', zh: '草稿会清空，由分身重写。买方什么都看不到。' }),
+      [
+        { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
+        {
+          text: t({ en: 'Send back', zh: '退回重写' }),
+          onPress: () => {
+            void (async () => {
+              setDraftBusy(true);
+              try {
+                draftResult(await returnTwinOrderDraft(order), { zh: '已退回，等分身重写。', en: 'Sent back; your Agent writes it again.' });
+              } finally {
+                setDraftBusy(false);
+                void queryClient.invalidateQueries({ queryKey: ordersKey });
+              }
+            })();
+          },
+        },
+      ],
+    );
 
   const confirmDeliver = (order: OrderSellerView, digest: string) =>
     Alert.alert(
@@ -279,12 +344,55 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
                     ) : null}
                   </>
                 ) : null}
-                {summary.reviewable ? (
+                {order.status === 'paid' && editing?.orderId === order.orderId ? (
+                  <View style={styles.draft} testID={`twin-order-edit-${order.orderId}`}>
+                    <Text style={styles.label}>{t({ en: 'Edit the answer', zh: '修改回答' })}</Text>
+                    <TextInput
+                      style={styles.editor}
+                      multiline
+                      value={editing.text}
+                      onChangeText={(text) => setEditing({ orderId: order.orderId, text })}
+                      maxLength={TWIN_ORDER_ANSWER_MAX_CHARS}
+                      accessibilityLabel={t({ en: 'The answer', zh: '回答内容' })}
+                      testID={`twin-order-edit-text-${order.orderId}`}
+                    />
+                    <TouchableOpacity
+                      style={styles.primaryButton}
+                      disabled={draftBusy || editing.text.trim().length === 0}
+                      onPress={() => void saveDraft(order, editing.text)}
+                      accessibilityRole="button"
+                      testID={`twin-order-edit-save-${order.orderId}`}
+                    >
+                      <Text style={styles.primaryText}>{t({ en: 'Save (read it again before delivering)', zh: '保存（交付前再读一遍）' })}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.secondaryButton} disabled={draftBusy} onPress={() => setEditing(null)} accessibilityRole="button" testID={`twin-order-edit-cancel-${order.orderId}`}>
+                      <Text style={styles.secondaryButtonText}>{t({ en: 'Cancel', zh: '取消' })}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+                {summary.reviewable && editing?.orderId !== order.orderId ? (
                   <View style={styles.draft} testID={`twin-order-draft-${order.orderId}`}>
                     <Text style={styles.label}>{t({ en: 'Your saved answer (read it in full before delivering)', zh: '已保存的回答（交付前请读完）' })}</Text>
                     <Text style={styles.body} selectable>
                       {summary.reviewable.draft.answerText ?? ''}
                     </Text>
+                    <Text style={styles.helper}>
+                      {t({ en: 'The buyer gets it only after you approve it here.', zh: '你在这里批准以后，买方才会收到。' })}
+                    </Text>
+                    <View style={styles.reviewRow}>
+                      <TouchableOpacity
+                        style={styles.secondaryButton}
+                        disabled={draftBusy}
+                        onPress={() => setEditing({ orderId: order.orderId, text: summary.reviewable!.draft.answerText ?? '' })}
+                        accessibilityRole="button"
+                        testID={`twin-order-edit-open-${order.orderId}`}
+                      >
+                        <Text style={styles.secondaryButtonText}>{t({ en: 'Edit', zh: '修改' })}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.secondaryButton} disabled={draftBusy} onPress={() => confirmReturn(order)} accessibilityRole="button" testID={`twin-order-return-${order.orderId}`}>
+                        <Text style={styles.secondaryButtonText}>{t({ en: 'Send back', zh: '退回重写' })}</Text>
+                      </TouchableOpacity>
+                    </View>
                     <TouchableOpacity
                       style={styles.primaryButton}
                       disabled={deliver.isPending}
@@ -298,10 +406,15 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
                     {deliver.isPending ? <ActivityIndicator /> : null}
                   </View>
                 ) : null}
-                {summary.answerOnWeb ? (
-                  <Text style={styles.helper} testID={`twin-order-answer-on-web-${order.orderId}`}>
-                    {t({ en: 'No saved answer yet. Write it on the web; you can deliver it here once it is saved.', zh: '还没有保存的回答。请到网页上写，保存后可以回到这里交付。' })}
-                  </Text>
+                {summary.answerOnWeb && editing?.orderId !== order.orderId ? (
+                  <>
+                    <Text style={styles.helper} testID={`twin-order-answer-on-web-${order.orderId}`}>
+                      {t({ en: 'No saved answer yet. Your Agent writes one, or write it here or on the web; you approve it before it goes out.', zh: '还没有保存的回答。可以等分身写好，也可以在这里或网页上写；你批准以后才交付。' })}
+                    </Text>
+                    <TouchableOpacity style={styles.secondaryButton} disabled={draftBusy} onPress={() => setEditing({ orderId: order.orderId, text: '' })} accessibilityRole="button" testID={`twin-order-write-${order.orderId}`}>
+                      <Text style={styles.secondaryButtonText}>{t({ en: 'Write the answer here', zh: '在这里写回答' })}</Text>
+                    </TouchableOpacity>
+                  </>
                 ) : null}
                 <TouchableOpacity
                   onPress={() => open(getSellerOrderWebUrl(agentAccountId, order.orderId))}
@@ -349,6 +462,8 @@ const makeStyles = (c: Palette) =>
     cardTitle: { color: c.textPrimary, fontSize: 16, fontWeight: '800' },
     detail: { gap: 6, marginTop: 6, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 },
     draft: { gap: 8, marginTop: 4 },
+    reviewRow: { flexDirection: 'row', gap: 8 },
+    editor: { minHeight: 140, borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 10, color: c.textPrimary, fontSize: 14, lineHeight: 21, textAlignVertical: 'top' },
     label: { color: c.textSecondary, fontSize: 12, fontWeight: '800' },
     body: { color: c.textPrimary, fontSize: 14, lineHeight: 21 },
     muted: { color: c.textMuted, fontSize: 12, lineHeight: 17 },

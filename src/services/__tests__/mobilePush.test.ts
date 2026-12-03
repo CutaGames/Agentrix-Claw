@@ -120,7 +120,7 @@ describe('push types and destinations', () => {
     expect(MOBILE_PUSH_CHANNELS.device_paired).toMatchObject({ id: 'security', importance: 'high', lockscreen: 'private' });
     expect(MOBILE_PUSH_CHANNELS.device_paired.id).not.toBe(MOBILE_PUSH_CHANNELS.approval_required.id);
     const nav = resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'device_paired', ref: 'dev_0123abcd' }), { fourZone: true });
-    expect(nav).toEqual({ name: 'Main', params: { screen: 'My', params: { screen: 'MyDevices', params: { tab: 'devices', ref: 'dev_0123abcd' } } } });
+    expect(nav).toEqual({ name: 'Main', params: { screen: 'My', params: { screen: 'MyDevices', params: { tab: 'devices', ref: 'dev_0123abcd' }, initial: false } } });
   });
 
   it('maps every type to one of the four zones', () => {

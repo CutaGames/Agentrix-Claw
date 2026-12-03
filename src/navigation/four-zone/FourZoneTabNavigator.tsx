@@ -66,6 +66,7 @@ import { TwinHuddleSettingsScreen } from '../../screens/four-zone/TwinHuddleSett
 import { TwinHuddleStartScreen } from '../../screens/four-zone/TwinHuddleStartScreen';
 import { TwinFriendInviteScreen } from '../../screens/four-zone/TwinFriendInviteScreen';
 import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
+import { TWIN_FRIENDS_ENABLED } from '../../services/twinFriends';
 import type { TwinHuddleStartPreset } from '../../services/twinHuddleView';
 import { TwinHuddleSeriesDetailScreen } from '../../screens/four-zone/TwinHuddleSeriesDetailScreen';
 import { TwinHuddleSeriesStartScreen } from '../../screens/four-zone/TwinHuddleSeriesStartScreen';
@@ -259,7 +260,8 @@ function TwinNavigator() {
       {TWIN_HUDDLE_ENABLED ? (
         <TwinStack.Screen name="TwinHuddleStart" component={TwinHuddleStartScreen} options={{ title: t({ en: 'Start a plan', zh: '发起商量' }) }} />
       ) : null}
-      {TWIN_HUDDLE_ENABLED ? (
+      {/* C-121 F1 item 6: adding a friend has its own entry (分身 → 和朋友 → 加朋友) and its own switch constant (T-13's). */}
+      {TWIN_FRIENDS_ENABLED ? (
         <TwinStack.Screen name="TwinFriendInvite" component={TwinFriendInviteScreen} options={{ title: t({ en: 'Invite a friend', zh: '邀请朋友' }) }} />
       ) : null}
       {TWIN_HUDDLE_ENABLED ? (

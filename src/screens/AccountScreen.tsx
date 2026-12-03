@@ -17,6 +17,7 @@ import { apiFetch } from '../services/api';
 import { useI18n } from '../stores/i18nStore';
 import { checkMPCWallet, ensureMPCWallet, isMPCBackupCompleted } from '../services/mpcWallet';
 import { themedStyles } from '../theme/useTheme';
+import { AGENT_VAULT_SETUP_ENABLED } from '../services/agentVault';
 
 interface SocialAccount {
   id: string;
@@ -332,14 +333,18 @@ export function AccountScreen({ navigation }: { navigation: any }) {
           <Text style={styles.emptyText}>{t({ en: 'No external wallet connected yet', zh: '暂未连接外部钱包' })}</Text>
         )}
 
-        <TouchableOpacity
-          style={styles.addWalletBtn}
-          onPress={() => navigation.navigate('WalletConnect')}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.addWalletIcon}>+</Text>
-          <Text style={styles.addWalletText}>{t({ en: 'Connect external wallet', zh: '连接外部钱包' })}</Text>
-        </TouchableOpacity>
+        {/* R13 review M4: this opens 钱包与预算 (MyWallet), which cannot connect an external wallet; without the
+            wallet card build switch that page has nothing to do, so the button is not shown. */}
+        {AGENT_VAULT_SETUP_ENABLED ? (
+          <TouchableOpacity
+            style={styles.addWalletBtn}
+            onPress={() => navigation.navigate('MyWallet' as never)}
+            activeOpacity={0.7}
+            testID="account-my-wallet"
+          >
+            <Text style={styles.addWalletText}>{t({ en: 'Wallet and budget', zh: '钱包与预算' })}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* 安全提示 */}

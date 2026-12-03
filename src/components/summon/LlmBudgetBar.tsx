@@ -22,7 +22,8 @@ import { fetchQuotaStatus, type QuotaStatus } from '../../services/token-quota.s
 import { themedStyles } from '../../theme/useTheme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useAuthStore } from '../../stores/authStore';
-import { llmBudgetBarVisible } from '../../services/chatChrome';
+import { llmBudgetBarVisible, llmBudgetExhaustedChoices, llmBudgetTierLabel } from '../../services/chatChrome';
+import { mobileM0Registers } from '../../services/mobileM0';
 
 export function LlmBudgetBar() {
   const { t } = useI18n();
@@ -57,22 +58,14 @@ export function LlmBudgetBar() {
         t({ en: 'Budget Exhausted', zh: '预算已用完' }),
         t({
           en: 'Your monthly LLM budget is used up. Choose how to continue:',
-          zh: '本月 LLM 预算已耗尽，选择继续方式：',
+          zh: '本月 AI 额度已用完，选择继续方式：',
         }),
         [
-          {
-            text: t({ en: 'AXP Deduct', zh: 'AXP 抵扣' }),
-            onPress: () => navigation.getParent?.()?.navigate('Me', { screen: 'AxpCenter' }),
-          },
-          {
-            text: t({ en: 'Upgrade Plan', zh: '升级订阅' }),
-            onPress: () => navigation.getParent?.()?.navigate('Me', { screen: 'Subscribe' }),
-          },
-          {
-            text: t({ en: 'BYOK (Use own key)', zh: '自带 API Key' }),
-            onPress: () => navigation.getParent?.()?.navigate('Me', { screen: 'ApiKeys' }),
-          },
-          { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
+          ...llmBudgetExhaustedChoices(mobileM0Registers('AxpCenter')).map((choice) => ({
+            text: t(choice.label),
+            onPress: () => navigation.getParent?.()?.navigate('Me', { screen: choice.screen }),
+          })),
+          { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' as const },
         ],
       );
     } else {
@@ -129,7 +122,7 @@ export function LlmBudgetBar() {
       </View>
       <View style={styles.row}>
         <Text style={styles.tier}>
-          {quota.effective_tier.toUpperCase()}
+          {t(llmBudgetTierLabel(quota.effective_tier))}
         </Text>
         <Text style={styles.pct}>
           {Math.round(pct)}%
