@@ -36,6 +36,7 @@ import { useActivePet } from '../../services/activePet.service';
 import { useAuthStore } from '../../stores/authStore';
 import { navRefNavigate } from '../../navigation/navigationRef';
 import { getCompanionMode } from '../../services/petMode';
+import { mobileM0KeepsEntry } from '../../services/mobileM0';
 import { companionEvents } from '../../services/companionEvents.service';
 import {
   petDetailSheetRef,
@@ -484,9 +485,11 @@ const SkillsCardSection = React.memo(function SkillsCardSection({
   // owned skins. Previously this only showed skins, so a skill the user just
   // installed never appeared here and looked "lost".
   const skillPills = skills.slice(0, 3);
-  const skinPills = skins.slice(0, 3);
+  // polish-m2: no skin row in an M0 build (skins are an old direction; fetchPetDetailData does not ask for them there).
+  const skinsShown = mobileM0KeepsEntry('pet_detail_skins');
+  const skinPills = skinsShown ? skins.slice(0, 3) : [];
   return (
-    <SectionCard title="🧠 技能 / 皮肤" subtitle="已装技能 / 已拥有皮肤">
+    <SectionCard title={skinsShown ? '🧠 技能 / 皮肤' : '🧠 技能'} subtitle={skinsShown ? '已装技能 / 已拥有皮肤' : '已装技能'}>
       {/* 已装技能 */}
       <View style={styles.skillRow}>
         {skillPills.length > 0 ? (

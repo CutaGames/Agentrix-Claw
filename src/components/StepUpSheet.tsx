@@ -12,7 +12,8 @@
  *   is sent until the owner taps. Every other build is unchanged.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Linking, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import { useI18n } from '../stores/i18nStore';
 import { useAuthStore } from '../stores/authStore';
 import { useThemedStyles, type Palette } from '../theme/useTheme';
@@ -185,7 +186,7 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
             {t(reason ? reason.title : STEP_UP_COPY.title)}
           </Text>
           {reason ? <Text style={styles.body} testID="step-up-why">{t(stepUpReasonBodyV0(reason))}</Text> : null}
-          {phase.kind === 'loading' ? <ActivityIndicator testID="step-up-loading" /> : null}
+          {phase.kind === 'loading' ? <BusySpinner testID="step-up-loading" /> : null}
           {phase.kind === 'device' ? (
             <>
               <Text style={styles.body}>{t({ zh: '用这台手机的面容 / 指纹确认，不用收验证码。', en: 'Confirm with this phone’s face / fingerprint; no code needed.' })}</Text>
@@ -196,7 +197,7 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
                 accessibilityRole="button"
                 testID="step-up-device-key"
               >
-                {phase.busy ? <ActivityIndicator /> : <Text style={styles.primaryText}>{t({ zh: '用面容 / 指纹确认', en: 'Confirm with face / fingerprint' })}</Text>}
+                {phase.busy ? <BusySpinner /> : <Text style={styles.primaryText}>{t({ zh: '用面容 / 指纹确认', en: 'Confirm with face / fingerprint' })}</Text>}
               </TouchableOpacity>
               {phase.emailFallback ? (
                 <TouchableOpacity style={styles.secondary} onPress={() => void send()} disabled={phase.busy} accessibilityRole="button" testID="step-up-use-email">
@@ -233,7 +234,7 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
                 accessibilityRole="button"
                 testID="step-up-confirm"
               >
-                {phase.kind === 'finishing' ? <ActivityIndicator /> : <Text style={styles.primaryText}>{t(STEP_UP_COPY.confirm)}</Text>}
+                {phase.kind === 'finishing' ? <BusySpinner /> : <Text style={styles.primaryText}>{t(STEP_UP_COPY.confirm)}</Text>}
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.secondary}

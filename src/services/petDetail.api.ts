@@ -21,6 +21,7 @@ import { apiFetch } from './api';
 import type { PetState } from '../../shared/types/agentrix-presence';
 import { fetchAxpBalance, type AxpBalanceView } from './axp.api';
 import { listSkins, type PetSkinSummary } from './mobilePetSdk';
+import { MOBILE_M0_ENABLED, mobileM0KeepsEntry } from './mobileM0';
 
 // ─── Energy (from /v1/pet/snapshot) ─────────────────────────────────────
 
@@ -87,11 +88,12 @@ export async function listInstalledSkills(): Promise<InstalledSkillSummary[]> {
  * independently guarded so a single failing endpoint never blanks the
  * whole sheet. Returns nulls/empties for the parts that failed.
  */
-export async function fetchPetDetailData(): Promise<PetDetailData> {
+export async function fetchPetDetailData(m0: boolean = MOBILE_M0_ENABLED): Promise<PetDetailData> {
   const [snapRes, axpRes, skinsRes, skillsRes] = await Promise.allSettled([
     fetchPetSnapshot(),
     fetchAxpBalance(),
-    listSkins(),
+    // polish-m2: skins are an old direction (GET v1/pet/skins is closed); an M0 build does not ask.
+    mobileM0KeepsEntry('pet_detail_skins', m0) ? listSkins() : Promise.resolve<PetSkinSummary[]>([]),
     listInstalledSkills(),
   ]);
 

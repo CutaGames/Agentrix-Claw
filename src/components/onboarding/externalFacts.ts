@@ -24,6 +24,7 @@ import {
 } from '../../services/openclaw.service';
 import { listMyPlots } from '../../services/aeon/aeonApi';
 import type { ExternalFacts } from '../../stores/soulBirthStore';
+import { MOBILE_M0_ENABLED, mobileM0KeepsEntry } from '../../services/mobileM0';
 
 /** 包裹一次可能失败的异步取数:失败时静默回退到 `fallback`,绝不抛出。 */
 async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
@@ -82,7 +83,7 @@ export async function detectDesktopPairedBefore(
 /**
  * 拉取 Soul_Birth 外部事实。任一来源失败 → 对应事实回退 false,不阻塞主线。
  */
-export async function fetchExternalFacts(): Promise<ExternalFacts> {
+export async function fetchExternalFacts(m0: boolean = MOBILE_M0_ENABLED): Promise<ExternalFacts> {
   // 一次取实例列表,供 hasInstance 与 desktopPairedBefore 共用,避免重复请求。
   const instances = await safe<OpenClawInstanceInfo[]>(() => getMyInstances(), []);
   const hasInstance = instances.length > 0;
@@ -91,7 +92,8 @@ export async function fetchExternalFacts(): Promise<ExternalFacts> {
   const desktopPairedBefore = await detectDesktopPairedBefore(instances);
 
   // hasClaimedPlot:我的地块非空即视为已圈地。
-  const myPlots = await safe(() => listMyPlots(), []);
+  // polish-m2: an M0 first run never reaches 安家永曜城 (m0FirstRun.ts) and v1/aeon/* is closed, so it does not ask.
+  const myPlots = mobileM0KeepsEntry('onboarding_plots', m0) ? await safe(() => listMyPlots(), []) : [];
   const hasClaimedPlot = myPlots.length > 0;
 
   return { hasInstance, desktopPairedBefore, hasClaimedPlot };

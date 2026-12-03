@@ -36,6 +36,7 @@ import {
 } from './intentBridge';
 import { apiFetch } from '../api';
 import { getPetState, listSkins, activateSkin } from '../mobilePetSdk';
+import { MOBILE_M0_ENABLED, MOBILE_M0_RETIRED_FEATURE_TEXT, mobileM0KeepsEntry } from '../mobileM0';
 
 type Nav = NavigationContainerRef<Record<string, object | undefined>>;
 
@@ -48,7 +49,8 @@ function fail(message: string): IntentResult {
 
 function safeNavigate(nav: Nav | null, screen: string, params?: Record<string, unknown>) {
   try {
-    nav?.navigate(screen as never, (params ?? {}) as never);
+    // The root route names are not typed here; `as never` on both arguments stopped compiling with React Navigation 7.
+    (nav as unknown as { navigate: (name: string, params?: object) => void } | null)?.navigate(screen, params ?? {});
   } catch {
     /* noop — navigation may be unmounted during boot */
   }
@@ -61,7 +63,7 @@ const EMOTION_LABELS_ZH: Record<string, string> = {
 };
 
 /** Install all default handlers + return a disposer for tests. */
-export function installDefaultIntentHandlers(getNav: () => Nav | null): () => void {
+export function installDefaultIntentHandlers(getNav: () => Nav | null, m0: boolean = MOBILE_M0_ENABLED): () => void {
   const disposers: Array<() => void> = [];
 
   // ── pet-mood ────────────────────────────────────────────────────────
@@ -87,6 +89,8 @@ export function installDefaultIntentHandlers(getNav: () => Nav | null): () => vo
   // ── create-pet (V4) ─────────────────────────────────────────────────
   disposers.push(
     registerIntentHandler('create-pet', async (payload: IntentPayload) => {
+      // polish-m2: PetCreator lives in the World stack, which an M0 build does not register.
+      if (!mobileM0KeepsEntry('voice_create_pet', m0)) return fail(MOBILE_M0_RETIRED_FEATURE_TEXT);
       const prompt = (payload.prompt as string) || (payload.input as string) || '';
       safeNavigate(getNav(), 'PetCreator', { prompt });
       return ok(prompt ? `已打开宠物生成页 · 提示词: ${prompt}` : '已打开宠物生成页', {
@@ -99,6 +103,8 @@ export function installDefaultIntentHandlers(getNav: () => Nav | null): () => vo
   // ── switch-skin (V4) ────────────────────────────────────────────────
   disposers.push(
     registerIntentHandler('switch-skin', async (payload: IntentPayload) => {
+      // polish-m2: skins are an old direction (v1/pet/skins is closed); an M0 build says so and calls nothing.
+      if (!mobileM0KeepsEntry('voice_switch_skin', m0)) return fail(MOBILE_M0_RETIRED_FEATURE_TEXT);
       try {
         let id = (payload.skinId as string) || '';
         const name = (payload.skinName as string) || '';
@@ -130,6 +136,8 @@ export function installDefaultIntentHandlers(getNav: () => Nav | null): () => vo
   // ── market-search (V4) ──────────────────────────────────────────────
   disposers.push(
     registerIntentHandler('market-search', async (payload: IntentPayload) => {
+      // polish-m2: the markets are an old direction (Plaza); an M0 build registers none of them.
+      if (!mobileM0KeepsEntry('voice_market_search', m0)) return fail(MOBILE_M0_RETIRED_FEATURE_TEXT);
       const query = (payload.query as string) || (payload.topic as string) || '';
       const category = (payload.category as 'skin' | 'skill' | 'task') || 'skin';
       const screen =
@@ -223,6 +231,8 @@ export function installDefaultIntentHandlers(getNav: () => Nav | null): () => vo
   // ── start-world-scan (P-9 wave 9) ───────────────────────────────────
   disposers.push(
     registerIntentHandler('start-world-scan', async (payload) => {
+      // polish-m2: WorldEngineScanner is in the World stack, not registered in an M0 build.
+      if (!mobileM0KeepsEntry('voice_world_scan', m0)) return fail(MOBILE_M0_RETIRED_FEATURE_TEXT);
       const rawMode = ((payload.mode as string) || 'quick').toLowerCase();
       const mode = ['quick', 'detail', 'room'].includes(rawMode) ? rawMode : 'quick';
       safeNavigate(getNav(), 'WorldEngineScanner', { mode });
@@ -236,6 +246,8 @@ export function installDefaultIntentHandlers(getNav: () => Nav | null): () => vo
   // ── enter-dungeon (P-9 wave 9) ──────────────────────────────────────
   disposers.push(
     registerIntentHandler('enter-dungeon', async (payload) => {
+      // polish-m2: WorldDungeonExplorer is in the World stack, not registered in an M0 build.
+      if (!mobileM0KeepsEntry('voice_enter_dungeon', m0)) return fail(MOBILE_M0_RETIRED_FEATURE_TEXT);
       const code = String(payload.shareCode ?? payload.code ?? '').trim();
       if (!code) {
         safeNavigate(getNav(), 'WorldDungeonExplorer');

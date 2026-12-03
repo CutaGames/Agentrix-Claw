@@ -8,7 +8,8 @@
  * - After an answer the card shows what the server said (created with its next run, or declined), never what was sent.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import { useI18n } from '../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../theme/useTheme';
 import { StepUpSheet } from './StepUpSheet';
@@ -135,7 +136,7 @@ export function AutomationProposalCard({ proposal, client, testID }: AutomationP
           >
             <Text style={styles.confirmText}>{t(busy ? COPY.busy : COPY.confirm)}</Text>
           </TouchableOpacity>
-          {busy ? <ActivityIndicator /> : null}
+          {busy ? <BusySpinner /> : null}
         </View>
       ) : null}
       <StepUpSheet visible={stepUpVisible} onConfirmed={() => closeStepUp(true)} onCancel={() => closeStepUp(false)} reason={STEP_UP_REASONS_V0.confirmAutomation} />

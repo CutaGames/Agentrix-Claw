@@ -4,7 +4,8 @@
  * The JSON file is written to the app cache and handed to the share sheet; the owner decides where it goes.
  */
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ACCOUNT_EXPORT_COPY_V2 as COPY, accountExportFailureCopyV2 } from '../../shared/client/account-export';
@@ -83,7 +84,7 @@ export function AccountExportCard() {
       <Text style={styles.muted}>{COPY.scope[lang]}</Text>
       {relationshipDncNoticeV1(lang, regulated) ? <Text style={styles.muted} testID="account-export-dnc">{relationshipDncNoticeV1(lang, regulated)}</Text> : null}
       <TouchableOpacity accessibilityRole="button" disabled={state === 'working'} onPress={() => void run()}>
-        {state === 'working' ? <ActivityIndicator /> : <Text style={styles.action}>{COPY.action[lang]}</Text>}
+        {state === 'working' ? <BusySpinner /> : <Text style={styles.action}>{COPY.action[lang]}</Text>}
       </TouchableOpacity>
       {notice ? <Text style={styles.muted}>{notice}</Text> : null}
     </View>

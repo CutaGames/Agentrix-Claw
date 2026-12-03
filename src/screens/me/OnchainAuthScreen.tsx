@@ -34,6 +34,10 @@ import {
   OnchainMandate,
   OnchainActionRecordView,
 } from '../../services/onchainAuth.api';
+import { mobileM0KeepsEntry } from '../../services/mobileM0';
+
+// polish-m2: an M0 build lists, revokes and shows the record; it does not create (POST .../onchain/mandates is closed).
+const CREATE_SHOWN = mobileM0KeepsEntry('onchain_mandate_create');
 
 const STATUS_COLORS: Record<string, string> = {
   active: '#22c55e',
@@ -89,6 +93,7 @@ export function OnchainAuthScreen() {
   }, [overviewQ, actionsQ]);
 
   const onCreate = useCallback(async () => {
+    if (!CREATE_SHOWN) return;
     const amount = Number(maxAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       Alert.alert(
@@ -207,16 +212,20 @@ export function OnchainAuthScreen() {
       {/* AP2 mandate 列表 */}
       <View style={styles.sectionHeaderRow}>
         <Text style={styles.sectionHeader}>{t({ en: 'Authorized Mandates', zh: '已授权额度' })}</Text>
-        <TouchableOpacity style={styles.addBtn} onPress={() => setModalOpen(true)}>
-          <Text style={styles.addBtnText}>＋ {t({ en: 'Authorize', zh: '新增授权' })}</Text>
-        </TouchableOpacity>
+        {CREATE_SHOWN ? (
+          <TouchableOpacity style={styles.addBtn} onPress={() => setModalOpen(true)}>
+            <Text style={styles.addBtnText}>＋ {t({ en: 'Authorize', zh: '新增授权' })}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {overviewQ.isLoading && mandates.length === 0 ? (
         <ActivityIndicator style={{ marginTop: 12 }} color={colors.accent} />
       ) : mandates.length === 0 ? (
         <Text style={styles.empty}>
-          {t({ en: 'No on-chain authorization yet. Tap "Authorize" to grant a spending cap.', zh: '还没有链上授权。点「新增授权」给萌宠一笔代付额度。' })}
+          {CREATE_SHOWN
+            ? t({ en: 'No on-chain authorization yet. Tap "Authorize" to grant a spending cap.', zh: '还没有链上授权。点「新增授权」给萌宠一笔代付额度。' })
+            : t({ en: 'No on-chain authorization.', zh: '没有链上授权。' })}
         </Text>
       ) : (
         mandates.map((m) => (
@@ -242,7 +251,7 @@ export function OnchainAuthScreen() {
       </Text>
 
       {/* 新增授权弹窗 */}
-      <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
+      <Modal visible={CREATE_SHOWN && modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{t({ en: 'Authorize On-chain Payment', zh: '授权链上代付' })}</Text>

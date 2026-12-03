@@ -10,7 +10,8 @@
  * - After any decision the card shows the record the server returned or a fresh read, never what was sent.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../theme/useTheme';
@@ -207,7 +208,7 @@ export function SpendApprovalCard({ approvalRef, initial, testID }: SpendApprova
               <Text style={styles.approveText}>{t(busy === 'approve' ? SPEND_APPROVAL_COPY.approving : SPEND_APPROVAL_COPY.approve)}</Text>
             </TouchableOpacity>
           ) : null}
-          {busy ? <ActivityIndicator /> : null}
+          {busy ? <BusySpinner /> : null}
         </View>
       ) : null}
       <StepUpSheet visible={stepUpVisible} onConfirmed={() => closeStepUp(true)} onCancel={() => closeStepUp(false)} reason={STEP_UP_REASONS_V0.approvePayment} />

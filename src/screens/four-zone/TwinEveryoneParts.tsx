@@ -4,7 +4,9 @@
  * button that asked for it. Guests never get here: the 分身 stack is behind the sign-in shell (navigation/accountOnly).
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from '../../components/common/BusySpinner';
+import { checkboxA11y } from '../../services/a11yReadout';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DigitalTwinEveryoneTwinViewV1 } from '../../../shared/types/digital-twin-everyone';
@@ -167,7 +169,7 @@ export function TwinEveryoneFrame({
           {t(title)}
         </Text>
         {lead ? <Text style={styles.muted}>{t(lead)}</Text> : null}
-        {read.isLoading ? <ActivityIndicator testID={`${testID}-loading`} /> : null}
+        {read.isLoading ? <BusySpinner testID={`${testID}-loading`} /> : null}
         {state ? (
           <View style={styles.card} testID={`${testID}-state`}>
             <Text style={styles.body}>{t(state.text)}</Text>
@@ -245,13 +247,14 @@ export function TwinEveryoneCheck({
   disabled?: boolean;
   testID?: string;
 }) {
+  const { language } = useI18n();
   return (
     <TouchableOpacity
       style={styles.checkRow}
       onPress={() => onChange(!checked)}
       disabled={disabled}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled: !!disabled }}
+      // iOS in Chinese says 「复选框，未勾选」 instead of the English 「checkbox, unchecked」 (services/a11yReadout.ts).
+      {...checkboxA11y(checked, language === 'zh', Platform.OS, !!disabled)}
       testID={testID}
     >
       <View style={[styles.checkBox, checked ? styles.checkBoxOn : null]}>{checked ? <Text style={styles.checkMark}>✓</Text> : null}</View>

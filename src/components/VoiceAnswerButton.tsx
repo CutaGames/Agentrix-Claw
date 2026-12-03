@@ -4,7 +4,8 @@
  * instead of the chat, and a tap does nothing. Nothing is saved here; the screen saves what the owner then sees.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import * as Haptics from 'expo-haptics';
 import { API_BASE } from '../config/env';
 import { useAuthStore } from '../stores/authStore';
@@ -71,7 +72,7 @@ export function VoiceAnswerButton({ onText, testID }: { onText: (text: string) =
         }}
         style={[styles.button, { backgroundColor: recording ? '#e05252' : c.bgCard, borderColor: c.border }]}
       >
-        {phase === 'transcribing' ? <ActivityIndicator /> : <Text style={[styles.label, { color: recording ? '#ffffff' : c.textPrimary }]}>🎙 {recording ? t({ zh: '在听…松开', en: 'Listening… release' }) : t({ zh: '按住说', en: 'Hold to speak' })}</Text>}
+        {phase === 'transcribing' ? <BusySpinner /> : <Text style={[styles.label, { color: recording ? '#ffffff' : c.textPrimary }]}>🎙 {recording ? t({ zh: '在听…松开', en: 'Listening… release' }) : t({ zh: '按住说', en: 'Hold to speak' })}</Text>}
       </Pressable>
       {notice ? <Text style={[styles.notice, { color: c.textMuted }]}>{t(NOTICE[notice])}</Text> : null}
     </View>

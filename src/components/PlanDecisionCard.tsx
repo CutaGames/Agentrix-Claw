@@ -5,13 +5,16 @@
  * EXPO_PUBLIC_MOBILE_PLAN_DECISION=1 (AgentChatScreen).
  */
 import React from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
+import { busyA11yState } from '../services/a11yReadout';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useI18n } from '../stores/i18nStore';
 import { PLAN_DECISION_COPY, decidePlan, planConfirmBody, readPlanDecision, type PlanDecisionOutcome } from '../services/planDecision';
 
 export function PlanDecisionCard({ sessionId, userId, onApproved }: { sessionId: string; userId: string | null; onApproved: () => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const zh = language === 'zh';
   const plan = useQuery({
     queryKey: ['plan-decision', userId, sessionId],
     queryFn: () => readPlanDecision(sessionId),
@@ -41,11 +44,11 @@ export function PlanDecisionCard({ sessionId, userId, onApproved }: { sessionId:
       <Text style={styles.heading}>{t(PLAN_DECISION_COPY.heading)}</Text>
       <Text style={styles.note}>{t(PLAN_DECISION_COPY.body)}</Text>
       <View style={styles.row}>
-        <TouchableOpacity style={[styles.primary, decide.isPending ? styles.disabled : null]} onPress={approve} disabled={decide.isPending} accessibilityRole="button" accessibilityLabel={t(decide.isPending && decide.variables === 'approve' ? PLAN_DECISION_COPY.working : PLAN_DECISION_COPY.approve)} accessibilityState={{ disabled: decide.isPending, busy: decide.isPending && decide.variables === 'approve' }} testID="plan-decision-approve">
-          {decide.isPending && decide.variables === 'approve' ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{t(PLAN_DECISION_COPY.approve)}</Text>}
+        <TouchableOpacity style={[styles.primary, decide.isPending ? styles.disabled : null]} onPress={approve} disabled={decide.isPending} accessibilityRole="button" accessibilityLabel={t(decide.isPending && decide.variables === 'approve' ? PLAN_DECISION_COPY.working : PLAN_DECISION_COPY.approve)} accessibilityState={busyA11yState({ disabled: decide.isPending, busy: decide.isPending && decide.variables === 'approve' }, zh, Platform.OS)} testID="plan-decision-approve">
+          {decide.isPending && decide.variables === 'approve' ? <BusySpinner color="#fff" /> : <Text style={styles.primaryText}>{t(PLAN_DECISION_COPY.approve)}</Text>}
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.button, decide.isPending ? styles.disabled : null]} onPress={() => decide.mutate('reject')} disabled={decide.isPending} accessibilityRole="button" accessibilityLabel={t(decide.isPending && decide.variables === 'reject' ? PLAN_DECISION_COPY.working : PLAN_DECISION_COPY.reject)} accessibilityState={{ disabled: decide.isPending, busy: decide.isPending && decide.variables === 'reject' }} testID="plan-decision-reject">
-          {decide.isPending && decide.variables === 'reject' ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t(PLAN_DECISION_COPY.reject)}</Text>}
+        <TouchableOpacity style={[styles.button, decide.isPending ? styles.disabled : null]} onPress={() => decide.mutate('reject')} disabled={decide.isPending} accessibilityRole="button" accessibilityLabel={t(decide.isPending && decide.variables === 'reject' ? PLAN_DECISION_COPY.working : PLAN_DECISION_COPY.reject)} accessibilityState={busyA11yState({ disabled: decide.isPending, busy: decide.isPending && decide.variables === 'reject' }, zh, Platform.OS)} testID="plan-decision-reject">
+          {decide.isPending && decide.variables === 'reject' ? <BusySpinner /> : <Text style={styles.buttonText}>{t(PLAN_DECISION_COPY.reject)}</Text>}
         </TouchableOpacity>
       </View>
       {decide.isError ? <Text style={styles.note} testID="plan-decision-error">{t(PLAN_DECISION_COPY.failed)}</Text> : null}

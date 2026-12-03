@@ -5,7 +5,8 @@
  * app cache and handed to the share sheet; "check what is left" shows counts only.
  */
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './common/BusySpinner';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { BUSINESS_EXPORT_COPY_V1 as COPY, businessExportFailureCopyV1, type BusinessExportFailureV1 } from '../../shared/client/account-export-business';
@@ -114,14 +115,14 @@ export function BusinessExportCard() {
       <Text style={styles.muted}>{COPY.scope[lang]}</Text>
       {relationshipDncNoticeV1(lang, regulated) ? <Text style={styles.muted} testID="business-export-dnc">{relationshipDncNoticeV1(lang, regulated)}</Text> : null}
       <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void run()} testID="business-export-take">
-        {state === 'working' ? <ActivityIndicator /> : <Text style={styles.action}>{COPY.action[lang]}</Text>}
+        {state === 'working' ? <BusySpinner /> : <Text style={styles.action}>{COPY.action[lang]}</Text>}
       </TouchableOpacity>
       {notice ? <Text style={styles.muted}>{notice}</Text> : null}
 
       <Text style={styles.subtitle}>{COPY.checkTitle[lang]}</Text>
       <Text style={styles.muted}>{COPY.checkHelp[lang]}</Text>
       <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void runCheck()} testID="business-export-check">
-        {state === 'checking' ? <ActivityIndicator /> : <Text style={styles.action}>{COPY.checkAction[lang]}</Text>}
+        {state === 'checking' ? <BusySpinner /> : <Text style={styles.action}>{COPY.checkAction[lang]}</Text>}
       </TouchableOpacity>
       {check ? (
         <View style={styles.result} testID="business-export-check-result">

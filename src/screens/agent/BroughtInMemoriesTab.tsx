@@ -6,7 +6,9 @@
  * second account on the same phone never sees the first one's list.
  */
 import React from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from '../../components/common/BusySpinner';
+import { busyA11yState } from '../../services/a11yReadout';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -108,11 +110,11 @@ export function BroughtInMemoriesTab() {
             disabled={setRouting.isPending}
             accessibilityRole="button"
             accessibilityLabel={t(setRouting.isPending ? BROUGHT_IN_COPY.working : open.importedAllowed ? BROUGHT_IN_COPY.routingStop : BROUGHT_IN_COPY.routingAllow)}
-            accessibilityState={{ disabled: setRouting.isPending, busy: setRouting.isPending }}
+            accessibilityState={busyA11yState({ disabled: setRouting.isPending, busy: setRouting.isPending }, language === 'zh', Platform.OS)}
             testID="memory-brought-in-routing-toggle"
           >
             {setRouting.isPending ? (
-              <ActivityIndicator />
+              <BusySpinner />
             ) : (
               <Text style={styles.buttonText}>{t(open.importedAllowed ? BROUGHT_IN_COPY.routingStop : BROUGHT_IN_COPY.routingAllow)}</Text>
             )}
@@ -122,7 +124,7 @@ export function BroughtInMemoriesTab() {
       ) : null}
 
       {list.isLoading ? (
-        <ActivityIndicator style={styles.loading} />
+        <BusySpinner style={styles.loading} />
       ) : list.isError ? (
         <Text style={styles.muted} testID="memory-brought-in-failed">
           {list.error instanceof BroughtInError ? t(BROUGHT_IN_REMOVE_FAILURE_COPY[list.error.failure]) : t(BROUGHT_IN_COPY.failed)}
@@ -166,10 +168,10 @@ export function BroughtInMemoriesTab() {
                     disabled={remove.isPending}
                     accessibilityRole="button"
                     accessibilityLabel={t(removing ? BROUGHT_IN_COPY.working : BROUGHT_IN_COPY.remove)}
-                    accessibilityState={{ disabled: remove.isPending, busy: removing }}
+                    accessibilityState={busyA11yState({ disabled: remove.isPending, busy: removing }, language === 'zh', Platform.OS)}
                     testID={`memory-brought-in-remove-${item.canonicalId}`}
                   >
-                    {removing ? <ActivityIndicator /> : <Text style={styles.removeText}>{t(BROUGHT_IN_COPY.remove)}</Text>}
+                    {removing ? <BusySpinner /> : <Text style={styles.removeText}>{t(BROUGHT_IN_COPY.remove)}</Text>}
                   </TouchableOpacity>
                 ) : null}
               </View>

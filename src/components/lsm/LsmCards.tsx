@@ -37,6 +37,11 @@ import {
   type LsmOrder,
   type LsmPreview,
 } from '../../services/lsm.api';
+import { mobileM0KeepsEntry } from '../../services/mobileM0';
+
+// polish-m2: an M0 build shows a market card as text only, with no 下注 (POST lsm/orders and its preview are closed).
+// Cash-out, positions and the rest stay: they settle what the user already holds.
+const BET_SHOWN = mobileM0KeepsEntry('lsm_order');
 
 // ── 卡片数据模型（A 与 B 共用） ────────────────────────────────
 
@@ -364,13 +369,15 @@ export function LsmCards({ card, onFollowUp }: { card: LsmCard; onFollowUp?: (te
                 </View>
               ))}
             </View>
-            <TouchableOpacity
-              style={[styles.betBtn, !m.tradable && styles.placeBtnDisabled]}
-              disabled={!m.tradable}
-              onPress={() => setComposerMarket(m)}
-            >
-              <Text style={styles.betBtnText}>{m.tradable ? t({ en: 'Bet', zh: '下注' }) : t({ en: 'Suspended', zh: '暂停' })}</Text>
-            </TouchableOpacity>
+            {BET_SHOWN ? (
+              <TouchableOpacity
+                style={[styles.betBtn, !m.tradable && styles.placeBtnDisabled]}
+                disabled={!m.tradable}
+                onPress={() => setComposerMarket(m)}
+              >
+                <Text style={styles.betBtnText}>{m.tradable ? t({ en: 'Bet', zh: '下注' }) : t({ en: 'Suspended', zh: '暂停' })}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ))}
         {placedNote ? (
@@ -384,7 +391,7 @@ export function LsmCards({ card, onFollowUp }: { card: LsmCard; onFollowUp?: (te
             </TouchableOpacity>
           </View>
         ) : null}
-        {composerMarket ? (
+        {BET_SHOWN && composerMarket ? (
           <BetComposer
             market={composerMarket}
             onClose={() => setComposerMarket(null)}

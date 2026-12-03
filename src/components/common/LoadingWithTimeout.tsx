@@ -7,7 +7,8 @@
  * Used across AgentChatScreen, WearableHub, SkillInstall, etc.
  */
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BusySpinner } from './BusySpinner';
 import { colors } from '../../theme/colors';
 import { useI18n } from '../../stores/i18nStore';
 import { themedStyles } from '../../theme/useTheme';
@@ -54,7 +55,7 @@ export function LoadingWithTimeout({
   if (!slow) {
     return (
       <View style={[styles.idle, compact && styles.idleCompact]}>
-        <ActivityIndicator color={colors.accent} size={compact ? 'small' : 'small'} />
+        <BusySpinner color={colors.accent} size={compact ? 'small' : 'small'} />
         <Text style={[styles.idleText, compact && styles.idleTextCompact]}>{idleLabel}</Text>
       </View>
     );
@@ -63,7 +64,7 @@ export function LoadingWithTimeout({
   return (
     <View style={[styles.slowCard, compact && styles.slowCardCompact]} accessibilityLiveRegion="polite">
       <View style={styles.slowHeader}>
-        <ActivityIndicator color={colors.warning} size="small" />
+        <BusySpinner color={colors.warning} size="small" />
         <Text style={styles.slowTitle}>
           {t({ en: 'Taking longer than expected…', zh: '等待时间较长…' })}
         </Text>

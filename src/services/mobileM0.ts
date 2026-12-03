@@ -67,3 +67,31 @@ export function mobileM0Registers(route: string, m0: boolean = MOBILE_M0_ENABLED
 export function mobileM0RetiresNotification(type: unknown, m0: boolean = MOBILE_M0_ENABLED): boolean {
   return m0 && (MOBILE_M0_RETIRED_NOTIFICATION_TYPES as readonly unknown[]).includes(type);
 }
+
+/**
+ * release-1203 polish-m2: entries on screens an M0 build still shows that would call an old-direction route the
+ * backend closes under LEGACY_DIRECTIONS_API_DISABLED_V1 (404). An M0 build does not show them and does not call
+ * them; other builds keep every one. Revoking an on-chain mandate is not here: it protects the user and stays.
+ */
+export const MOBILE_M0_RETIRED_ENTRIES = [
+  'scan_pet_mode', // 扫描页的六视角宠物扫描（pet-generation/*）
+  'onchain_mandate_create', // 链上授权的「新增授权」（POST v1/pet-earnings/onchain/mandates）
+  'voice_switch_skin', // 语音换皮肤（v1/pet/skins, v1/pet/skin/activate）
+  'pet_detail_skins', // 伙伴宠物详情的皮肤栏（GET v1/pet/skins）
+  'lsm_order', // 赌球卡片的下注（POST lsm/orders, lsm/orders/preview）
+  'onboarding_plots', // 新手引导查「圈过地没有」（v1/aeon/*）
+  'onboarding_birth_away', // 诞生页的「拍一张」「去市场选」（World / Plaza, not registered in M0）
+  'voice_create_pet', // 语音生成宠物（PetCreator，在 World 里）
+  'voice_market_search', // 语音搜市场（皮肤、技能、任务市场，M0 都不注册）
+  'voice_world_scan', // 语音开世界扫描（WorldEngineScanner）
+  'voice_enter_dungeon', // 语音进副本（WorldDungeonExplorer）
+] as const;
+export type MobileM0RetiredEntry = (typeof MOBILE_M0_RETIRED_ENTRIES)[number];
+
+/** False in an M0 build for every retired entry; true in other builds. */
+export function mobileM0KeepsEntry(_entry: MobileM0RetiredEntry, m0: boolean = MOBILE_M0_ENABLED): boolean {
+  return !m0;
+}
+
+/** What an M0 build says when an old-direction voice intent arrives. */
+export const MOBILE_M0_RETIRED_FEATURE_TEXT = '这个功能已下线';

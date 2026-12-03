@@ -54,6 +54,11 @@ import { useSoulBirthStore } from '../../../stores/soulBirthStore';
 import { navRefNavigate } from '../../../navigation/navigationRef';
 import { themedStyles } from '../../../theme/useTheme';
 import { useI18n } from '../../../stores/i18nStore';
+import { mobileM0KeepsEntry } from '../../../services/mobileM0';
+
+// polish-m2: 拍一张 / 去市场选 open World and Plaza, which an M0 build does not register (and the photo path calls
+// pet-generation/*); there the overlay would hide itself for a page that never opens. M0 keeps 换一个 only.
+const AWAY_SHOWN = mobileM0KeepsEntry('onboarding_birth_away');
 
 // ── Tuning constants (Design §3.1) ───────────────────────────────────────────
 const POLL_INTERVAL_MS = 3_000; // 轮询 getInstanceById 间隔
@@ -376,22 +381,26 @@ export function BirthStep({ onComplete, onSkip }: SoulBirthStepProps) {
         >
           <Text style={styles.chipText}>{t({ en: 'Another', zh: '换一个' })}</Text>
         </Pressable>
-        <Pressable
-          style={styles.chip}
-          onPress={handleCameraGenerate}
-          accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Take a photo to make a look', zh: '拍一张生成形象' })}
-        >
-          <Text style={styles.chipText}>{t({ en: 'Photo', zh: '拍一张' })}</Text>
-        </Pressable>
-        <Pressable
-          style={styles.chip}
-          onPress={handleGoMarket}
-          accessibilityRole="button"
-          accessibilityLabel={t({ en: 'Pick a look in the market', zh: '去市场选形象' })}
-        >
-          <Text style={styles.chipText}>{t({ en: 'Market', zh: '去市场选' })}</Text>
-        </Pressable>
+        {AWAY_SHOWN ? (
+          <>
+            <Pressable
+              style={styles.chip}
+              onPress={handleCameraGenerate}
+              accessibilityRole="button"
+              accessibilityLabel={t({ en: 'Take a photo to make a look', zh: '拍一张生成形象' })}
+            >
+              <Text style={styles.chipText}>{t({ en: 'Photo', zh: '拍一张' })}</Text>
+            </Pressable>
+            <Pressable
+              style={styles.chip}
+              onPress={handleGoMarket}
+              accessibilityRole="button"
+              accessibilityLabel={t({ en: 'Pick a look in the market', zh: '去市场选形象' })}
+            >
+              <Text style={styles.chipText}>{t({ en: 'Market', zh: '去市场选' })}</Text>
+            </Pressable>
+          </>
+        ) : null}
       </View>
 
       {/* 确认 → provision(R2.4) */}

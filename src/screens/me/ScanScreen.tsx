@@ -23,6 +23,10 @@ import {
   uploadPetScanImage,
 } from '../../services/petCreator';
 import { themedStyles } from '../../theme/useTheme';
+import { mobileM0KeepsEntry } from '../../services/mobileM0';
+
+// polish-m2: an M0 build has QR pairing only; the six-view pet scan calls pet-generation/*, an old direction.
+const PET_SCAN_SHOWN = mobileM0KeepsEntry('scan_pet_mode');
 
 const PET_SCAN_VIEWS = [
   {
@@ -114,6 +118,7 @@ export function ScanScreen() {
   }, [getPermission]);
 
   React.useEffect(() => {
+    if (!PET_SCAN_SHOWN) return undefined;
     let cancelled = false;
     listPetTasks(8)
       .then((tasks) => {
@@ -393,6 +398,7 @@ export function ScanScreen() {
 
   return (
     <View style={styles.container}>
+      {PET_SCAN_SHOWN ? (
       <View style={styles.modeSwitch}>
         <TouchableOpacity
           style={[styles.modeChip, mode === 'pet' && styles.modeChipActive]}
@@ -411,8 +417,9 @@ export function ScanScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+      ) : null}
 
-      {mode === 'pet' ? (
+      {PET_SCAN_SHOWN && mode === 'pet' ? (
         <ScrollView contentContainerStyle={styles.petScrollContent}>
           <View style={styles.heroCard}>
             <Text style={styles.heroTitle}>{t({ en: 'Six-view pet scan generator', zh: '六视角宠物扫描生成' })}</Text>

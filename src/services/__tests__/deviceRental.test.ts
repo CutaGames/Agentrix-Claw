@@ -111,7 +111,8 @@ describe('deviceRental (T-24)', () => {
   it('review L3 (phone side): while a card waits, the first order button is off; changing the order lets a new one be asked', () => {
     const screen = fs.readFileSync(path.join(__dirname, '../../screens/four-zone/DeviceRentalScreen.tsx'), 'utf8');
     const form = screen.slice(screen.indexOf('function OrderForm'), screen.indexOf('function TaskList'));
-    expect(form).toMatch(/disabled=\{busy \|\| !offer\.availableNow \|\| approvalRef !== null\}[^\n]*testID="device-rental-order"/);
+    // R13 rpay: with a payment chosen, the button also waits for the payment to be paid (`!canOrder`).
+    expect(form).toMatch(/disabled=\{busy \|\| !offer\.availableNow \|\| approvalRef !== null(?: \|\| !canOrder)?\}[^\n]*testID="device-rental-order"/);
     expect(form).toMatch(/onChangeText=\{\(v\) => \{ setTask\(v\); setApprovalRef\(null\); \}\}/);
     expect(form).toMatch(/onChangeText=\{\(v\) => \{ setMaxUnits\(v\); setApprovalRef\(null\); \}\}/);
   });
