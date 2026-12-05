@@ -1,8 +1,9 @@
 /**
  * Release version guard (I-014 / E36, REQ-mobile-014, REQ-release-025).
  *
- * The next phone release is 1.4.5 / versionCode 10 (L9 package 3 C3 build,
- * not on the download page). Earlier numbers taken: 1.4.1 / 6 (preview), 1.4.2 / 7
+ * The next phone release is 1.5.0 / versionCode 11 (C-121 formal package, download page and TestFlight;
+ * owner 12-05 E317). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones.
+ * Earlier numbers taken: 1.4.1 / 6 (preview), 1.4.2 / 7
  * (formal-signing check build 545), 1.4.3 / 8 (owner test build 546, not on the
  * download page), 1.4.4 / 9 (L9 package 3 preview already handed to the owner).
  * versionCode only goes up: builds
@@ -24,7 +25,7 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const expo = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8')).expo;
 const gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
 
-const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 describe('release version', () => {
   it('我的 → 设置与隐私 shows the app\'s own version, not a fixed string (owner checklist step 1)', () => {
