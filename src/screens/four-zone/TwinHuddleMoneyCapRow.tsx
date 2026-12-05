@@ -112,7 +112,7 @@ export function TwinHuddleMoneyCapRow() {
                     style={item === draft.currency ? styles.on : styles.smallButton}
                     onPress={() => type({ currency: item })}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected: item === draft.currency }}
+                    accessibilityState={{ selected: item === draft.currency, checked: item === draft.currency }}
                     testID={`twin-huddle-money-cap-currency-${item}`}
                   >
                     <Text style={item === draft.currency ? styles.onText : styles.smallButtonText}>{item}</Text>

@@ -75,7 +75,7 @@ describe('parseServerNotifications', () => {
     expect(unreadServerNotifications([])).toBe(0);
   });
 
-  it("keeps an owner alert's kind from `data` and nothing else from it (M-14)", () => {
+  it("keeps an owner alert's kind and what it is about from `data` and nothing else from it (M-14, fix7 F-2)", () => {
     const lead = { ...row, type: 'system', data: { alertKind: 'twin_lead', ref: 'lead-1', agentId: 'agent-1', dedupeKey: 'twin_lead:lead-1' } };
     expect(parseServerNotifications([lead])).toEqual([
       {
@@ -86,6 +86,7 @@ describe('parseServerNotifications', () => {
         read: false,
         createdAt: Date.parse(row.createdAt),
         alertKind: 'twin_lead',
+        alertRef: 'lead-1',
       },
     ]);
     const others = parseServerNotifications([{ ...row, data: null }, { ...row, data: 'twin_lead' }, { ...row, data: { alertKind: 7 } }]);

@@ -76,6 +76,61 @@ export interface AgentPassportTrackV1 {
   /** Public ranges. */
   tasksBucket: PassportCountBucket;
   partnersBucket: PassportCountBucket;
+  /**
+   * R13 fix7 F-5: what `tasksCompleted` is made of, by kind (owner view only), when the server also counts the income
+   * ledger (`PASSPORT_TRACK_LEDGER_V1_ENABLED`). Absent otherwise: then `tasksCompleted` is A2A tasks only, as before.
+   */
+  kinds?: AgentPassportTrackKindsV1;
+  /** The same by kind as public ranges. Absent exactly when `kinds` is. */
+  kindBuckets?: AgentPassportTrackKindBucketsV1;
+}
+
+/**
+ * R13 fix7 F-5: the kinds of finished work a passport counts. A2A tasks completed for others (`a2a_tasks`); project
+ * deposits released to this Agent (an `order` credit in the income ledger with no refund mirror); device rentals paid
+ * to it (a `device_rental` credit, spot checks left out). Each order and each rental job counts once.
+ */
+export interface AgentPassportTrackKindsV1 {
+  a2aTasks: number;
+  projectDeposits: number;
+  deviceRentals: number;
+}
+
+export interface AgentPassportTrackKindBucketsV1 {
+  a2aTasks: PassportCountBucket;
+  projectDeposits: PassportCountBucket;
+  deviceRentals: PassportCountBucket;
+}
+
+export const PASSPORT_TRACK_KINDS_V1 = ['a2aTasks', 'projectDeposits', 'deviceRentals'] as const;
+
+/** The by-kind ranges out of untrusted JSON: all three well-formed or none (`undefined`). */
+export function readPassportTrackKindBuckets(value: unknown): AgentPassportTrackKindBucketsV1 | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (!PASSPORT_TRACK_KINDS_V1.every((kind) => isPassportCountBucket(record[kind]))) return undefined;
+  return {
+    a2aTasks: record.a2aTasks as PassportCountBucket,
+    projectDeposits: record.projectDeposits as PassportCountBucket,
+    deviceRentals: record.deviceRentals as PassportCountBucket,
+  };
+}
+
+/** The exact by-kind counts out of untrusted JSON (owner view): all three whole numbers ≥ 0, or none. */
+export function readPassportTrackKinds(value: unknown): AgentPassportTrackKindsV1 | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const ok = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 1_000_000_000;
+  if (!PASSPORT_TRACK_KINDS_V1.every((kind) => ok(record[kind]))) return undefined;
+  return { a2aTasks: record.a2aTasks as number, projectDeposits: record.projectDeposits as number, deviceRentals: record.deviceRentals as number };
+}
+
+/** Both by-kind blocks of a track read from untrusted JSON, only when both are well-formed. */
+export function readPassportTrackKindFields(track: unknown): Pick<AgentPassportTrackV1, 'kinds' | 'kindBuckets'> {
+  const record = track && typeof track === 'object' && !Array.isArray(track) ? (track as Record<string, unknown>) : {};
+  const kinds = readPassportTrackKinds(record.kinds);
+  const kindBuckets = readPassportTrackKindBuckets(record.kindBuckets);
+  return kinds && kindBuckets ? { kinds, kindBuckets } : {};
 }
 
 export interface AgentPassportAuthorityV1 {
@@ -194,7 +249,14 @@ export interface AgentPassportPublicV1 {
   tagline: string | null;
   tags: string[];
   skills: string[];
-  track: { state: 'available' | 'unavailable'; tasksBucket: PassportCountBucket; partnersBucket: PassportCountBucket; since: string | null };
+  track: {
+    state: 'available' | 'unavailable';
+    tasksBucket: PassportCountBucket;
+    partnersBucket: PassportCountBucket;
+    since: string | null;
+    /** R13 fix7 F-5: ranges by kind; absent while the server counts A2A tasks only. */
+    kindBuckets?: AgentPassportTrackKindBucketsV1;
+  };
   authority: AgentPassportAuthorityV1;
   credentials: AgentPassportCredentialsPublicV1;
   /** L5 backend 9 B: the yes / no only, never the DID. Older servers omit it → `unavailable`. */

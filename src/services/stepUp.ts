@@ -202,6 +202,60 @@ export const STEP_UP_FAILURE_COPY: Readonly<Record<StepUpFailureV1, { zh: string
   unavailable: { zh: '暂时连不上，请稍后再试。', en: 'Not reachable right now. Try again later.' },
 };
 
+/**
+ * fix7 F-8 (C-121): when the phone cannot use an e-mail code, the sheet says why, from the server's own answer, and offers
+ * the step that works: registering this phone (then face / fingerprint), signing in again, or the web. The requirement is
+ * unchanged: every one of these still confirms it is you; nothing here skips the check.
+ * - `email_unavailable`: the server cannot send code e-mails right now (staging has no mail sender);
+ * - `no_email`: the account has no e-mail to send a code to;
+ * - anything else (passkey only, an answer that could not be read): the general sentence, as before.
+ * `canRegisterPhone`: the server confirms with a phone key, the build has it, and this phone has none yet.
+ */
+export type StepUpWebOnlyWhyV1 = 'mail_down' | 'no_email' | 'other';
+
+export function stepUpWebOnlyWhy(methods: AuthStepUpMethodsResponseV1 | null): StepUpWebOnlyWhyV1 {
+  const email = methods?.methods.find((m) => m.method === 'email_code');
+  if (email && email.available === false && 'reason' in email) {
+    if (email.reason === 'email_unavailable') return 'mail_down';
+    if (email.reason === 'no_email') return 'no_email';
+  }
+  return 'other';
+}
+
+/** The server offers phone-key confirming for this account (a key on some phone, or none yet). */
+export function stepUpServerTakesDeviceKey(methods: AuthStepUpMethodsResponseV1 | null): boolean {
+  const key = methods?.methods.find((m) => m.method === 'device_key');
+  return !!key && (key.available === true || ('reason' in key && key.reason === 'no_device_key'));
+}
+
+export const STEP_UP_WEB_ONLY_WHY_COPY: Readonly<Record<StepUpWebOnlyWhyV1, { zh: string; en: string }>> = {
+  mail_down: {
+    zh: '服务器现在发不了验证码邮件，所以这台手机不能用邮箱验证码确认。',
+    en: 'The server cannot send code e-mails right now, so this phone cannot confirm with an e-mail code.',
+  },
+  no_email: {
+    zh: '这个账户没有登记邮箱，收不到验证码，所以这台手机不能用邮箱验证码确认。',
+    en: 'This account has no e-mail to send a code to, so this phone cannot confirm with an e-mail code.',
+  },
+  other: STEP_UP_COPY.webOnly,
+};
+
+export const STEP_UP_REGISTER_PHONE_COPY = {
+  line: {
+    zh: '登记这台手机以后，就能用面容或指纹确认是你本人。也可以重新登录，或者到网页上确认。',
+    en: 'Once this phone is registered you can confirm with face or fingerprint. You can also sign in again, or confirm on the web.',
+  },
+  noPhoneLine: { zh: '可以重新登录，或者到网页上确认。', en: 'You can sign in again, or confirm on the web.' },
+  button: { zh: '去登记这台手机', en: 'Register this phone' },
+} as const;
+
+/** The sheet's lines when the e-mail code is out: why, then what to do. */
+export function stepUpWebOnlyLines(why: StepUpWebOnlyWhyV1, canRegisterPhone: boolean): Array<{ zh: string; en: string }> {
+  if (why === 'other' && !canRegisterPhone) return [STEP_UP_COPY.webOnly];
+  const first = why === 'other' ? { zh: '这台手机现在不能用邮箱验证码确认。', en: 'This phone cannot confirm with an e-mail code right now.' } : STEP_UP_WEB_ONLY_WHY_COPY[why];
+  return [first, canRegisterPhone ? STEP_UP_REGISTER_PHONE_COPY.line : STEP_UP_REGISTER_PHONE_COPY.noPhoneLine];
+}
+
 /** After these failures the sheet switches to 到网页上确认 / 重新登录. */
 export function stepUpFallsBackToWeb(failure: StepUpFailureV1): boolean {
   return failure === 'method_unavailable' || failure === 'email_unavailable' || failure === 'not_allowed';

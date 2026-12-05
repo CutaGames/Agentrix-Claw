@@ -232,7 +232,7 @@ function OrderForm({ offer, agentAccountId, onDone }: { offer: DeviceRentalOffer
                 onPress={() => !locked && setChoice(option)}
                 disabled={locked}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: choice === option, disabled: locked }}
+                accessibilityState={{ selected: choice === option, checked: choice === option, disabled: locked }}
                 style={[styles.secondary, choice === option ? styles.chosen : null]}
                 testID={`device-rental-pay-${option}`}
               >

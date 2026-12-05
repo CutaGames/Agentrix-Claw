@@ -65,6 +65,12 @@ const KNOWLEDGE_LEVEL: Record<0 | 1 | 2 | 3, { zh: string; en: string }> = {
 
 type Lang = 'zh' | 'en';
 
+/** fix7 F-15: where income and visitors' contacts are, true whether there is any yet or not. */
+export const TWIN_HOME_WHERE_THINGS_ARE = {
+  zh: '收入和订单在上面的「收入与回执」里；访客留的联系方式和要复核的问题列在「本周」里。',
+  en: 'Income and orders are under "Income" above; contacts visitors left and questions to review are listed under "This week".',
+} as const;
+
 function visibilityLabel(visibility: TwinVisibility, lang: Lang): string {
   const labels: Record<TwinVisibility, { zh: string; en: string }> = {
     private: { zh: '私密', en: 'Private' },
@@ -604,16 +610,17 @@ export function TwinHomeScreen() {
           </Text>
         </TouchableOpacity>
         <Text style={styles.helper}>
+          {/* fix7 F-15: income is not shown on this page (it is under 收入与回执), so it no longer says it appears here once there is some. */}
           {everyoneTwin
-            ? t({ en: 'Visitors, bookings and income show up here once they exist.', zh: '来访、预约和收入有了数据才会显示在这里。' })
+            ? t(TWIN_HOME_WHERE_THINGS_ARE)
             : MOBILE_M0_ENABLED
             ? t({
-                en: 'Visitors, bookings and income show up here once they exist. Change answers and services in "Answers and services" above; publishing still happens on the web.',
-                zh: '来访、预约和收入有了数据才会显示在这里。问答和服务在上面的「问答与服务」里改；公开还在网页上完成。',
+                en: `${TWIN_HOME_WHERE_THINGS_ARE.en} Change answers and services in "Answers and services" above; publishing still happens on the web.`,
+                zh: `${TWIN_HOME_WHERE_THINGS_ARE.zh}问答和服务在上面的「问答与服务」里改；公开还在网页上完成。`,
               })
             : t({
-                en: 'Visitors, bookings and income show up here once they exist. Publishing and editing what the twin says happen on the web.',
-                zh: '来访、预约和收入有了数据才会显示在这里。公开和修改分身说的内容在网页上完成。',
+                en: `${TWIN_HOME_WHERE_THINGS_ARE.en} Publishing and editing what the twin says happen on the web.`,
+                zh: `${TWIN_HOME_WHERE_THINGS_ARE.zh}公开和修改分身说的内容在网页上完成。`,
               })}
         </Text>
       </ScrollView>

@@ -137,6 +137,15 @@ export function isReferralApprovalNotice(row: { alertKind?: string }): boolean {
   return row.alertKind === 'introduction_approval' || row.alertKind === 'introduction_received';
 }
 
+/**
+ * fix7 F-2: such a notice whose referral (`data.ref`, the introduction id) is one of the cards 需要你 lists. Only these
+ * are left out of the 通知 count; one whose referral was already handled, still unread, counts like any other notice.
+ */
+export function isListedReferralNotice(row: { alertKind?: string; alertRef?: string }, pagesWaiting: readonly TwinPage[]): boolean {
+  if (!isReferralApprovalNotice(row) || !row.alertRef) return false;
+  return pagesWaiting.some((page) => page.screen === 'TwinReferrals' && page.params?.id === row.alertRef);
+}
+
 /** A referral notice (`OWNER_ALERT_INTRODUCTION_KINDS`): one waiting for my approval, a reply, one sent my way. */
 export function opensReferrals(row: { alertKind?: string }): boolean {
   return typeof row.alertKind === 'string' && (OWNER_ALERT_INTRODUCTION_KINDS as readonly string[]).includes(row.alertKind);

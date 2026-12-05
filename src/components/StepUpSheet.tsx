@@ -21,13 +21,20 @@ import { APP_URL } from '../config/env';
 import {
   STEP_UP_COPY,
   STEP_UP_FAILURE_COPY,
+  STEP_UP_REGISTER_PHONE_COPY,
   StepUpError,
   planStepUp,
   stepUpFallsBackToWeb,
+  stepUpServerTakesDeviceKey,
+  stepUpWebOnlyLines,
+  stepUpWebOnlyWhy,
   type StepUpFailureV1,
+  type StepUpWebOnlyWhyV1,
   stepUpReasonBodyV0,
   type StepUpReasonCopyV0,
 } from '../services/stepUp';
+import { navRefNavigate } from '../navigation/navigationRef';
+import { isMobileV6FeatureEnabled } from '../services/mobileV6FeatureFlags';
 import { applyStepUpToken, mobileStepUpClient } from '../services/stepUpSession';
 import { MOBILE_M0_ENABLED } from '../services/mobileM0';
 import { PHONE_DEVICE_KEY_ENABLED } from '../services/phoneDeviceKeyNative';
@@ -36,6 +43,8 @@ import { deviceKeyStepUpDeps, thisPhoneHasDeviceKey } from '../services/deviceKe
 
 /** D16 on the phone: offered only in M0 builds that carry the phone key module. */
 export const DEVICE_KEY_STEP_UP_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;
+/** fix7 F-8: 我的 → 设备 (where the phone registers its key) exists only in four-zone builds. */
+const REGISTER_PHONE_ROUTE_BUILT = isMobileV6FeatureEnabled('mobile.four_zone_ia');
 
 const DEVICE_KEY_PROBLEM: Record<Exclude<DeviceKeyStepUpResult['kind'], 'done' | 'cancelled'>, { zh: string; en: string }> = {
   unavailable: { zh: '这台手机现在不能这样确认，请改用邮箱验证码。', en: 'This phone cannot confirm this way right now; use the e-mail code.' },
@@ -49,7 +58,8 @@ type Phase =
   | { kind: 'device'; emailFallback: boolean; busy: boolean }
   | { kind: 'code'; stepUpRef: string; maskedEmail: string; resendAt: number }
   | { kind: 'finishing'; stepUpRef: string; maskedEmail: string; resendAt: number }
-  | { kind: 'web_only' };
+  /** fix7 F-8: why the e-mail code is out (from the server's methods), and whether this phone can be registered instead. */
+  | { kind: 'web_only'; why?: StepUpWebOnlyWhyV1; canRegisterPhone?: boolean };
 
 export interface StepUpSheetProps {
   visible: boolean;
@@ -110,7 +120,16 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
           return;
         }
         if (plan.kind === 'email_code') await send();
-        else setPhase({ kind: 'web_only' });
+        else {
+          // fix7 F-8: say why, and offer registering this phone when the server confirms with a phone key and it has none.
+          const phoneHasKey = DEVICE_KEY_STEP_UP_ON_PHONE ? await thisPhoneHasDeviceKey() : true;
+          if (!alive.current) return;
+          setPhase({
+            kind: 'web_only',
+            why: stepUpWebOnlyWhy(methods),
+            canRegisterPhone: DEVICE_KEY_STEP_UP_ON_PHONE && REGISTER_PHONE_ROUTE_BUILT && stepUpServerTakesDeviceKey(methods) && !phoneHasKey,
+          });
+        }
       } catch (error) {
         fail(error);
         if (alive.current) setPhase({ kind: 'web_only' });
@@ -169,6 +188,11 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
   const signInAgain = () => {
     onCancel();
     void useAuthStore.getState().clearAuth();
+  };
+  // fix7 F-8: 我的 → 设备 is where this phone registers its key; the action is cancelled (nothing was confirmed).
+  const registerPhone = () => {
+    onCancel();
+    navRefNavigate('Main', { screen: 'My', params: { screen: 'MyDevices', initial: false, params: { tab: 'devices' } } });
   };
 
   const resendIn = phase.kind === 'code' ? Math.max(0, Math.ceil((phase.resendAt - now) / 1000)) : 0;
@@ -249,8 +273,15 @@ export function StepUpSheet({ visible, onConfirmed, onCancel, webUrl, reason }: 
           ) : null}
           {phase.kind === 'web_only' ? (
             <>
-              <Text style={styles.body}>{t(STEP_UP_COPY.webOnly)}</Text>
-              <TouchableOpacity style={styles.primary} onPress={openWeb} accessibilityRole="link" testID="step-up-on-web">
+              {stepUpWebOnlyLines(phase.why ?? 'other', phase.canRegisterPhone === true).map((line) => (
+                <Text key={line.en} style={styles.body} testID="step-up-web-only-why">{t(line)}</Text>
+              ))}
+              {phase.canRegisterPhone ? (
+                <TouchableOpacity style={styles.primary} onPress={registerPhone} accessibilityRole="button" testID="step-up-register-phone">
+                  <Text style={styles.primaryText}>{t(STEP_UP_REGISTER_PHONE_COPY.button)}</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={phase.canRegisterPhone ? styles.secondary : styles.primary} onPress={openWeb} accessibilityRole="link" testID="step-up-on-web">
                 <Text style={styles.primaryText}>{t(STEP_UP_COPY.onWeb)}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.secondary} onPress={signInAgain} accessibilityRole="button" testID="step-up-sign-in-again">

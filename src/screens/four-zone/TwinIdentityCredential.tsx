@@ -23,6 +23,7 @@ import {
   type MobileIdentityCredentialClientV0,
 } from '../../services/identityCredential';
 import { mobileV6HttpTransport } from '../../services/mobileV6Runtime';
+import { AGENT_VAULT_SETUP_ENABLED } from '../../services/agentVault';
 import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -97,7 +98,8 @@ export function TwinIdentityCredential({ agentAccountId }: { agentAccountId: str
       { text: t(IDENTITY_CREDENTIAL_ACTION_COPY.revokeConfirm), style: 'destructive', onPress: () => void revoke() },
     ]);
   const unreadable = query.isError || query.data?.kind === 'unreadable';
-  const view = identityCredentialView(unreadable ? { kind: 'unreadable' } : query.data ?? 'loading');
+  // fix7 F-7: with the wallet card on the passport (right above this one), a missing wallet points at it, not at the web.
+  const view = identityCredentialView(unreadable ? { kind: 'unreadable' } : query.data ?? 'loading', AGENT_VAULT_SETUP_ENABLED);
   if (!view) return null;
   const state = query.data?.kind === 'ready' ? query.data.state : null;
   const live = state !== null && state.did !== null && !state.revoked;

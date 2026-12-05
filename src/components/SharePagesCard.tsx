@@ -79,7 +79,7 @@ export function SharePagesCard() {
       <Text style={styles.title}>{lang === 'zh' ? '共享页' : 'Share pages'}</Text>
       <View style={styles.kinds}>
         {SHARE_PAGE_KINDS_V1.map((option) => (
-          <TouchableOpacity key={option} accessibilityRole="radio" accessibilityState={{ selected: kind === option }} onPress={() => setKind(option)}>
+          <TouchableOpacity key={option} accessibilityRole="radio" accessibilityState={{ selected: kind === option, checked: kind === option }} onPress={() => setKind(option)}>
             <Text style={kind === option ? styles.kindOn : styles.kind}>{SHARE_PAGE_KIND_COPY[option][lang]}</Text>
           </TouchableOpacity>
         ))}

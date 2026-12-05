@@ -9,7 +9,7 @@ import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-nativ
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiConfig } from '../services/api';
 import { mobileV6HttpTransport } from '../services/mobileV6Runtime';
-import { formatSpendUsdCents } from '../services/spendApproval';
+import { spendBudgetValueText } from '../services/spendApproval';
 import {
   SPEND_BUDGET_AMOUNT_PROBLEM,
   SPEND_BUDGET_FAILURE_COPY,
@@ -38,7 +38,11 @@ const COPY = {
     zh: 'Agent 每次花钱都先对照这里的上限。改小立即生效；改大要再确认一次是你本人。',
     en: 'Every payment your Agent makes is checked against these limits. Lowering takes effect at once; raising asks you to confirm it is you.',
   },
-  cannotSpend: { zh: '有上限是 0，这只 Agent 现在还不能花钱。', en: 'A limit is 0, so this Agent cannot spend yet.' },
+  // fix7 F-14: the zero limits are printed as 0 美元 above (not 「—」), so this line and the numbers say the same thing.
+  cannotSpend: {
+    zh: '有一项上限是 0 美元，这只 Agent 现在还不能花钱；大额确认门槛要等上限放开以后才用得上。',
+    en: 'A limit is $0.00, so this Agent cannot spend yet; the confirm-identity threshold only matters once the limits allow spending.',
+  },
   usd: { zh: '（美元）', en: ' (USD)' },
   edit: { zh: '调整预算', en: 'Adjust budget' },
   save: { zh: '保存', en: 'Save' },
@@ -192,7 +196,7 @@ export function SpendBudgetCard({ agentAccountId }: { agentAccountId: string }) 
             {SPEND_BUDGET_FIELDS.map(({ key: field, label }) => (
               <View key={field} style={styles.valueRow}>
                 <Text style={styles.label}>{t(label)}</Text>
-                <Text style={styles.value}>{formatSpendUsdCents(view[field], lang) ?? '—'}</Text>
+                <Text style={styles.value}>{spendBudgetValueText(view[field], lang)}</Text>
               </View>
             ))}
             {cannotSpend ? <Text style={styles.note}>{t(COPY.cannotSpend)}</Text> : null}

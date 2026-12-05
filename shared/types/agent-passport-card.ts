@@ -21,8 +21,10 @@ import {
   readPassportExactCountsV1,
   readPassportIdentityCredentialState,
   readPassportClientEndorsements,
+  readPassportTrackKindBuckets,
   PASSPORT_CREDENTIAL_KINDS,
   type AgentPassportAuthorityV1,
+  type AgentPassportTrackKindBucketsV1,
   type AgentPassportCredentialsPublicV1,
   type AgentPassportProjectionV1,
   type AgentPassportPublicV1,
@@ -288,6 +290,8 @@ export interface PassportTrackEvidence {
   partnersBucket: PassportCountBucket;
   /** YYYY-MM-DD of the first completed task. */
   since: string | null;
+  /** R13 fix7 F-5: the ranges by kind, when the server counts them; absent = A2A tasks only (as before). */
+  kinds?: AgentPassportTrackKindBucketsV1;
 }
 
 /**
@@ -382,6 +386,21 @@ export function bucketLine(bucket: PassportCountBucket, unit: { zh: string; en: 
 
 const TASK_UNIT = { zh: '单', en: 'tasks' };
 const PARTNER_UNIT = { zh: '个伙伴', en: 'partners' };
+/** R13 fix7 F-5: one line per kind of finished work, in this order. */
+const TRACK_KIND_UNITS: ReadonlyArray<[keyof AgentPassportTrackKindBucketsV1, { zh: string; en: string }]> = [
+  ['a2aTasks', { zh: '个 Agent 任务', en: 'Agent tasks' }],
+  ['projectDeposits', { zh: '笔已放款的项目定金', en: 'released project deposits' }],
+  ['deviceRentals', { zh: '次设备出租', en: 'device rentals' }],
+];
+
+function kindsToShare(kinds: AgentPassportTrackKindBucketsV1): [PassportCountBucket, PassportCountBucket, PassportCountBucket] {
+  return [kinds.a2aTasks, kinds.projectDeposits, kinds.deviceRentals];
+}
+
+function kindsFromShare(value: unknown): AgentPassportTrackKindBucketsV1 | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined;
+  return readPassportTrackKindBuckets({ a2aTasks: value[0], projectDeposits: value[1], deviceRentals: value[2] });
+}
 const CREDENTIAL_UNIT = { zh: '份可验证凭证', en: 'verifiable credentials' };
 const ANCHORED_LINE: LocalizedLine = { zh: '已上链锚定', en: 'anchored on-chain' };
 const IDENTITY_CREDENTIAL_LINE: LocalizedLine = { zh: '持 Agentrix 签发的身份凭证', en: 'holds an Agentrix-signed identity credential' };
@@ -468,10 +487,16 @@ export function factsFromEvidence(evidence: PassportEvidence): AgentPassportFact
   };
 
   const trackLines: LocalizedLine[] = [];
+  const byKind = evidence.track?.kinds;
   if (evidence.track) {
-    const tasks = bucketLine(evidence.track.tasksBucket, TASK_UNIT);
+    // R13 fix7 F-5: when the server counts by kind, each kind gets its own range; the total is not printed twice.
+    const kindLines = byKind
+      ? TRACK_KIND_UNITS.map(([kind, unit]) => bucketLine(byKind[kind], unit)).filter((line): line is LocalizedLine => line !== null)
+      : [];
+    const tasks = byKind ? (kindLines.length ? kindLines[0] : null) : bucketLine(evidence.track.tasksBucket, TASK_UNIT);
     const partners = bucketLine(evidence.track.partnersBucket, PARTNER_UNIT);
-    if (tasks) trackLines.push(tasks);
+    if (byKind) trackLines.push(...kindLines);
+    else if (tasks) trackLines.push(tasks);
     if (partners) trackLines.push(partners);
     if (tasks && evidence.track.since) {
       const month = evidence.track.since.slice(0, 7);
@@ -493,9 +518,19 @@ export function factsFromEvidence(evidence: PassportEvidence): AgentPassportFact
       : evidence.track
         ? { zh: '还没接过单', en: 'No tasks completed yet' }
         : { zh: '履历尚未确认', en: 'Track record not confirmed yet' },
-    why: credentialLine
-      ? { zh: '数字只来自回执与 Agentrix 签发的凭证，公开只显示区间。', en: 'Counts come from receipts and Agentrix-signed credentials; the public sees ranges.' }
-      : { zh: '数字只来自回执，公开只显示区间。', en: 'Counts come from receipts only; the public sees ranges.' },
+    why: byKind
+      ? credentialLine
+        ? {
+            zh: '数字来自 Agent 任务的回执、收入账本里已放款的项目定金和设备出租，以及 Agentrix 签发的凭证；每笔只算一次，退款的不算，公开只显示区间。',
+            en: 'Counts come from Agent task receipts, released project deposits and device rentals in the income ledger, and Agentrix-signed credentials; each counts once, refunds do not; the public sees ranges.',
+          }
+        : {
+            zh: '数字来自 Agent 任务的回执和收入账本里已放款的项目定金、设备出租；每笔只算一次，退款的不算，公开只显示区间。',
+            en: 'Counts come from Agent task receipts and released project deposits and device rentals in the income ledger; each counts once, refunds do not; the public sees ranges.',
+          }
+      : credentialLine
+        ? { zh: '数字只来自回执与 Agentrix 签发的凭证，公开只显示区间。', en: 'Counts come from receipts and Agentrix-signed credentials; the public sees ranges.' }
+        : { zh: '数字只来自回执，公开只显示区间。', en: 'Counts come from receipts only; the public sees ranges.' },
     tone: trackLines.length ? 'ready' : evidence.track ? 'todo' : 'unknown',
   };
 
@@ -651,7 +686,8 @@ export interface PublicPassportShareV3 extends Omit<PublicPassportShareV2, 'v'> 
   sk?: string[];
   /** Skills beyond the three names, so the public card prints the same `(+N)`. */
   sm?: number;
-  tr?: { c: PassportCountBucket; p: PassportCountBucket; s?: string };
+  /** `k` (R13 fix7 F-5): ranges by kind `[A2A tasks, project deposits, device rentals]`; omitted = A2A tasks only. */
+  tr?: { c: PassportCountBucket; p: PassportCountBucket; s?: string; k?: [PassportCountBucket, PassportCountBucket, PassportCountBucket] };
   /**
    * Slice 3.1 — verified reputation credentials: `n` range bucket, `k` kinds
    * (`s` settlement / `f` fulfillment), `a` anchor (`a` anchored / `p` pending;
@@ -953,6 +989,7 @@ function decodeShareV3(parsed: Record<string, unknown>): PublicPassportShareV3 |
       c: parsed.tr.c,
       p: parsed.tr.p,
       ...(typeof parsed.tr.s === 'string' && MONTH_PATTERN.test(parsed.tr.s) ? { s: parsed.tr.s } : {}),
+      ...(kindsFromShare(parsed.tr.k) ? { k: kindsToShare(kindsFromShare(parsed.tr.k)!) } : {}),
     };
   }
   if (isRecord(parsed.cr) && isPassportCountBucket(parsed.cr.n)) {
@@ -1033,6 +1070,7 @@ function partnerFactsToShare(evidence: PassportEvidence): Pick<PublicPassportSha
       c: evidence.track.tasksBucket,
       p: evidence.track.partnersBucket,
       ...(evidence.track.since ? { s: evidence.track.since.slice(0, 7) } : {}),
+      ...(evidence.track.kinds ? { k: kindsToShare(evidence.track.kinds) } : {}),
     };
   }
   // A known zero travels too ("none verified" is a fact); only an unreadable store omits `cr`.
@@ -1063,7 +1101,12 @@ function evidenceFromShare(share: PublicPassportShareV2 | PublicPassportShareV3)
     skills: extras?.sk ?? null,
     skillsMore: extras?.sm ?? 0,
     track: extras?.tr
-      ? { tasksBucket: extras.tr.c, partnersBucket: extras.tr.p, since: extras.tr.s ? `${extras.tr.s.slice(0, 7)}-01` : null }
+      ? {
+          tasksBucket: extras.tr.c,
+          partnersBucket: extras.tr.p,
+          since: extras.tr.s ? `${extras.tr.s.slice(0, 7)}-01` : null,
+          ...(kindsFromShare(extras.tr.k) ? { kinds: kindsFromShare(extras.tr.k) } : {}),
+        }
       : null,
     credentials: credentialsFromShare(extras?.cr),
     identityCredential: extras?.ic === 1,
@@ -1182,6 +1225,7 @@ function trackEvidence(passport: AgentPassportProjectionV1 | null | undefined): 
     tasksBucket: isPassportCountBucket(passport.track.tasksBucket) ? passport.track.tasksBucket : 0,
     partnersBucket: isPassportCountBucket(passport.track.partnersBucket) ? passport.track.partnersBucket : 0,
     since: typeof passport.track.since === 'string' && DATE_PATTERN.test(passport.track.since) ? passport.track.since : null,
+    ...(readPassportTrackKindBuckets(passport.track.kindBuckets) ? { kinds: readPassportTrackKindBuckets(passport.track.kindBuckets) } : {}),
   };
 }
 
@@ -1395,10 +1439,12 @@ export function shareFromPublicPassport(passport: AgentPassportPublicV1): Public
 
   const track = passport.track;
   if (track.state === 'available' && isPassportCountBucket(track.tasksBucket) && isPassportCountBucket(track.partnersBucket)) {
+    const kinds = readPassportTrackKindBuckets(track.kindBuckets);
     share.tr = {
       c: track.tasksBucket,
       p: track.partnersBucket,
       ...(typeof track.since === 'string' && DATE_PATTERN.test(track.since) ? { s: track.since.slice(0, 7) } : {}),
+      ...(kinds ? { k: kindsToShare(kinds) } : {}),
     };
   }
   const credentials = credentialsEvidenceFromPublic(passport.credentials);
@@ -1466,6 +1512,7 @@ export function publicPassportFromAgentCard(value: unknown): AgentPassportPublic
         tasksBucket: rawTrack.tasksBucket,
         partnersBucket: rawTrack.partnersBucket,
         since: typeof rawTrack.since === 'string' && DATE_PATTERN.test(rawTrack.since) ? rawTrack.since : null,
+        ...(readPassportTrackKindBuckets(rawTrack.kindBuckets) ? { kindBuckets: readPassportTrackKindBuckets(rawTrack.kindBuckets) } : {}),
       }
     : { state: 'unavailable', tasksBucket: 0, partnersBucket: 0, since: null };
 
@@ -1518,6 +1565,7 @@ export function passportViewFromJson(value: unknown): AgentPassportViewV1 | null
         tasksBucket: rawTrack.tasksBucket,
         partnersBucket: rawTrack.partnersBucket,
         since: typeof rawTrack.since === 'string' && DATE_PATTERN.test(rawTrack.since) ? rawTrack.since : null,
+        ...(readPassportTrackKindBuckets(rawTrack.kindBuckets) ? { kindBuckets: readPassportTrackKindBuckets(rawTrack.kindBuckets) } : {}),
       }
     : { state: 'unavailable', tasksBucket: 0, partnersBucket: 0, since: null };
   const fields = Array.isArray(record.fields) ? record.fields.filter(isPassportShareField) : [];

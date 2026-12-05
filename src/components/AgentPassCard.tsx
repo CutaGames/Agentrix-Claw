@@ -28,6 +28,7 @@ import {
   type AgentPassIssueExpiry,
   type AgentPassIssuePreview,
 } from '../services/agentPassIssue';
+import { AGENT_PASSES_QUERY_KEY, readPassesAndSharesAgain } from '../services/passportShares';
 import type { AgentPassportShareRequestV1, PassportAudience } from '../../shared/types/agent-passport';
 import { StepUpSheet } from './StepUpSheet';
 
@@ -52,8 +53,9 @@ export function AgentPassCard({ agentAccountId }: { agentAccountId?: string } = 
   const lang = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
-  const key = ['four-zone', 'agent-passes'];
-  const query = useQuery({ queryKey: key, queryFn: () => mobileAgentPassClient().list(), retry: 0 });
+  const key = AGENT_PASSES_QUERY_KEY;
+  // fix7 F-1: read again every time the passport page opens (the app-wide 5-minute staleTime kept an old list).
+  const query = useQuery({ queryKey: key, queryFn: () => mobileAgentPassClient().list(), retry: 0, refetchOnMount: 'always' });
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -100,12 +102,11 @@ export function AgentPassCard({ agentAccountId }: { agentAccountId?: string } = 
     });
     if (outcome.kind === 'made') setIssue({ kind: 'made', url: outcome.url });
     else setIssue({ kind: 'choosing', problem: outcome.failure });
-    await queryClient.invalidateQueries({ queryKey: key });
-    await queryClient.invalidateQueries({ queryKey: ['four-zone', 'passport-shares', agentAccountId] });
+    await readPassesAndSharesAgain(queryClient);
   };
   const choicesLocked = issue.kind === 'previewing' || issue.kind === 'creating';
   const pill = (on: boolean, label: string, onPress: () => void, testID: string) => (
-    <TouchableOpacity key={testID} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: choicesLocked }} disabled={choicesLocked} onPress={onPress} testID={testID}>
+    <TouchableOpacity key={testID} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on, disabled: choicesLocked }} disabled={choicesLocked} onPress={onPress} testID={testID}>
       <Text style={[styles.pill, on ? styles.pillOn : null]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -118,7 +119,8 @@ export function AgentPassCard({ agentAccountId }: { agentAccountId?: string } = 
       setNotice(AGENT_PASS_FAILURE_COPY[error instanceof AgentPassError ? error.failure : 'unavailable'][lang]);
     }
     setConfirming(null);
-    await queryClient.invalidateQueries({ queryKey: key });
+    // fix7 F-1: the link this Pass belongs to is closed too; the share list below shows the server's read-back of it.
+    await readPassesAndSharesAgain(queryClient);
   };
 
   return (

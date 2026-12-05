@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, type ViewProps } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  agentCollaborationIdentityLabelV1,
   agentCollaborationPresetPreviewV1,
   type AgentCollaborationAudienceV1,
   type AgentCollaborationRequestViewV0,
@@ -86,7 +87,8 @@ export function AgentRequestsCard(props: { onLayout?: ViewProps['onLayout'] }) {
               <View key={request.receiptId} style={styles.request}>
                 <Text style={styles.text}>
                   <Text style={styles.strong}>{request.counterpartName}</Text>
-                  {` · ${request.identity.value} · ${agentCollaborationVerificationCopy(request)[lang]} · ${AGENT_COLLABORATION_KIND_COPY[request.kind][lang]}`}
+                  {/* fix7 F-9: an e-mail claim comes as a stand-in and is not shown; a passport or domain is. */}
+                  {`${agentCollaborationIdentityLabelV1(request.identity) ? ` · ${agentCollaborationIdentityLabelV1(request.identity)}` : ''} · ${agentCollaborationVerificationCopy(request)[lang]} · ${AGENT_COLLABORATION_KIND_COPY[request.kind][lang]}`}
                   {request.proposedStartAt ? ` · ${new Date(request.proposedStartAt).toLocaleString()}` : ''}
                   {request.amountMinor !== null && request.currency ? ` · ${(request.amountMinor / 100).toFixed(2)} ${request.currency}` : ''}
                 </Text>

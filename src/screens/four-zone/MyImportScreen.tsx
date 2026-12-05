@@ -13,7 +13,7 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getZoneWebUrl } from '../../services/webHandoff';
-import { MY_IMPORT_STEPS, MY_IMPORT_PROMISES } from '../../services/myImportWords';
+import { MY_IMPORT_STEPS, myImportPromises } from '../../services/myImportWords';
 import { MyImportPasteCard } from './MyImportPasteCard';
 import { MEMORY_BROUGHT_IN_ENABLED } from '../../services/broughtInMemories';
 
@@ -39,7 +39,7 @@ export function MyImportScreen() {
         ))}
       </View>
       <View style={styles.card} testID="my-import-promises">
-        {MY_IMPORT_PROMISES.map((line) => (
+        {myImportPromises(MEMORY_BROUGHT_IN_ENABLED).map((line) => (
           <Text key={line.zh} style={styles.detail}>
             {t(line)}
           </Text>

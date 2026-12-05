@@ -275,7 +275,16 @@ export const IDENTITY_CREDENTIAL_OWNER_VERIFIED_MEANS: Copy = {
 };
 
 /** A read as the passport screen shows it; `null` shows nothing (server switch off, not yours, signed out). */
-export function identityCredentialView(read: IdentityCredentialRead | 'loading'): IdentityCredentialView | null {
+/**
+ * fix7 F-7: in a build with the wallet card (`EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED=1`) the card right above can make the
+ * wallet, so a missing wallet says 「先在上面建钱包」; without it, the web as before.
+ */
+export const IDENTITY_CREDENTIAL_NO_WALLET_NOTE = {
+  web: { zh: '先在网页上创建或绑定钱包。', en: 'Create or link a wallet on the Web first.' },
+  walletCardAbove: { zh: '先在上面建钱包。', en: 'Create the wallet above first.' },
+} as const;
+
+export function identityCredentialView(read: IdentityCredentialRead | 'loading', walletCardAbove = false): IdentityCredentialView | null {
   if (read === 'loading') return { headline: { zh: '正在读取身份凭证…', en: 'Reading the identity credential…' }, signature: null, did: null, notes: [] };
   if (read.kind === 'hidden' || read.kind === 'signed_out') return null;
   if (read.kind === 'unreadable') {
@@ -296,7 +305,7 @@ export function identityCredentialView(read: IdentityCredentialRead | 'loading')
       headline: { zh: '这只 Agent 还没有钱包，所以没有 DID，也没有身份凭证。', en: 'This Agent has no wallet yet, so it has no DID and no identity credential.' },
       signature: null,
       did: null,
-      notes: [{ zh: '先在网页上创建或绑定钱包。', en: 'Create or link a wallet on the Web first.' }],
+      notes: [walletCardAbove ? IDENTITY_CREDENTIAL_NO_WALLET_NOTE.walletCardAbove : IDENTITY_CREDENTIAL_NO_WALLET_NOTE.web],
     };
   }
   if (!credential) {

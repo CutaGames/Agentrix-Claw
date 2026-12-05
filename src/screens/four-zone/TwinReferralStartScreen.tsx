@@ -58,7 +58,7 @@ function Choices<K extends string>({
           key={value}
           onPress={() => onPick(value)}
           accessibilityRole="radio"
-          accessibilityState={{ selected: selected === value }}
+          accessibilityState={{ selected: selected === value, checked: selected === value }}
           hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
           testID={`${testID}-${value}`}
         >
@@ -222,10 +222,10 @@ export function TwinReferralStartScreen() {
       {regulated.isLoading ? <ActivityIndicator /> : null}
       {!licensed && regulated.data !== undefined && listed.length > 0 ? (
         <View style={styles.row} testID="referral-start-who-kind">
-          <TouchableOpacity onPress={() => setTyped(false)} accessibilityRole="radio" accessibilityState={{ selected: !typed }} testID="referral-start-from-list">
+          <TouchableOpacity onPress={() => setTyped(false)} accessibilityRole="radio" accessibilityState={{ selected: !typed, checked: !typed }} testID="referral-start-from-list">
             <Text style={[styles.pill, !typed ? styles.pillOn : null]}>{t({ zh: '从你的同行名单里选', en: 'Choose from your peer list' })}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setTyped(true)} accessibilityRole="radio" accessibilityState={{ selected: typed }} testID="referral-start-typed">
+          <TouchableOpacity onPress={() => setTyped(true)} accessibilityRole="radio" accessibilityState={{ selected: typed, checked: typed }} testID="referral-start-typed">
             <Text style={[styles.pill, typed ? styles.pillOn : null]}>{t({ zh: '另填一位', en: 'Someone else' })}</Text>
           </TouchableOpacity>
         </View>
@@ -253,7 +253,7 @@ export function TwinReferralStartScreen() {
                     key={entry.id}
                     onPress={() => setPeerId(entry.id)}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected: chosenPeer === entry.id }}
+                    accessibilityState={{ selected: chosenPeer === entry.id, checked: chosenPeer === entry.id }}
                     testID={`referral-start-peer-${entry.id}`}
                   >
                     <Text style={[styles.pill, chosenPeer === entry.id ? styles.pillOn : null]}>{entry.displayName}</Text>
@@ -288,10 +288,10 @@ export function TwinReferralStartScreen() {
           <TextInput style={styles.inputLine} value={peerName} onChangeText={setPeerName} maxLength={100} testID="referral-start-peer-name" />
           <Text style={styles.label}>{t({ zh: '怎么通知对方', en: 'How to tell them' })}</Text>
           <View style={styles.row}>
-            <TouchableOpacity onPress={() => setPeerKind('phone')} accessibilityRole="radio" accessibilityState={{ selected: peerKind === 'phone' }} testID="referral-start-kind-phone">
+            <TouchableOpacity onPress={() => setPeerKind('phone')} accessibilityRole="radio" accessibilityState={{ selected: peerKind === 'phone', checked: peerKind === 'phone' }} testID="referral-start-kind-phone">
               <Text style={[styles.pill, peerKind === 'phone' ? styles.pillOn : null]}>{t({ zh: 'WhatsApp（你自己点发送）', en: 'WhatsApp (you press send)' })}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setPeerKind('email')} accessibilityRole="radio" accessibilityState={{ selected: peerKind === 'email' }} testID="referral-start-kind-email">
+            <TouchableOpacity onPress={() => setPeerKind('email')} accessibilityRole="radio" accessibilityState={{ selected: peerKind === 'email', checked: peerKind === 'email' }} testID="referral-start-kind-email">
               <Text style={[styles.pill, peerKind === 'email' ? styles.pillOn : null]}>{t({ zh: '邮件（系统发）', en: 'E-mail (the system sends it)' })}</Text>
             </TouchableOpacity>
           </View>

@@ -32,7 +32,10 @@ import { buildMobileAgentPassportCard, type AgentPassportReadState } from '../..
 import { IDENTITY_CREDENTIAL_ENABLED } from '../../services/identityCredential';
 import {
   listPassportShares,
+  passportSharesQueryKey,
+  passportShareTitle,
   planPassportShareTightening,
+  readPassesAndSharesAgain,
   revokePassportShare,
   tightenPassportShare,
   type MobilePassportShare,
@@ -141,17 +144,19 @@ export function TwinPassportScreen() {
     if (!ownerScrolled.current) scroll.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - 12), animated: false });
   };
 
-  const sharesKey = ['four-zone', 'passport-shares', agentAccountId];
+  const sharesKey = passportSharesQueryKey(agentAccountId);
   const shares = useQuery({
     queryKey: sharesKey,
     queryFn: () => listPassportShares(agentAccountId),
     enabled: !!agentAccountId,
     retry: 0,
+    // fix7 F-1: read again every time the page opens; a link whose Pass was revoked comes back revoked from the server.
+    refetchOnMount: 'always',
   });
   const revoke = useMutation({
     mutationFn: (shareId: string) => revokePassportShare(agentAccountId, shareId),
-    // Show the backend read-back, not an optimistic guess.
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: sharesKey }),
+    // Show the backend read-back, not an optimistic guess. Revoking a link revokes its Pass, so the Passes card reads again too.
+    onSettled: () => void readPassesAndSharesAgain(queryClient),
     onError: (error: any) =>
       Alert.alert(t({ en: 'Could not revoke', zh: '收回失败' }), error?.message || t({ en: 'Try again.', zh: '请重试。' })),
   });
@@ -279,7 +284,7 @@ export function TwinPassportScreen() {
           <View key={share.shareId} style={styles.shareBlock}>
           <View style={styles.shareRow} testID={`twin-passport-share-${share.shareId}`}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.factLabel}>{share.label || share.audience}</Text>
+              <Text style={styles.factLabel}>{passportShareTitle(share, lang)}</Text>
               <Text style={styles.factValue}>
                 {statusLabel(share, lang)}
                 {share.expiresAt ? ` · ${t({ en: 'until', zh: '到期' })} ${share.expiresAt.slice(0, 10)}` : ''}

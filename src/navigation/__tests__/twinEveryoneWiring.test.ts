@@ -71,7 +71,12 @@ describe('the twin home', () => {
 
   it('no longer tells a one-tap twin that publishing happens on the web', () => {
     const helper = twin.slice(twin.indexOf('<Text style={styles.helper}>'), twin.indexOf('</Text>', twin.indexOf('<Text style={styles.helper}>')));
-    expect(helper).toMatch(/\{everyoneTwin\n\s+\? t\(\{ en: 'Visitors, bookings and income show up here once they exist\.', zh: '来访、预约和收入有了数据才会显示在这里。' \}\)\n\s+: MOBILE_M0_ENABLED/);
+    // fix7 F-15: the one-tap twin's line now says where income and contacts are (it still says nothing about the web).
+    expect(helper).toMatch(/\{everyoneTwin\n\s+\? t\(TWIN_HOME_WHERE_THINGS_ARE\)\n\s+: MOBILE_M0_ENABLED/);
+    const where = twin.slice(twin.indexOf('export const TWIN_HOME_WHERE_THINGS_ARE'), twin.indexOf('} as const;', twin.indexOf('export const TWIN_HOME_WHERE_THINGS_ARE')));
+    expect(where).toContain('「收入与回执」');
+    expect(where).not.toContain('网页');
+    expect(twin).not.toContain('有了数据才会显示在这里');
   });
 
   it('the three entries no longer open the one-tap twin web home; creating one still can', () => {

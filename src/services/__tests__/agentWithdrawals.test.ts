@@ -89,6 +89,9 @@ describe('agentWithdrawals', () => {
     expect(majorToMinor('-1')).toBeNull();
     expect(majorToMinor('1.234')).toBeNull();
     expect(withdrawalAmountProblem('999', '5000')?.zh).toContain('最少');
+    // fix7 F-16: an amount that is filled in (0.25) is not told to enter an amount.
+    expect(withdrawalAmountProblem('25', '25')?.zh).toBe('最少提 10.00。');
+    expect(withdrawalAmountProblem(null, '5000')?.zh).toBe('请输入金额，最少 10.00。');
     expect(withdrawalAmountProblem('5001', '5000')?.zh).toContain('不能超过');
     expect(withdrawalAmountProblem(null, '5000')).not.toBeNull();
     expect(withdrawalAmountProblem('5000', '5000')).toBeNull();

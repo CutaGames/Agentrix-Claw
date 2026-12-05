@@ -120,7 +120,7 @@ function ShareBlock({ introductionId, active, styles, t }: { introductionId: str
           <Text style={styles.label}>{t(REFERRAL_SHARE_WORDS.rate)}</Text>
           <View style={styles.row}>
             {rates.map((p) => (
-              <TouchableOpacity key={p} onPress={() => setPercent(p)} accessibilityRole="radio" accessibilityState={{ selected: rate === p }} testID={`referral-share-rate-${p}`}>
+              <TouchableOpacity key={p} onPress={() => setPercent(p)} accessibilityRole="radio" accessibilityState={{ selected: rate === p, checked: rate === p }} testID={`referral-share-rate-${p}`}>
                 <Text style={[styles.pill, rate === p ? styles.pillOn : null]}>{`${p}%`}</Text>
               </TouchableOpacity>
             ))}
@@ -128,7 +128,7 @@ function ShareBlock({ introductionId, active, styles, t }: { introductionId: str
           <Text style={styles.label}>{t(REFERRAL_SHARE_WORDS.category)}</Text>
           <View style={styles.row}>
             {INTRODUCTION_SHARE_CATEGORIES_V1.map((c) => (
-              <TouchableOpacity key={c} onPress={() => setCategory(c)} accessibilityRole="radio" accessibilityState={{ selected: category === c }} testID={`referral-share-category-${c}`}>
+              <TouchableOpacity key={c} onPress={() => setCategory(c)} accessibilityRole="radio" accessibilityState={{ selected: category === c, checked: category === c }} testID={`referral-share-category-${c}`}>
                 <Text style={[styles.pill, category === c ? styles.pillOn : null]}>{t(REFERRAL_SHARE_CATEGORY_WORDS[c])}</Text>
               </TouchableOpacity>
             ))}

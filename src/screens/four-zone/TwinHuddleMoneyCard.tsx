@@ -254,7 +254,7 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
                 style={item === nextKind ? styles.on : styles.smallButton}
                 onPress={() => setKind(item)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: item === nextKind }}
+                accessibilityState={{ selected: item === nextKind, checked: item === nextKind }}
                 testID={`twin-huddle-money-kind-${item}`}
               >
                 <Text style={item === nextKind ? styles.onText : styles.smallButtonText}>{t(TWIN_HUDDLE_MONEY_KIND_COPY[item])}</Text>
@@ -281,7 +281,7 @@ export function TwinHuddleMoneyCard({ huddleId, people }: Props) {
                 style={item === currency ? styles.on : styles.smallButton}
                 onPress={() => setCurrency(item)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: item === currency }}
+                accessibilityState={{ selected: item === currency, checked: item === currency }}
                 testID={`twin-huddle-money-currency-${item}`}
               >
                 <Text style={item === currency ? styles.onText : styles.smallButtonText}>{item}</Text>

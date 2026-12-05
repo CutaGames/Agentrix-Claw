@@ -123,7 +123,7 @@ export function OwnerGoalsCard() {
       />
       <View style={styles.presets}>
         {PRESETS.map((option) => (
-          <TouchableOpacity key={option.id} accessibilityRole="radio" accessibilityState={{ selected: preset === option.id }} onPress={() => setPreset(option.id)}>
+          <TouchableOpacity key={option.id} accessibilityRole="radio" accessibilityState={{ selected: preset === option.id, checked: preset === option.id }} onPress={() => setPreset(option.id)}>
             <Text style={preset === option.id ? styles.presetOn : styles.preset}>{option[lang]}</Text>
           </TouchableOpacity>
         ))}

@@ -98,6 +98,42 @@ export function normalizePassportShare(input: unknown, now: number = Date.now())
   };
 }
 
+/**
+ * fix7 F-1 (C-121): the Passes card and the share list show the same links twice. Revoking a link's Pass already closes
+ * the link for visitors (410 `share_revoked`, AgentPassportShareService.resolveView) and the server's share list then says
+ * revoked, so after a change on either card both lists are read again from the server, never guessed on the phone.
+ */
+export const AGENT_PASSES_QUERY_KEY = ['four-zone', 'agent-passes'] as const;
+
+/**
+ * fix7 F-6: a share link's title when the owner gave it no label, in the web's words (StudioPassportOverlay
+ * AUDIENCE_TEXT), never the raw audience value. An audience the phone does not know is 「分享链接」.
+ */
+export const PASSPORT_SHARE_AUDIENCE_WORDS: Readonly<Record<PassportAudience, { zh: string; en: string }>> = {
+  public: { zh: '公开链接', en: 'Public link' },
+  partner: { zh: '给伙伴', en: 'For a partner' },
+  agent: { zh: '给另一只 Agent', en: 'For another Agent' },
+};
+
+export function passportShareTitle(share: Pick<MobilePassportShare, 'label' | 'audience'>, lang: 'zh' | 'en'): string {
+  if (share.label) return share.label;
+  return isPassportAudience(share.audience) ? PASSPORT_SHARE_AUDIENCE_WORDS[share.audience][lang] : lang === 'zh' ? '分享链接' : 'Share link';
+}
+export const PASSPORT_SHARES_QUERY_PREFIX = ['four-zone', 'passport-shares'] as const;
+
+export function passportSharesQueryKey(agentAccountId: string): readonly unknown[] {
+  return [...PASSPORT_SHARES_QUERY_PREFIX, agentAccountId];
+}
+
+export async function readPassesAndSharesAgain(queryClient: {
+  invalidateQueries: (filters: { queryKey: readonly unknown[] }) => Promise<unknown>;
+}): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: AGENT_PASSES_QUERY_KEY }),
+    queryClient.invalidateQueries({ queryKey: PASSPORT_SHARES_QUERY_PREFIX }),
+  ]);
+}
+
 export async function listPassportShares(agentAccountId: string, now: number = Date.now()): Promise<MobilePassportShare[]> {
   assertSafeId(agentAccountId, 'agentAccountId');
   const payload = await apiFetch<unknown>(sharesPath(agentAccountId), { method: 'GET' });

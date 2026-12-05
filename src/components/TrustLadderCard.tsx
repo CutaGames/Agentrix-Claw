@@ -126,7 +126,7 @@ export function TrustLadderCard({ agentAccountId }: { agentAccountId: string }) 
             <TouchableOpacity
               key={option}
               accessibilityRole="radio"
-              accessibilityState={{ selected: level === option }}
+              accessibilityState={{ selected: level === option, checked: level === option }}
               onPress={() => setPicked(option)}
               style={styles.option}
             >

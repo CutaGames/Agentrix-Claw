@@ -17,7 +17,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import { DESKTOP_STATE_KEY } from '../../services/mattersPending';
-import { NEEDS_YOU_QUERY_KEY, needsYouAgentRequestCount } from '../../services/needsYou';
+import { NEEDS_YOU_QUERY_KEY, needsYouAgentRequestIds } from '../../services/needsYou';
 import { readAgain } from '../../services/readAgain';
 import { TWIN_ASK_ENABLED } from '../../services/twinAsk';
 import { twinAsksWaitingForMe } from '../../services/twinAskView';
@@ -25,7 +25,7 @@ import { twinAskListQuery } from '../../screens/four-zone/twinAskListQuery';
 import { TWIN_WAITING_ALL_QUERY_KEYS, useMarkTwinNoticesDone, useTwinWaiting } from '../../screens/four-zone/useTwinWaiting';
 import { REFERRALS_KEY, useReferralsEntry } from '../../screens/four-zone/referralQueries';
 import { INTRODUCTIONS_ENABLED } from '../../services/introductions';
-import { isReferralApprovalNotice, referralPagesWaiting } from '../../services/referralSteps';
+import { isListedReferralNotice, referralPagesWaiting } from '../../services/referralSteps';
 import { useNeedsYouNewStore } from '../../stores/needsYouNewStore';
 import {
   needsYouCount,
@@ -105,11 +105,13 @@ export function useNeedsYouBadge(): number {
     seenReferralNotice.current = Math.max(seenReferralNotice.current, newestReferralNotice);
   }, [on, newestReferralNotice, queryClient]);
 
-  const requestsWaiting = requests.data ? needsYouAgentRequestCount(requests.data.requests, requests.data.relationships, kept, Date.now()) : null;
+  // fix7 F-2: the receipt ids of the request cards, so only their notices give way to them (needsYouCountParts).
+  const requestsWaiting = requests.data ? needsYouAgentRequestIds(requests.data.requests, requests.data.relationships, kept, Date.now()) : null;
   const asksWaiting = asks.data ? twinAsksWaitingForMe(asks.data.pages.flat(), Date.now()).map((ask) => ask.id) : null;
   // A5: each referral waiting for my approval counts once, from the list; its notice no longer counts as well once it is read.
+  // fix7 F-2: only the notice of a referral that is listed; one already handled, still unread, counts as a notice.
   const referralPages = referralPagesWaiting(referrals.list);
-  const rows = referralPages === null ? notices.data ?? [] : (notices.data ?? []).filter((row) => !isReferralApprovalNotice(row));
+  const rows = referralPages === null ? notices.data ?? [] : (notices.data ?? []).filter((row) => !isListedReferralNotice(row, referralPages));
   // C-103 #4 (A5-19 甲): the same count, kind by kind, for the line under 需要你's cards; their sum is the number on the tab.
   const parts = on ? needsYouCountParts(approvals, rows, requestsWaiting, asksWaiting, [...waiting.pages, ...(referralPages ?? [])]) : null;
   const partsKey = parts ? JSON.stringify(parts) : '';

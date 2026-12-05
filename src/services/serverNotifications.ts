@@ -18,6 +18,11 @@ export interface ServerNotification {
   /** An owner alert's kind from `data.alertKind` (`twin_lead`, `digest`, …); absent on other rows. */
   alertKind?: string;
   /**
+   * fix7 F-2: what an owner alert is about (`data.ref`: the request's receipt id, the referral's id, …), so a notice is
+   * left out of the 通知 count only while its own thing is listed on 需要你.
+   */
+  alertRef?: string;
+  /**
    * M-18: a plan, ask or find notice (`data.kind`). The server writes its one sentence twice, Chinese as the title and
    * English as the message; the row shows what it is about and that sentence, both in the app's language.
    */
@@ -124,6 +129,7 @@ export function parseServerNotifications(raw: unknown): ServerNotification[] {
       read: item.read === true,
       createdAt: Number.isFinite(created) ? created : 0,
       ...(alertKind ? { alertKind } : {}),
+      ...(alertKind && text(data.ref) ? { alertRef: text(data.ref) } : {}),
       ...(topic ? { topic } : {}),
       ...(topic && (title || body) ? { sentence: { zh: title || body, en: body || title } } : {}),
       ...(opens ? { opens } : {}),
@@ -180,8 +186,8 @@ export function isComputerApprovalNotice(row: { title: string }): boolean {
  */
 export function needsYouCount(
   approvalsWaiting: number,
-  rows: readonly { read: boolean; title: string; type?: string; alertKind?: string; opens?: ServerNotificationPage }[],
-  agentRequestsWaiting: number | null = null,
+  rows: readonly NeedsYouNoticeRow[],
+  agentRequestsWaiting: number | readonly string[] | null = null,
   asksWaiting: readonly string[] | null = null,
   pagesWaiting: readonly ServerNotificationPage[] | null = null,
 ): number {
@@ -221,13 +227,43 @@ function pagePart(page: ServerNotificationPage): 'asks' | 'plans' | 'finds' | 'r
   }
 }
 
+/** One notice as the count reads it (a parsed server row, or a push kept on the phone). */
+export type NeedsYouNoticeRow = {
+  read: boolean;
+  title: string;
+  type?: string;
+  alertKind?: string;
+  alertRef?: string;
+  opens?: ServerNotificationPage;
+  createdAt?: number;
+};
+
+/**
+ * fix7 F-2 (C-121): the 通知 row (and the tab) leave out only the notices of things 需要你 really lists, so that
+ * 「通知页的未读数 = 通知那一行 + 需要你里列着的那几件事自己的未读通知」.
+ * - Computer approvals: their notice has no approval id, so at most as many unread ones as approvals wait are left out,
+ *   newest first; older ones (approvals already answered or past their time) count as notices.
+ * - Requests from other Agents: given as the receipt ids of the cards 需要你 shows, only their notices are left out; given
+ *   as a count (older callers), every request notice is, as before.
+ */
 export function needsYouCountParts(
   approvalsWaiting: number,
-  rows: readonly { read: boolean; title: string; type?: string; alertKind?: string; opens?: ServerNotificationPage }[],
-  agentRequestsWaiting: number | null = null,
+  rows: readonly NeedsYouNoticeRow[],
+  agentRequestsWaiting: number | readonly string[] | null = null,
   asksWaiting: readonly string[] | null = null,
   pagesWaiting: readonly ServerNotificationPage[] | null = null,
 ): NeedsYouCountPartsV1 {
+  const requestIds = Array.isArray(agentRequestsWaiting) ? new Set(agentRequestsWaiting as readonly string[]) : null;
+  const requestCount = requestIds ? requestIds.size : (agentRequestsWaiting as number | null);
+  const requestCounted = (row: NeedsYouNoticeRow) => {
+    if (agentRequestsWaiting === null || !opensAgentRequest({ type: row.type ?? '', alertKind: row.alertKind })) return false;
+    return requestIds ? row.alertRef !== undefined && requestIds.has(row.alertRef) : true;
+  };
+  const approvalNotices = rows
+    .filter((row) => !row.read && isComputerApprovalNotice(row))
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .slice(0, Math.max(0, approvalsWaiting));
+  const approvalCounted = new Set<NeedsYouNoticeRow>(approvalNotices);
   const asks = new Set(asksWaiting ?? []);
   const askCounted = (row: { opens?: ServerNotificationPage }) => {
     const id = opensTwinAsk(row);
@@ -238,14 +274,14 @@ export function needsYouCountParts(
   const notices = rows.filter(
     (row) =>
       !row.read &&
-      !isComputerApprovalNotice(row) &&
-      !(agentRequestsWaiting !== null && opensAgentRequest({ type: row.type ?? '', alertKind: row.alertKind })) &&
+      !approvalCounted.has(row) &&
+      !requestCounted(row) &&
       !askCounted(row) &&
       !pageCounted(row),
   );
   // Each page once (by its key), as before, sorted into the kind of page it is.
   const byKey = new Map((pagesWaiting ?? []).map((page) => [twinPageKey(page), page] as const));
-  const parts: NeedsYouCountPartsV1 = { approvals: approvalsWaiting, agentRequests: agentRequestsWaiting ?? 0, asks: asks.size, plans: 0, finds: 0, referrals: 0, notices: notices.length };
+  const parts: NeedsYouCountPartsV1 = { approvals: approvalsWaiting, agentRequests: requestCount ?? 0, asks: asks.size, plans: 0, finds: 0, referrals: 0, notices: notices.length };
   for (const page of byKey.values()) parts[pagePart(page)] += 1;
   return parts;
 }

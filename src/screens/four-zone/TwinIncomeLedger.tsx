@@ -27,6 +27,7 @@ import {
   readAgentIncome,
 } from '../../services/agentIncome';
 import { getTwinIncomeWebUrl } from '../../services/webHandoff';
+import { localMonthDayTime } from '../../services/localTime';
 import { TwinWithdrawPanel } from './TwinWithdrawPanel';
 import type { AgentIncomeEntryViewV0, AgentIncomeGroupV1, AgentIncomeSummaryV0 } from '../../../shared/types/agent-income';
 
@@ -112,7 +113,7 @@ export function TwinIncomeLedger({ agentRef, agentAccountId }: { agentRef: strin
   const { summary } = read;
   const groups = groupIncomeEntries(summary);
   const webUrl = getTwinIncomeWebUrl(agentAccountId);
-  const when = (iso: string) => new Date(iso).toLocaleString(language === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const when = (iso: string) => localMonthDayTime(iso, language);
   const line = (entry: AgentIncomeEntryViewV0) => (
     <View key={entry.entryRef} style={styles.line} testID={`twin-income-entry-${entry.entryRef}`}>
       <Text style={styles.lineText}>{t(INCOME_SOURCE_WORDS[entry.source])}</Text>

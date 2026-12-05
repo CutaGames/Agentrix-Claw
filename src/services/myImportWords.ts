@@ -34,3 +34,16 @@ export const MY_IMPORT_PROMISES: readonly ImportCopy[] = [
     en: 'After bringing it over, you can undo it on the web.',
   },
 ];
+
+/**
+ * fix7 F-13: with the memory center's 「带进来的」 on the phone (EXPO_PUBLIC_MEMORY_BROUGHT_IN=1), one item can be deleted
+ * right there, so the last promise says so; without it, as before.
+ */
+export const MY_IMPORT_UNDO_ON_PHONE: ImportCopy = {
+  zh: '带入之后可以在记忆中心删掉其中一条，也可以在网页上撤回整次带入。',
+  en: 'After bringing it over, you can delete one item in the memory center, or undo the whole bring on the web.',
+};
+
+export function myImportPromises(broughtInOnPhone: boolean): readonly ImportCopy[] {
+  return broughtInOnPhone ? [...MY_IMPORT_PROMISES.slice(0, -1), MY_IMPORT_UNDO_ON_PHONE] : MY_IMPORT_PROMISES;
+}

@@ -116,7 +116,9 @@ export function majorToMinor(text: string): string | null {
 
 /** Why an amount cannot be sent (words), or null when it can: at least the minimum, at most 可提. */
 export function withdrawalAmountProblem(minor: string | null, availableMinor: string): Copy | null {
-  if (minor === null || BigInt(minor) < BigInt(AGENT_WITHDRAWAL_MIN_MINOR_V0)) return { zh: '请输入金额，最少 10.00。', en: 'Enter an amount of at least 10.00.' };
+  // fix7 F-16: 「请输入金额」 only when no amount could be read; an amount that is there but too small is told just that.
+  if (minor === null) return { zh: '请输入金额，最少 10.00。', en: 'Enter an amount of at least 10.00.' };
+  if (BigInt(minor) < BigInt(AGENT_WITHDRAWAL_MIN_MINOR_V0)) return { zh: '最少提 10.00。', en: 'The least you can withdraw is 10.00.' };
   if (BigInt(minor) > BigInt(availableMinor)) return { zh: '不能超过可提的金额。', en: 'At most the withdrawable amount.' };
   return null;
 }

@@ -149,7 +149,7 @@ export function TwinHuddleFillCard({ huddleId, people = [] }: Props) {
                 style={count === wanted ? styles.on : styles.smallButton}
                 onPress={() => setWanted(count)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: count === wanted }}
+                accessibilityState={{ selected: count === wanted, checked: count === wanted }}
                 testID={`twin-huddle-fill-wanted-${count}`}
               >
                 <Text style={count === wanted ? styles.onText : styles.smallButtonText}>{String(count)}</Text>

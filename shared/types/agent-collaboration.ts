@@ -113,6 +113,23 @@ export interface AgentCollaborationIdentityV0 {
   value: string;
 }
 
+/**
+ * R13 fix7 F-9: an e-mail is only ever a claim (nothing verifies it), so the owner's lists never carry it. In its place the
+ * server sends a stable stand-in of the same shape, `h<20 hex>@hidden.agentrix.invalid` (reserved `.invalid` TLD), which
+ * still reads as an e-mail identity for older clients and can be sent back to set a tier. Clients show nothing for it.
+ */
+export const AGENT_COLLABORATION_HIDDEN_EMAIL_DOMAIN_V1 = 'hidden.agentrix.invalid';
+
+export function isAgentCollaborationHiddenEmailV1(identity: Pick<AgentCollaborationIdentityV0, 'kind' | 'value'> | null | undefined): boolean {
+  return !!identity && identity.kind === 'email' && /^h[0-9a-f]{20}@hidden\.agentrix\.invalid$/.test(identity.value);
+}
+
+/** What a list shows after the name: a passport or domain as it is, nothing for an e-mail stand-in. */
+export function agentCollaborationIdentityLabelV1(identity: AgentCollaborationIdentityV0): string | null {
+  if (identity.kind === 'email') return isAgentCollaborationHiddenEmailV1(identity) ? null : identity.value;
+  return identity.value;
+}
+
 export const AGENT_COLLABORATION_VERIFIERS_V1 = ['passport', 'dns'] as const;
 export type AgentCollaborationVerifierV1 = (typeof AGENT_COLLABORATION_VERIFIERS_V1)[number];
 export type AgentCollaborationVerificationV1 = 'unverified' | 'verified';

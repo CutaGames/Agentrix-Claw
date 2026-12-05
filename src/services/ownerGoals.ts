@@ -5,6 +5,7 @@
  * No React Native import: the transport and token are injected.
  */
 import type { HttpResponseV1, HttpTransportV1 } from '../../shared/client/transport';
+import { LEAD_NO_REPLY_NO_TEXT } from './needsYou';
 import {
   OWNER_GOAL_STATUSES_V0,
   decodeOwnerFollowUpsV1,
@@ -129,7 +130,9 @@ export function ownerGoalCheckInAt(preset: 'tomorrow' | 'next_week', now: Date):
 /** What a follow-up card says; `time` formats an ISO time for the reader. */
 export function ownerFollowUpCopy(card: OwnerFollowUpCardV1, time: (iso: string) => string): Copy {
   if (card.kind === 'lead_no_reply') {
-    const title = card.title ?? '';
+    const title = (card.title ?? '').trim();
+    // fix7 F-18: a lead left without a message no longer prints 「线索两天没回：」 with nothing after it; it says what 需要你 says.
+    if (!title) return { ...LEAD_NO_REPLY_NO_TEXT };
     return { zh: `线索两天没回：${title}`, en: `Lead waiting two days: ${title}` };
   }
   if (card.kind === 'booking_soon') {

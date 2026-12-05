@@ -33,6 +33,8 @@ import { INTRODUCTIONS_ENABLED } from '../../services/introductions';
 import { opensReferrals } from '../../services/referralSteps';
 import { AGENT_COLLABORATION_ENABLED } from '../../services/agentCollaboration';
 import { useNeedsYouLanding } from '../../stores/agentRequestsStore';
+import { needsYouNewPartsFor, useNeedsYouNewStore } from '../../stores/needsYouNewStore';
+import { notificationsListedOnNeedsYou, notificationsUnreadLine } from '../../services/needsYou';
 import { themedStyles } from '../../theme/useTheme';
 import { rootNavigationState, twinBackFromNotices } from '../../navigation/four-zone/twinBackTo';
 import { navigationRef } from '../../navigation/navigationRef';
@@ -170,6 +172,10 @@ export function NotificationCenterScreen() {
   const fromServer = serverRows !== undefined;
   const rows: Row[] = serverRows ?? localRows;
   const unread = unreadServerNotifications(rows);
+  // fix7 F-2: this page counts every unread notice; 需要你's 通知 row leaves out those of things listed there. Say how many.
+  const noticeUserId = useAuthStore((state) => (state.isAuthenticated ? state.user?.id ?? null : null));
+  const noticeParts = useNeedsYouNewStore((state) => needsYouNewPartsFor(state, noticeUserId));
+  const listedOnNeedsYou = notificationsListedOnNeedsYou(MOBILE_M0_ENABLED && fromServer ? noticeParts : null, unread);
   const loading = signedIn && server.isLoading;
   const serverFailed = signedIn && !fromServer && server.isError;
 
@@ -248,7 +254,7 @@ export function NotificationCenterScreen() {
       ) : null}
       {unread > 0 ? (
         <View style={styles.actions}>
-          <Text style={styles.unreadText}>{t({ en: `${unread} unread`, zh: `${unread} 条未读` })}</Text>
+          <Text style={styles.unreadText} testID="notification-center-unread">{t(notificationsUnreadLine(unread, listedOnNeedsYou))}</Text>
           <TouchableOpacity
             onPress={onMarkAll}
             disabled={markAll.isPending}

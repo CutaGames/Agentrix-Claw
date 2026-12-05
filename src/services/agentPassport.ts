@@ -8,6 +8,7 @@ import {
 import {
   readPassportIdentityCredentialState,
   readPassportClientEndorsements,
+  readPassportTrackKindFields,
   type AgentPassportCredentialsV1,
   type AgentPassportProjectionV1,
 } from "../../shared/types/agent-passport";
@@ -126,6 +127,8 @@ export function normalizeAgentPassportProjection(
       since: typeof track.since === "string" ? track.since : null,
       tasksBucket: (typeof track.tasksBucket === "number" ? track.tasksBucket : 0) as AgentPassportProjectionV1["track"]["tasksBucket"],
       partnersBucket: (typeof track.partnersBucket === "number" ? track.partnersBucket : 0) as AgentPassportProjectionV1["track"]["partnersBucket"],
+      // R13 fix7 F-5: the counts by kind, when the server sends them (same reader as the web).
+      ...readPassportTrackKindFields(track),
     },
     authority: {
       approvalRequired: authority.approvalRequired === true,

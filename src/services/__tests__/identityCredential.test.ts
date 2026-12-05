@@ -159,6 +159,17 @@ describe('identity credential on the phone · what the passport screen shows', (
     const noWallet = identityCredentialView(ready({ did: null, credential: null, verified: false }));
     expect(noWallet).toMatchObject({ signature: null, did: null });
     expect(noWallet?.headline.zh).toContain('还没有钱包');
+    // fix7 F-7: without the wallet card (switch off) it is the web, as before; with it, the card above.
+    expect(noWallet?.notes).toEqual([{ zh: '先在网页上创建或绑定钱包。', en: 'Create or link a wallet on the Web first.' }]);
+    expect(identityCredentialView(ready({ did: null, credential: null, verified: false }), true)?.notes).toEqual([{ zh: '先在上面建钱包。', en: 'Create the wallet above first.' }]);
+  });
+
+  it('fix7 F-7: the passport passes whether the wallet card is there, and puts it above this card', () => {
+    const panel = fs.readFileSync(path.join(__dirname, '..', '..', 'screens/four-zone/TwinIdentityCredential.tsx'), 'utf8');
+    expect(panel).toContain("query.data ?? 'loading', AGENT_VAULT_SETUP_ENABLED);");
+    const screen = fs.readFileSync(path.join(__dirname, '..', '..', 'screens/four-zone/TwinPassportScreen.tsx'), 'utf8');
+    expect(screen.indexOf('<AgentWalletCard')).toBeGreaterThan(0);
+    expect(screen.indexOf('<AgentWalletCard')).toBeLessThan(screen.indexOf('<TwinIdentityCredential'));
   });
 });
 

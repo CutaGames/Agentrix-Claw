@@ -237,6 +237,15 @@ export function formatSpendUsdCents(cents: number, lang: Lang): string | null {
   return lang === 'zh' ? `${value} 美元` : `$${value}`;
 }
 
+/**
+ * fix7 F-14: a budget value as the card prints it. A limit of 0 is a real setting (it cannot spend), so it reads
+ * 「0.00 美元」, the same unit as every other amount on the card; only a value that is not set or unreadable is 「—」.
+ */
+export function spendBudgetValueText(cents: number | null | undefined, lang: Lang): string {
+  if (cents === 0) return lang === 'zh' ? '0.00 美元' : '$0.00';
+  return (typeof cents === 'number' ? formatSpendUsdCents(cents, lang) : null) ?? '—';
+}
+
 // ISO 4217 minor units that are not 2; stablecoins and unknown codes use 2 (USD-style cents), like the web card.
 const ZERO_DECIMAL = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'UYI', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
 const THREE_DECIMAL = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);

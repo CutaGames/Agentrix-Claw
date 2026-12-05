@@ -87,7 +87,7 @@ export function TwinPrechatSettingsScreen() {
       </Text>
     ) : null;
   const radio = (on: boolean, label: Words, onPress: () => void, testID?: string) => (
-    <TouchableOpacity onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected: on }} hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }} testID={testID}>
+    <TouchableOpacity onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }} hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }} testID={testID}>
       <Text style={[styles.pill, on ? styles.pillOn : null]}>{t(label)}</Text>
     </TouchableOpacity>
   );

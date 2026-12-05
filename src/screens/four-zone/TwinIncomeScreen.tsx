@@ -37,6 +37,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { localMonthDayTime } from '../../services/localTime';
 import { formatDuration, formatMoney, type OrderSellerView } from '../../../shared/types/order-escrow-view';
 import type { OrderKindV1, OrderStatusV1 } from '../../../shared/types/order-escrow';
 
@@ -306,7 +307,7 @@ export function TwinIncomeScreen({ route }: { route?: { params?: { tab?: string;
               </Text>
               <TwinOrderProgress steps={timeline.steps} />
               <Text style={styles.muted}>
-                {`${t({ en: 'Updated', zh: '更新于' })} ${order.updatedAt.slice(0, 16).replace('T', ' ')}`}
+                {`${t({ en: 'Updated', zh: '更新于' })} ${localMonthDayTime(order.updatedAt, language)}`}
                 {summary.test ? ` · ${t({ en: 'test order, no real money', zh: '测试订单，不动真钱' })}` : ''}
               </Text>
             </TouchableOpacity>

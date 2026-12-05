@@ -32,7 +32,7 @@ export function AgentTierChoice(props: {
             <TouchableOpacity
               key={choice}
               accessibilityRole="radio"
-              accessibilityState={{ selected: on }}
+              accessibilityState={{ selected: on, checked: on }}
               onPress={() => setPicked(choice === props.current ? null : choice)}
               style={[styles.choice, choice === props.current ? styles.choiceCurrent : null, on ? styles.choiceOn : null]}
               testID={`${props.testID}-${choice}`}

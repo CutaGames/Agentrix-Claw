@@ -47,7 +47,7 @@ export function AppearanceScreen() {
               style={[styles.option, selected && styles.optionSelected]}
               onPress={() => changeAppearance({ ...appearance, mode })}
               accessibilityRole="radio"
-              accessibilityState={{ selected }}
+              accessibilityState={{ selected, checked: selected }}
               accessibilityLabel={t(APPEARANCE_MODE_LABELS[mode])}
               testID={`appearance-mode-${mode}`}
             >
@@ -70,7 +70,7 @@ export function AppearanceScreen() {
                   style={[styles.option, selected && styles.optionSelected]}
                   onPress={() => changeAppearance({ ...appearance, accent })}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ selected, checked: selected }}
                   accessibilityLabel={t(ACCENT_LABELS[accent])}
                   testID={`appearance-accent-${accent}`}
                 >

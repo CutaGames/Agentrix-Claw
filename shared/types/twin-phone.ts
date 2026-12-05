@@ -125,6 +125,8 @@ export const TWIN_PHONE_LIMITS_V1 = {
   /** A number is proved with a code the provider sends to it: valid at least this long, tried at most `numberCodeAttemptsMax` times. */
   numberCodeWindowSeconds: 600,
   numberCodeAttemptsMax: 5,
+  /** R13 phone fix: with a provider that sends real SMS, one code per owner and number per window, at most this many per owner a day. */
+  numberCodeSendsPerOwnerDailyMax: 5,
   /** An approved or dialing call that no event moved this long is closed as failed; an in-progress one after `inProgressStaleSeconds`. */
   dialStaleSeconds: 600,
   inProgressStaleSeconds: 7200,
@@ -230,6 +232,16 @@ export const TWIN_PHONE_ERROR_CODES_V1 = {
   retryLater: 'TWIN_PHONE_RETRY_LATER',
   /** L9.2 batch 16: the chosen voice cannot be used right now (`reasonCode` says why); nothing was stored. */
   voiceUnavailable: 'TWIN_PHONE_VOICE_UNAVAILABLE',
+  /** R13 phone: what the phone provider said when it refused a call or a code (also `TwinPhoneReceiptV1.providerErrorCode`). */
+  numberNotVerified: 'TWIN_PHONE_NUMBER_NOT_VERIFIED',
+  regionNotEnabled: 'TWIN_PHONE_REGION_NOT_ENABLED',
+  providerBalance: 'TWIN_PHONE_PROVIDER_BALANCE',
+  numberInvalid: 'TWIN_PHONE_NUMBER_INVALID',
+  providerUnavailable: 'TWIN_PHONE_PROVIDER_UNAVAILABLE',
+  /** R13 phone fix: number codes sent too often (per number, per owner per day, or for the whole platform per day); nothing was sent. */
+  codeSendLimit: 'TWIN_PHONE_CODE_SEND_LIMIT',
+  /** R13 phone fix: the platform's calls for the last 24 hours are used up; nothing was dialled. */
+  platformLimit: 'TWIN_PHONE_PLATFORM_LIMIT',
 } as const;
 
 export interface TwinPhoneNumberInputV1 {
@@ -362,6 +374,8 @@ export interface TwinPhoneReceiptV1 {
   durationSeconds: number | null;
   endReason: TwinPhoneEndReasonV1;
   violations: string[];
+  /** R13 phone: only when the provider refused the call, one of the provider codes of `TWIN_PHONE_ERROR_CODES_V1`. */
+  providerErrorCode?: string;
 }
 
 export interface TwinPhoneCallViewV1 {

@@ -151,8 +151,21 @@ export function needsYouAgentRequestCount(
   kept: Readonly<Record<string, number>>,
   nowMs: number,
 ): number {
+  return needsYouAgentRequestIds(requests, relationships, kept, nowMs).length;
+}
+
+/**
+ * fix7 F-2: the receipt ids of those cards, so only their own notices are left out of the 通知 count (a decided request's
+ * notice, still unread, counts there like any other unread notice).
+ */
+export function needsYouAgentRequestIds(
+  requests: readonly AgentCollaborationRequestViewV0[],
+  relationships: readonly AgentCollaborationRelationshipViewV0[],
+  kept: Readonly<Record<string, number>>,
+  nowMs: number,
+): string[] {
   const undecided = undecidedAgentRequests(requests, relationships, kept);
-  return buildNeedsYou({ approvals: null, requests: undecided, followUps: null, goals: null, matters: null }, nowMs).length;
+  return buildNeedsYou({ approvals: null, requests: undecided, followUps: null, goals: null, matters: null }, nowMs).map((card) => card.id);
 }
 
 export function needsYouCounts(cards: readonly NeedsYouCardV0[]): Partial<Record<NeedsYouKindV0, number>> {
@@ -212,6 +225,24 @@ export function needsYouNewLine(parts: NeedsYouCountPartsV1 | null, lang: Lang, 
  */
 export function needsYouNoticesRowCount(parts: Pick<NeedsYouCountPartsV1, 'notices'> | null, unreadAll: number): number {
   return parts ? parts.notices : unreadAll;
+}
+
+/**
+ * fix7 F-2: the 通知 page counts every unread notice (`unreadAll`); the 通知 row leaves out only the notices of things
+ * 需要你 lists (needsYouCountParts). The difference is those notices, said on the page so the two numbers add up:
+ * page = row + this. 0 before the parts are worked out, or when they are for a different list.
+ */
+export function notificationsListedOnNeedsYou(parts: Pick<NeedsYouCountPartsV1, 'notices'> | null, unreadAll: number): number {
+  if (!parts) return 0;
+  return Math.max(0, unreadAll - parts.notices);
+}
+
+export function notificationsUnreadLine(unread: number, listed: number): { zh: string; en: string } {
+  if (listed <= 0 || listed > unread) return { zh: `${unread} 条未读`, en: `${unread} unread` };
+  return {
+    zh: `${unread} 条未读，其中 ${listed} 条说的是「需要你」里列着的事`,
+    en: `${unread} unread, ${listed} of them about things listed on Needs you`,
+  };
 }
 
 /** The line on top of 需要你: the decision cards, then what else is new (needsYouNewLine). */

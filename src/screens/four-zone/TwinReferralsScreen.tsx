@@ -624,7 +624,7 @@ export function TwinReferralsScreen() {
                               key={value}
                               onPress={() => setPreset(value)}
                               accessibilityRole="radio"
-                              accessibilityState={{ selected: preset === value }}
+                              accessibilityState={{ selected: preset === value, checked: preset === value }}
                               testID={`referral-older-tier-${value}`}
                             >
                               <Text style={[styles.pill, preset === value ? styles.pillOn : null]}>{t(words)}</Text>
