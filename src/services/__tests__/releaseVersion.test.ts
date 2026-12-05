@@ -1,8 +1,11 @@
 /**
  * Release version guard (I-014 / E36, REQ-mobile-014, REQ-release-025).
  *
- * The next phone release is 1.5.0 / versionCode 11 (C-121 formal package, download page and TestFlight;
- * owner 12-05 E317). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones.
+ * The next phone release is 1.5.0 / versionCode 13 (C-121 formal package, download page and TestFlight;
+ * owner 12-05 E317, E318). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones, and
+ * 1.4.6 / 11 and 1.4.7 / 12 by the formal builds 549 (11-11) and 550 (11-15) handed to the owner from
+ * another branch line (aapt read on previews/mobile, 12-05); a first 1.5.0 / 11 (Claw run 47483695052,
+ * on the download page 12-05 05:53Z) is replaced by 13.
  * Earlier numbers taken: 1.4.1 / 6 (preview), 1.4.2 / 7
  * (formal-signing check build 545), 1.4.3 / 8 (owner test build 546, not on the
  * download page), 1.4.4 / 9 (L9 package 3 preview already handed to the owner).
@@ -25,7 +28,7 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const expo = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8')).expo;
 const gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
 
-const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 describe('release version', () => {
   it('我的 → 设置与隐私 shows the app\'s own version, not a fixed string (owner checklist step 1)', () => {
