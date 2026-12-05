@@ -233,6 +233,41 @@ export interface DeviceAssetViewV1 extends DeviceAssetSummaryV1 {
    * `DEVICE_ASSET_RECORD_V1_ENABLED` is on and its table is there; otherwise the key is not in the answer at all.
    */
   deviceRecord?: DeviceAssetRecordSummaryV1 | null;
+  /**
+   * Machine economy stage 1: a reference value for a graphics card or a computer with one, `null` when the item matches
+   * nothing in the GPU catalog. Only while `MACHINE_ASSET_REFERENCE_V1_ENABLED` is on; otherwise the key is not in the
+   * answer at all. It never changes `estimate`: "use this figure" only fills the edit box. Older clients refuse an unknown
+   * key, so the switch goes on only after the mobile and desktop builds with this decoder are out.
+   */
+  referenceValue?: DeviceAssetReferenceValueV1 | null;
+}
+/**
+ * `platform_resale`: median of at least 3 platform resale prices and asking prices of the same model.
+ * `insufficient`: 1 or 2 of them, no figure; or none and no suggested retail price. `depreciation`: none, so the launch
+ * suggested retail price with yearly depreciation (USD).
+ */
+export const DEVICE_ASSET_REFERENCE_BASES_V1 = ['platform_resale', 'insufficient', 'depreciation'] as const;
+export type DeviceAssetReferenceBasisV1 = (typeof DEVICE_ASSET_REFERENCE_BASES_V1)[number];
+export const DEVICE_ASSET_REFERENCE_MIN_SAMPLES_V1 = 3;
+export interface DeviceAssetReferenceValueV1 {
+  /** A machine-market GPU catalog id. */
+  gpuModel: string;
+  resale: {
+    basis: DeviceAssetReferenceBasisV1;
+    amount: DeviceAssetMoneyV1 | null;
+    sampleCount: number;
+  };
+  /**
+   * What running an open model on this card saves against paying per token for the default usage, USD cents a month
+   * (negative = costs more); `null` when it cannot be worked out (the model does not fit, no per-token offer).
+   */
+  savings: {
+    modelId: string;
+    monthlyInputMTok: number;
+    monthlyOutputMTok: number;
+    monthlyUsdCents: { low: number; high: number };
+  } | null;
+  computedAt: string;
 }
 export interface DeviceAssetListV1 {
   schemaVersion: 1;
@@ -583,10 +618,39 @@ export function decodeDeviceAssetListV1(body: unknown): DeviceAssetsDecodeResult
     privateFieldsEnabled: S.bool,
   });
 }
+const REFERENCE_SAVINGS_CENTS_MAX = 10_000_000_000;
+const REFERENCE_SIGNED_CENTS: Check = S.int(-REFERENCE_SAVINGS_CENTS_MAX, REFERENCE_SAVINGS_CENTS_MAX);
+const REFERENCE_MTOK: Check = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100_000;
+/** Each basis with its figure: a resale median needs at least 3 samples, too few has no figure, depreciation is in USD. */
+const REFERENCE_VALUE: Check = (value) => {
+  const shape = S.object({
+    gpuModel: S.pattern(/^[a-z0-9][a-z0-9-]{1,47}$/),
+    resale: S.object({ basis: S.oneOf(DEVICE_ASSET_REFERENCE_BASES_V1), amount: S.nullable(MONEY), sampleCount: S.int(0, 1_000_000) }),
+    savings: S.nullable(
+      S.object({
+        modelId: S.pattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/),
+        monthlyInputMTok: REFERENCE_MTOK,
+        monthlyOutputMTok: REFERENCE_MTOK,
+        monthlyUsdCents: S.object({ low: REFERENCE_SIGNED_CENTS, high: REFERENCE_SIGNED_CENTS }),
+      }),
+    ),
+    computedAt: S.isoTime,
+  });
+  if (!shape(value)) return false;
+  const { resale, savings } = value as DeviceAssetReferenceValueV1;
+  if (savings !== null && savings.monthlyUsdCents.low > savings.monthlyUsdCents.high) return false;
+  if (resale.basis === 'platform_resale') return resale.amount !== null && resale.sampleCount >= DEVICE_ASSET_REFERENCE_MIN_SAMPLES_V1;
+  if (resale.basis === 'insufficient') return resale.amount === null && resale.sampleCount < DEVICE_ASSET_REFERENCE_MIN_SAMPLES_V1;
+  return resale.amount !== null && resale.amount.currency === 'USD' && resale.sampleCount === 0;
+};
+
 /** `GET /device-assets/items/:assetRef` and the create, edit and recycle-quote answers. */
 export function decodeDeviceAssetViewV1(body: unknown): DeviceAssetsDecodeResultV1<DeviceAssetViewV1> {
-  // `deviceRecord` (L2) is the one optional key: absent while its switch is off.
-  const decoded = decodeExact<DeviceAssetViewV1>(body, VIEW_KEYS, { deviceRecord: (v) => v === null || DEVICE_ASSET_RECORD_SUMMARY(v) });
+  // `deviceRecord` (L2) and `referenceValue` (machine economy stage 1) are the optional keys: absent while their switches are off.
+  const decoded = decodeExact<DeviceAssetViewV1>(body, VIEW_KEYS, {
+    deviceRecord: (v) => v === null || DEVICE_ASSET_RECORD_SUMMARY(v),
+    referenceValue: (v) => v === null || REFERENCE_VALUE(v),
+  });
   if (decoded.ok === false) return decoded;
   // Private values only travel with `sealed`.
   if ((decoded.value.private !== null) !== (decoded.value.privateState === 'sealed')) return { ok: false, field: 'private' };

@@ -68,6 +68,7 @@ import {
   normalizeMobileV7Route,
 } from './src/navigation/v7/routeContract';
 import { navigationRef as sharedNavigationRef } from './src/navigation/navigationRef';
+import { NAV_F4_PROBE, navF4TouchLogProps } from './src/navigation/navF4Probe';
 import { getStateFromPath as defaultGetStateFromPath } from '@react-navigation/native';
 import { attachLinkingListener } from './src/services/intents/intentBridge';
 import { installDefaultIntentHandlers } from './src/services/intents/defaultIntentHandlers';
@@ -1049,7 +1050,14 @@ export default function App() {
                 onStateChange={isMaestroE2E ? (state) => console.log('[maestro-e2e] route', describeLinkState(state as any)) : undefined}
               >
                 <StatusBar style={themeMode === 'light' ? 'dark' : 'light'} />
-                <AppNavigator />
+                {/* fix8 F-4: a Metro run with EXPO_PUBLIC_NAV_F4_TOUCH_LOG=1 logs every touch that reaches JS; otherwise unchanged. */}
+                {NAV_F4_PROBE.touchLog ? (
+                  <View style={{ flex: 1 }} {...navF4TouchLogProps()}>
+                    <AppNavigator />
+                  </View>
+                ) : (
+                  <AppNavigator />
+                )}
                 {/* Global AXP toast — surfaces +N AXP when earns happen anywhere. */}
                 <AxpToastHost />
 

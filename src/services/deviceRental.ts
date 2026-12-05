@@ -24,6 +24,8 @@ import {
   decodeDeviceRentalOwnOfferListV1,
   decodeDeviceRentalRuleListV1,
   decodeDeviceRentalRuleV1,
+  dedupeDeviceRentalOffersV0,
+  deviceRentalOfferTitleV0,
   validateDeviceCapabilityRuleV0,
   type DeviceCapabilityDeclarationV0,
   type DeviceCapabilityRuleV0,
@@ -236,7 +238,8 @@ export function createMobileDeviceRentalClient(deps: { transport: HttpTransportV
         const items = itemsOf(body);
         if (!items) return null;
         const offers = items.map(decodeDeviceRentalOfferV0);
-        return offers.every((o): o is DeviceRentalOfferV0 => o !== null) ? offers : null;
+        // fix8 N-3: an older server may still send one seller's identical offers more than once.
+        return offers.every((o): o is DeviceRentalOfferV0 => o !== null) ? dedupeDeviceRentalOffersV0(offers) : null;
       }),
     async order(input) {
       if (!DEVICE_RENTAL_OFFER_REF_PATTERN_V0.test(input.offerRef) || !UUID.test(input.buyerAgentAccountId)) return { ok: false, failure: 'invalid' };
@@ -447,6 +450,9 @@ export const RENTAL_TASK_STATUS_COPY: Readonly<Record<string, Copy>> = {
 export function rentalCapabilityLabel(type: string): Copy {
   return type === RENTAL_CAPABILITY_TYPE ? { zh: '本地模型推理', en: 'Local model inference' } : { zh: type, en: type };
 }
+
+/** fix8 N-3: an offer's title (the seller Agent's name and the kind of device), shared with the web. */
+export const rentalOfferTitle = deviceRentalOfferTitleV0;
 
 export function rentalPerDayCopy(n: number): Copy {
   return { zh: `每天最多 ${n} 单`, en: `up to ${n} a day` };

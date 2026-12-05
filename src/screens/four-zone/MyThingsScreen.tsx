@@ -19,6 +19,7 @@ import {
   formatDeviceAssetsMoney,
 } from '../../services/deviceAssets';
 import { DEVICE_ASSETS_QUERY_KEY, mobileDeviceAssetsClient } from '../../services/deviceAssetsRuntime';
+import { myThingsMachineMarketEntry } from '../../services/machineMarket';
 import {
   DEVICE_ASSET_CONDITION_COPY_V1,
   RESALE_CATEGORY_COPY_V1,
@@ -45,6 +46,7 @@ export function MyThingsScreen() {
   const items: DeviceAssetSummaryV1[] = result?.ok === true ? result.value.items : [];
   const open = items.filter((item) => OPEN_STATUSES.indexOf(item.status) >= 0);
   const gone = items.filter((item) => OPEN_STATUSES.indexOf(item.status) < 0);
+  const marketEntry = myThingsMachineMarketEntry();
 
   const row = (item: DeviceAssetSummaryV1) => {
     const worth = formatDeviceAssetsMoney(item.estimate);
@@ -123,6 +125,12 @@ export function MyThingsScreen() {
         </>
       ) : null}
 
+      {marketEntry ? (
+        <TouchableOpacity style={styles.row} onPress={() => navigation.navigate(marketEntry.route)} accessibilityRole="button" accessibilityHint={t(marketEntry.hint)} testID="my-things-machine-market">
+          <Text style={styles.rowLabel}>{t(marketEntry.label)}</Text>
+          <Text style={styles.chevron}>›</Text>
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity
         style={styles.row}
         onPress={() => navigation.navigate('DisclosureCards')}

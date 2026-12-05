@@ -3,7 +3,7 @@
     "name": "Agentrix",
     "slug": "agentrix-mobile",
     "scheme": "agentrix",
-    "version": "1.4.5",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./Agentrix Logo/agentrix_app_icon_1024.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.agentrix.claw",
-      "buildNumber": "10",
+      "buildNumber": "13",
       "infoPlist": {
         "CFBundleDisplayName": "Agentrix",
         "CFBundleDevelopmentRegion": "zh-Hans",
@@ -60,7 +60,7 @@
       }
     },
     "android": {
-      "versionCode": 10,
+      "versionCode": 13,
       "adaptiveIcon": {
         "foregroundImage": "./Agentrix Logo/agentrix_app_icon_1024.png",
         "backgroundColor": "#000000"
@@ -108,7 +108,7 @@
       "en": "./locales/en.json"
     },
     "newArchEnabled": true,
-    "runtimeVersion": "1.4.5",
+    "runtimeVersion": "1.5.0",
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
@@ -166,7 +166,8 @@
       [
         "react-native-nfc-manager",
         {
-          "nfcPermission": "Agentrix uses NFC to read Soul Core security cards, redeem blind box cards, and pair toy devices."
+          "nfcPermission": "Agentrix uses NFC to read Soul Core security cards, redeem blind box cards, and pair toy devices.",
+          "includeNdefEntitlement": false
         }
       ],
       "./plugins/withSoulCoreNfcAndroid",

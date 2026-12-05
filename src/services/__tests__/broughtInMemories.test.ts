@@ -106,7 +106,8 @@ describe('the switch', () => {
     expect(importScreen).toContain("navigation.navigate('MemoryManagement', MEMORY_BROUGHT_IN_ENABLED ? { tab: 'brought' } : undefined)");
     expect(importScreen).toContain('记忆中心里是你手动加的偏好和知识库。在这里带进来的内容，到网页「带入与备份」里看、看回执、撤回。');
     // Staging trial builds only.
-    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_MEMORY_BROUGHT_IN: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}");
+    // fix8 (12-05, owner-decisions 10): the film build carries it too.
+    expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_MEMORY_BROUGHT_IN: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}");
   });
 });
 

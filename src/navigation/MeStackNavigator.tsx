@@ -63,9 +63,13 @@ import { ThingDetailScreen } from '../screens/four-zone/ThingDetailScreen';
 import { DisclosureCardsScreen } from '../screens/four-zone/DisclosureCardsScreen';
 import { WantedScreen } from '../screens/four-zone/WantedScreen';
 import { DEVICE_ASSETS_MOBILE_ENABLED } from '../services/deviceAssets';
+import { MachineMarketScreen } from '../screens/four-zone/MachineMarketScreen';
+import { MachineOfferScreen } from '../screens/four-zone/MachineOfferScreen';
+import { MACHINE_MARKET_COPY, MACHINE_MARKET_MOBILE_ENABLED } from '../services/machineMarket';
 import { accountOnlyLayout } from './accountOnly';
 import { TwinPageBack } from './four-zone/TwinPageBack';
 import { jsBackScreenOptions } from './JsHeaderBack';
+import { navF4StackOverrides } from './navF4Probe';
 import { navZone, type NavLabel } from './navCatalog';
 
 const Stack = createNativeStackNavigator<MeStackParamList>();
@@ -103,6 +107,8 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
         // C-103 #3: on iOS every pushed page goes back with a JS goBack, else to 我的 (jsBack.ts); Android keeps the native back.
         // A5-26: the home is the stack's first page (MyHome in the four-zone build, Profile where the stack is mounted bare).
         ...jsBackScreenOptions(Platform.OS, navigation, route.name, { fallback: initialRouteName ?? 'Profile', label: t({ en: 'Back', zh: '返回' }), color: colors.textPrimary }),
+        // fix8 F-4: nothing unless a Metro run sets EXPO_PUBLIC_NAV_F4_* (navF4Probe.ts).
+        ...navF4StackOverrides(),
       })}
     >
       <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t({ en: 'Me', zh: '我的' }) }} />
@@ -118,6 +124,13 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
           <Stack.Screen name="ThingDetail" component={ThingDetailScreen} options={{ title: t({ en: 'Thing', zh: '这件东西' }) }} />
           <Stack.Screen name="DisclosureCards" component={DisclosureCardsScreen} options={{ title: t({ en: 'Places and times', zh: '地点和时间' }) }} />
           <Stack.Screen name="Wanted" component={WantedScreen} options={{ title: t({ en: "I'm looking for", zh: '我在找' }) }} />
+        </>
+      ) : null}
+      {/* Machine economy stage 1: registered only in builds with EXPO_PUBLIC_MACHINE_MARKET_ENABLED=1 (machineMarket.ts). */}
+      {MACHINE_MARKET_MOBILE_ENABLED ? (
+        <>
+          <Stack.Screen name="MachineMarket" component={MachineMarketScreen} options={{ title: t(MACHINE_MARKET_COPY.marketTitle) }} />
+          <Stack.Screen name="MachineOffer" component={MachineOfferScreen} options={{ title: t(MACHINE_MARKET_COPY.offerTitle) }} />
         </>
       ) : null}
       {/* C-94 #4 ①: its own JS back is now the stack's (screenOptions, C-103 #3), testID my-import-back kept. */}

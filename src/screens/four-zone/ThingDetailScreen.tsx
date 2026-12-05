@@ -6,8 +6,9 @@
  * fields are never shown on the phone: only whether they are kept encrypted.
  */
 import React from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -20,18 +21,27 @@ import {
   DEVICE_ASSETS_STATUS_COPY,
   deviceAssetsListingFor,
   formatDeviceAssetsMoney,
+  type DeviceAssetsMobileFailure,
 } from '../../services/deviceAssets';
 import { DEVICE_ASSETS_QUERY_KEY, mobileDeviceAssetsClient } from '../../services/deviceAssetsRuntime';
+import { MACHINE_REFERENCE_COPY, machineEstimateCurrencyOf, machineEstimateOf, machineReferenceEstimateFill, machineReferenceLines, machineReferenceOf } from '../../services/machineMarket';
 import { DEVICE_ASSET_CONDITION_COPY_V1, RESALE_CATEGORY_COPY_V1, deviceAssetWarrantyEndsSoonV1 } from '../../../shared/types/device-assets';
 
 type Copy = { zh: string; en: string };
 
 export function ThingDetailScreen({ route }: { route?: { params?: { assetRef?: string } } }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const signedIn = useAuthStore((state) => !!state.token);
   const client = React.useMemo(() => mobileDeviceAssetsClient(), []);
   const assetRef = typeof route?.params?.assetRef === 'string' ? route.params.assetRef : '';
+  const zh = language !== 'en';
+  const navigation = useNavigation<any>();
+  const queryClient = useQueryClient();
+  const [estimateText, setEstimateText] = React.useState('');
+  const [chosenCurrency, setEstimateCurrency] = React.useState<'SGD' | 'USD' | null>(null);
+  const [estimateNote, setEstimateNote] = React.useState<'saved' | 'invalid' | DeviceAssetsMobileFailure | null>(null);
+  const [saving, setSaving] = React.useState(false);
   const thing = useQuery({
     queryKey: [...DEVICE_ASSETS_QUERY_KEY, 'thing', assetRef],
     queryFn: () => client.getThing(assetRef),
@@ -51,6 +61,25 @@ export function ThingDetailScreen({ route }: { route?: { params?: { assetRef?: s
   // Selling closed on the server (404) or unreadable: no listing section at all.
   const listing = view && listings.data?.ok === true ? deviceAssetsListingFor(listings.data.value.items, view.assetRef) : null;
   const sellingOpen = listings.data?.ok === true;
+  // Machine economy stage 1: the reference value card, only with the phone switch on and the server sending it.
+  const reference = view ? machineReferenceOf(view) : null;
+  const estimateCurrency = machineEstimateCurrencyOf(chosenCurrency, view?.estimate);
+  const saveEstimate = async (ref: string) => {
+    const estimate = machineEstimateOf(estimateText, estimateCurrency);
+    if (!estimate) {
+      setEstimateNote('invalid');
+      return;
+    }
+    setSaving(true);
+    const saved = await client.setEstimate(ref, estimate);
+    setSaving(false);
+    if (saved.ok === false) {
+      setEstimateNote(saved.failure);
+      return;
+    }
+    setEstimateNote('saved');
+    void queryClient.invalidateQueries({ queryKey: DEVICE_ASSETS_QUERY_KEY });
+  };
   const line = (label: Copy, value: string | null, testID?: string) =>
     value ? (
       <Text style={styles.line} testID={testID}>
@@ -120,6 +149,66 @@ export function ThingDetailScreen({ route }: { route?: { params?: { assetRef?: s
             <Text style={styles.muted}>{t({ zh: '想卖这件：在「加一件」里拍照加，或者到网页上点「我想卖」。', en: 'To sell it, photograph it in "Add a thing", or press "I want to sell" on the web.' })}</Text>
           ) : null}
 
+          {reference ? (
+            <>
+              <Text style={styles.section}>{t(MACHINE_REFERENCE_COPY.title)}</Text>
+              <View style={styles.block} testID="thing-detail-reference">
+                {(() => {
+                  const lines = machineReferenceLines(reference, zh);
+                  const fill = machineReferenceEstimateFill(reference);
+                  return (
+                    <>
+                      {line(MACHINE_REFERENCE_COPY.card, lines.gpu)}
+                      <Text style={styles.line}>{lines.resale}</Text>
+                      {lines.savings ? <Text style={styles.line}>{lines.savings}</Text> : null}
+                      <Text style={styles.muted}>{t(MACHINE_REFERENCE_COPY.explain)}</Text>
+                      {fill ? (
+                        <TouchableOpacity
+                          style={styles.linkButton}
+                          onPress={() => {
+                            // Only fills the box; nothing is saved until "Save".
+                            setEstimateText(fill.text);
+                            setEstimateCurrency(fill.currency);
+                            setEstimateNote(null);
+                          }}
+                          accessibilityRole="button"
+                          testID="thing-detail-reference-use"
+                        >
+                          <Text style={styles.linkText}>{t(MACHINE_REFERENCE_COPY.use)}</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <Text style={styles.label}>{`${t(MACHINE_REFERENCE_COPY.box)}（${estimateCurrency === 'SGD' ? t({ zh: '新元', en: 'S$' }) : t({ zh: '美元', en: 'US$' })}）`}</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={estimateText}
+                        onChangeText={(text) => {
+                          setEstimateText(text);
+                          setEstimateNote(null);
+                        }}
+                        keyboardType="decimal-pad"
+                        accessibilityLabel={t(MACHINE_REFERENCE_COPY.box)}
+                        testID="thing-detail-estimate-input"
+                      />
+                      {estimateNote ? <Text style={estimateNote === 'saved' ? styles.muted : styles.warn}>{estimateNote === 'saved' ? t(MACHINE_REFERENCE_COPY.saved) : estimateNote === 'invalid' ? t(MACHINE_REFERENCE_COPY.invalid) : t(DEVICE_ASSETS_MOBILE_FAILURE_COPY[estimateNote])}</Text> : null}
+                      <TouchableOpacity
+                        style={styles.linkButton}
+                        onPress={() => void saveEstimate(view.assetRef)}
+                        disabled={saving}
+                        accessibilityRole="button"
+                        testID="thing-detail-estimate-save"
+                      >
+                        <Text style={styles.linkText}>{t(MACHINE_REFERENCE_COPY.save)}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.linkButton} onPress={() => navigation.navigate('MachineMarket')} accessibilityRole="button" testID="thing-detail-reference-market">
+                        <Text style={styles.linkText}>{t(MACHINE_REFERENCE_COPY.more)}</Text>
+                      </TouchableOpacity>
+                    </>
+                  );
+                })()}
+              </View>
+            </>
+          ) : null}
+
           <TouchableOpacity
             style={styles.row}
             onPress={() => open(`/console/assets/${encodeURIComponent(view.assetRef)}`)}
@@ -151,6 +240,7 @@ const makeStyles = (c: Palette) =>
     warn: { color: c.warning, fontSize: 13, fontWeight: '700' },
     linkButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
     linkText: { color: c.accent, fontSize: 13, fontWeight: '800' },
+    input: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.input, color: c.textPrimary, paddingHorizontal: 12, fontSize: 15 },
     row: {
       minHeight: 52,
       backgroundColor: c.bgCard,

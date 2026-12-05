@@ -28,6 +28,11 @@ export async function deviceKeyStepUpDeps(prompt: string): Promise<(DeviceKeySte
   };
 }
 
+/** fix8 N-9: true when this build and this binary have the phone key module, so 我的 → 设备 can register one. */
+export function thisPhoneCanHoldDeviceKey(): boolean {
+  return phoneDeviceKeyNative() !== null;
+}
+
 /** True when this build has the phone key and this phone registered one (no prompt, no network). */
 export async function thisPhoneHasDeviceKey(): Promise<boolean> {
   if (!phoneDeviceKeyNative()) return false;

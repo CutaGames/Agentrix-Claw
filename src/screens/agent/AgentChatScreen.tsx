@@ -81,6 +81,9 @@ import { AutomationProposalCard } from '../../components/AutomationProposalCard'
 import { collectAutomationProposal } from '../../services/automationProposal';
 import { readChatRiskLabels, withTurnRiskLabels, type ChatRiskLabels as ChatRiskLabelsData } from '../../services/chatRiskLabels';
 import { ChatRiskLabels } from '../../components/ChatRiskLabels';
+import { MachineCompareCard } from '../../components/agent/MachineCompareCard';
+import { MACHINE_MARKET_MOBILE_ENABLED, readMachineCompareMeta, withMachineCompareCard } from '../../services/machineMarket';
+import type { MachineCompareCardV1 } from '../../../shared/types/machine-market';
 import { GLOBAL_PTT_ENABLED } from '../../services/pushToTalk';
 import { chatFailureText } from '../../../shared/types/chat-failure-text';
 import type { AutomationProposalV0 } from '../../../shared/types/agent-automation';
@@ -255,6 +258,8 @@ interface Message {
   automationProposals?: AutomationProposalV0[];
   /** L8 1b A3 / A4：服务端 meta 里的「已隐去 N 条」和「已锁定 / 已收紧」。 */
   riskLabels?: ChatRiskLabelsData;
+  /** Machine economy stage 1: the compare card after `machine_market_compare` (meta `machine_compare`). */
+  machineCompare?: MachineCompareCardV1;
 }
 
 function formatAttachmentSize(size?: number | null) {
@@ -1062,6 +1067,7 @@ export function AgentChatScreen() {
   const streamChunkBufferRef = useRef<Map<string, string[]>>(new Map());
   // 「已隐去 N 条」 that came before this turn's bubble was in the list (handleChatRiskMeta).
   const pendingRiskLabelsRef = useRef<{ turnId: string; labels: ChatRiskLabelsData } | null>(null);
+  const pendingMachineCompareRef = useRef<{ turnId: string; card: MachineCompareCardV1 } | null>(null);
   const streamChunkFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleSendRef = useRef<(overrideText?: string | any, overrideAttachments?: UploadedChatAttachment[]) => Promise<void>>(async () => {});
   /** The next handleSend carries something the owner said (voice-first builds): its reply is read aloud. Taken by that send. */
@@ -1478,13 +1484,16 @@ export function AgentChatScreen() {
     if (entries.length === 0) return;
 
     setMessages((prev) => {
-      const updated = prev.map((m) => {
+      const flushed = prev.map((m) => {
         const chunks = entries.find(([id]) => id === m.id)?.[1];
         if (!chunks?.length) return m;
         return { ...m, content: m.content + chunks.join('') };
       });
       // Labels that came before this turn's bubble was in the list go on now. Merging is idempotent, so a replayed
       // updater (StrictMode / concurrent render) puts them on again; the effect below clears them once committed.
+      // Machine economy stage 1: a compare card that came before this turn's bubble goes on the same way.
+      const card = pendingMachineCompareRef.current;
+      const updated = card ? withMachineCompareCard(flushed, card.turnId, card.card).messages : flushed;
       const pending = pendingRiskLabelsRef.current;
       if (!pending) return updated;
       return withTurnRiskLabels(updated, pending.turnId, pending.labels).messages;
@@ -1495,6 +1504,11 @@ export function AgentChatScreen() {
   useEffect(() => {
     const pending = pendingRiskLabelsRef.current;
     if (pending && messages.some((m) => m.id === pending.turnId && m.role === 'assistant')) pendingRiskLabelsRef.current = null;
+  }, [messages]);
+  // The same for a held compare card (machine economy stage 1).
+  useEffect(() => {
+    const card = pendingMachineCompareRef.current;
+    if (card && messages.some((m) => m.id === card.turnId && m.role === 'assistant')) pendingMachineCompareRef.current = null;
   }, [messages]);
 
   useEffect(() => () => {
@@ -1572,6 +1586,18 @@ export function AgentChatScreen() {
         const held = pendingRiskLabelsRef.current?.turnId === turnId ? pendingRiskLabelsRef.current.labels : {};
         pendingRiskLabelsRef.current = { turnId, labels: { ...held, ...labels } };
       }
+      return result.messages;
+    });
+  }, []);
+  // Machine economy stage 1: the `machine_compare` card goes on this turn's bubble; the decoder (and the phone switch) decide.
+  const handleMachineCompareMeta = useCallback((meta: unknown) => {
+    const card = readMachineCompareMeta(meta);
+    if (!card) return;
+    const turnId = activeAssistantMessageIdRef.current;
+    if (!turnId) return;
+    setMessages((prev) => {
+      const result = withMachineCompareCard(prev, turnId, card);
+      if (!result.attached) pendingMachineCompareRef.current = { turnId, card };
       return result.messages;
     });
   }, []);
@@ -2576,6 +2602,7 @@ export function AgentChatScreen() {
             onEvent: handleStructuredStreamEvent,
             onMeta: (meta) => {
               handleChatRiskMeta(meta);
+              handleMachineCompareMeta(meta);
               if (meta.resolvedModelLabel) setResolvedModelLabel(meta.resolvedModelLabel);
             },
             onChunk: (chunk) => {
@@ -2650,7 +2677,10 @@ export function AgentChatScreen() {
               sessionId: sessionIdRef.current,
               context: buildCompanionChatContext('mobile'),
               onEvent: handleStructuredStreamEvent,
-              onMeta: handleChatRiskMeta,
+              onMeta: (meta) => {
+                handleChatRiskMeta(meta);
+                handleMachineCompareMeta(meta);
+              },
               onChunk: (chunk) => {
                 streamSucceeded = true;
                 resetVoicePhaseAfterResponse();
@@ -3055,6 +3085,11 @@ export function AgentChatScreen() {
           </View>
         ) : null}
         {item.riskLabels ? <ChatRiskLabels labels={item.riskLabels} testID={`chat-risk-labels-${item.id}`} /> : null}
+        {MACHINE_MARKET_MOBILE_ENABLED && item.machineCompare ? (
+          <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
+            <MachineCompareCard card={item.machineCompare} testID={`chat-machine-compare-${item.id}`} />
+          </View>
+        ) : null}
         {item.spendApprovals && item.spendApprovals.length > 0 ? (
           <View style={{ paddingHorizontal: 12, paddingBottom: 6, gap: 8 }}>
             {item.spendApprovals.map((approval) => (

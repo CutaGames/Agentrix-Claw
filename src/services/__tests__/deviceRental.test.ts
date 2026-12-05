@@ -12,6 +12,7 @@ import {
   deviceRentalMobileEnabled,
   rentalFailureOf,
   rentalOrderMaxLine,
+  rentalOfferTitle,
   rentalReceiptLines,
   rentalRuleFromDraft,
 } from '../deviceRental';
@@ -30,6 +31,26 @@ const res = (status: number, body: unknown): HttpResponseV1 => ({ status, header
 const job = { schemaVersion: 0, jobRef: JOB, offerRef: OFFER, role: 'buyer', capabilityType: 'llm.generate.v1', unit: 'job', priceCentsPerUnit: 25, maxUnits: 2, maxAmountCents: 50, status: 'pending', escrowState: 'held', unitsUsed: null, amountCents: null, resultDigest: null, output: null, createdAt: '2026-12-03T00:00:00.000Z', finishedAt: null };
 
 describe('deviceRental (T-24)', () => {
+  it("fix8 N-3: offers are titled with the seller Agent's name and the device kind, never the Agent id; duplicates are listed once", async () => {
+    expect(rentalOfferTitle({ sellerAgentName: '小美的 Agent', deviceKind: 'desktop' })).toEqual({ zh: '小美的 Agent 的电脑', en: "小美的 Agent's computer" });
+    expect(rentalOfferTitle({ deviceKind: 'mobile' }).zh).toBe('别人的手机');
+    expect(rentalOfferTitle({}).zh).toBe('别人的设备');
+    // fix8 review M1: the screen passes the whole offer, so two sellers with the same name differ by the last 4 of the Agent id.
+    expect(rentalOfferTitle({ sellerAgentName: '小美的 Agent', deviceKind: 'desktop', sellerAgentId: 'AGT-1-aaaaa1b2' }).zh).toBe('小美的 Agent 的电脑 · …a1b2');
+    expect(rentalOfferTitle({ sellerAgentName: '小美的 Agent', deviceKind: 'desktop', sellerAgentId: 'AGT-2-bbbbc3d4' }).zh).toBe('小美的 Agent 的电脑 · …c3d4');
+    const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'DeviceRentalScreen.tsx'), 'utf8');
+    expect(screen).toContain('${t(rentalOfferTitle(offer))} · ${t(DEVICE_RENTAL_COPY.priceLine)}');
+    expect(screen).not.toContain('${offer.sellerAgentId} ·');
+
+    const offer = (ref: string, extra: Record<string, unknown> = {}) => ({
+      schemaVersion: 0, offerRef: ref, sellerAgentId: 'AGT-seller-1', capabilityType: 'llm.generate.v1', unit: 'job', priceCentsPerUnit: 25,
+      limits: { maxOutputTokens: 1024 }, verification: 'none', assurance: 'device_key', reputation: { completedJobs: 3, completionRateBps: 10000, disputes: 0 }, availableNow: true, ...extra,
+    });
+    const { client } = deps([res(200, { items: [offer(OFFER), offer(`dro_${'4'.repeat(32)}`), offer(`dro_${'5'.repeat(32)}`, { priceCentsPerUnit: 30 })] })]);
+    const listed = await client.offers();
+    expect(listed.ok === true ? listed.value.map((o) => o.offerRef) : null).toEqual([OFFER, `dro_${'5'.repeat(32)}`]);
+  });
+
   it('is off unless the build value is exactly 1', () => {
     expect(deviceRentalMobileEnabled('1')).toBe(true);
     for (const v of [undefined, '0', 'true', '']) expect(deviceRentalMobileEnabled(v)).toBe(false);

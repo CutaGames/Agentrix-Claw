@@ -24,6 +24,7 @@ import { GlobalScanScreen } from '../screens/scan/GlobalScanScreen';
 import { ZoneUnavailableScreen } from '../screens/four-zone/ZoneUnavailableScreen';
 import { SoulBirthHost } from '../components/onboarding/SoulBirthHost';
 import { sheetPageLayout } from '../components/ScreenShell';
+import { navF4StackOverrides } from './navF4Probe';
 import { useI18n } from '../stores/i18nStore';
 import { useTheme } from '../theme/useTheme';
 
@@ -110,7 +111,7 @@ export function RootNavigator() {
             <Root.Screen
               name="Inbox"
               component={InboxScreen}
-              options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+              options={{ presentation: 'modal', animation: 'slide_from_bottom', ...navF4StackOverrides() }}
               // M-01: on Android this page covers the whole display and its title sat under the status bar.
               layout={sheetPageLayout}
             />

@@ -9,6 +9,7 @@
 import { API_BASE } from '../config/env';
 import { AgentrixStreamParser, type StreamEvent } from '../../shared/stream-parser';
 import { isChatLabelMetaKind } from './chatRiskLabels';
+import { MACHINE_MARKET_MOBILE_ENABLED, isMachineCompareMetaKind } from './machineMarket';
 
 type DoneReason = Extract<StreamEvent, { type: 'done' }>['reason'];
 
@@ -102,6 +103,8 @@ function createStreamConsumer(callbacks: StreamCallbacks) {
     // release-1203 gaps (T-20): the two label metas (「已隐去 N 条」, 「已锁定 / 已收紧」) come as structured lines.
     onStructuredMeta: (meta) => {
       if (isChatLabelMetaKind(meta)) callbacks.onMeta?.(meta as { resolvedModel?: string; resolvedModelLabel?: string });
+      // Machine economy stage 1: the compare card after `machine_market_compare`, handed on only with the phone switch on.
+      else if (MACHINE_MARKET_MOBILE_ENABLED && isMachineCompareMetaKind(meta)) callbacks.onMeta?.(meta as { resolvedModel?: string; resolvedModelLabel?: string });
     },
   });
 

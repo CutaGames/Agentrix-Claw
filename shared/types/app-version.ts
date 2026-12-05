@@ -12,6 +12,7 @@
  * - 设了 `MOBILE_LATEST_VERSION`，下载地址就只认 `MOBILE_APK_URL`；它没设或不合格时 `apkUrl` 是 `null`，
  *   手机只显示版本号，不会把新版本号配上旧 APK 的地址。
  * - 其余不合格的值退回默认值，不报错。不提供强制更新。
+ * - fix8：同一个接口也带下载页的 macOS 包（`DESKTOP_MAC_*`，见 `AppDesktopMacReleaseV1`）；没配齐时没有这一项，响应和以前一样。
  */
 export const APP_VERSION_ROUTE = 'GET /api/app/version' as const;
 
@@ -29,6 +30,40 @@ export interface AppVersionInfoResponseV1 {
   forceUpdate: false;
   releaseNotes: string;
   releasedAt: string;
+  /** fix8：签名、公证过的 macOS 包。只有两个包都配齐（地址可信、sha256 合格）时才有；没有就是还在测试。 */
+  desktopMac?: AppDesktopMacReleaseV1;
+}
+
+/** 一个 macOS 安装包：地址（https 的 agentrix.top）和它的 SHA-256（64 位小写十六进制）。 */
+export interface AppDesktopInstallerV1 {
+  url: string;
+  sha256: string;
+}
+
+/**
+ * fix8：下载页的 macOS 卡片，从这几个环境变量来（照 `MOBILE_*` 的做法，改 `.env` 重启就行）：
+ * - `DESKTOP_MAC_ARM64_URL`、`DESKTOP_MAC_X64_URL`：Apple 芯片、Intel 两个 dmg 的地址，只收可信下载地址；
+ * - `DESKTOP_MAC_SHA256_ARM64`、`DESKTOP_MAC_SHA256_X64`：两个包的 SHA-256；
+ * - `DESKTOP_MAC_VERSION`：可选，版本号。
+ * 四个必填的少一个、或有一个不合格，整块都不给，页面照旧写「测试中」。
+ */
+export interface AppDesktopMacReleaseV1 {
+  version: string | null;
+  arm64: AppDesktopInstallerV1;
+  x64: AppDesktopInstallerV1;
+}
+
+export const APP_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+function desktopInstallerV1(url: unknown, sha256: unknown): AppDesktopInstallerV1 | null {
+  if (!isTrustedAppDownloadUrlV1(url) || typeof sha256 !== 'string') return null;
+  const sum = sha256.toLowerCase();
+  return APP_SHA256_PATTERN.test(sum) ? { url, sha256: sum } : null;
+}
+
+function desktopMacV1(version: unknown, arm: AppDesktopInstallerV1 | null, x64: AppDesktopInstallerV1 | null): AppDesktopMacReleaseV1 | null {
+  if (!arm || !x64) return null;
+  return { version: typeof version === 'string' && APP_VERSION_PATTERN.test(version) ? version : null, arm64: arm, x64 };
 }
 
 /** 一个都没配时返回的值（原来写死在 `app.controller.ts` 里的那组）。 */
@@ -62,6 +97,11 @@ export function resolveAppVersionInfoV1(get: (key: string) => string | undefined
   let apkUrl: string | null;
   if (url !== undefined) apkUrl = isTrustedAppDownloadUrlV1(url) ? url : null;
   else apkUrl = configuredVersion ? null : d.apkUrl;
+  const mac = desktopMacV1(
+    read('DESKTOP_MAC_VERSION'),
+    desktopInstallerV1(read('DESKTOP_MAC_ARM64_URL'), read('DESKTOP_MAC_SHA256_ARM64')),
+    desktopInstallerV1(read('DESKTOP_MAC_X64_URL'), read('DESKTOP_MAC_SHA256_X64')),
+  );
   return {
     latestVersion: configuredVersion ?? d.latestVersion,
     buildNumber: build && /^[1-9][0-9]{0,8}$/.test(build) ? Number(build) : d.buildNumber,
@@ -70,6 +110,7 @@ export function resolveAppVersionInfoV1(get: (key: string) => string | undefined
     forceUpdate: false,
     releaseNotes: notes ? notes.slice(0, APP_RELEASE_NOTES_MAX) : d.releaseNotes,
     releasedAt: releasedAt && /^\d{4}-\d{2}-\d{2}$/.test(releasedAt) && Number.isFinite(Date.parse(releasedAt)) ? releasedAt : d.releasedAt,
+    ...(mac ? { desktopMac: mac } : {}),
   };
 }
 
@@ -86,7 +127,12 @@ export function decodeAppVersionInfoResponseV1(value: unknown): AppVersionInfoRe
   if (!isRecord(body)) return null;
   if (typeof body.latestVersion !== 'string' || !APP_VERSION_PATTERN.test(body.latestVersion)) return null;
   const d = APP_VERSION_DEFAULTS_V1;
+  // fix8: the macOS pair only when both installers are trusted addresses with a well-formed SHA-256; else left out.
+  const rawMac = isRecord(body.desktopMac) ? body.desktopMac : null;
+  const part = (v: unknown) => (isRecord(v) && typeof v.sha256 === 'string' && APP_SHA256_PATTERN.test(v.sha256) ? desktopInstallerV1(v.url, v.sha256) : null);
+  const mac = rawMac ? desktopMacV1(rawMac.version, part(rawMac.arm64), part(rawMac.x64)) : null;
   return {
+    ...(mac ? { desktopMac: mac } : {}),
     latestVersion: body.latestVersion,
     buildNumber: Number.isInteger(body.buildNumber) && (body.buildNumber as number) > 0 ? (body.buildNumber as number) : d.buildNumber,
     apkUrl: isTrustedAppDownloadUrlV1(body.apkUrl) ? body.apkUrl : null,
