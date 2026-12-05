@@ -548,6 +548,79 @@ export interface DeviceRentalOfferV0 {
   /** 卖方的完成数、完成率（万分比，没有记录时为 null）和争议数，来自护照。 */
   reputation: { completedJobs: number; completionRateBps: number | null; disputes: number };
   availableNow: boolean;
+  /**
+   * fix8 N-3：报价的标题。卖方 Agent 的名字（别人的 Agent 发来请求时已经显示的那个名字），不是主人的账户名、邮箱或编号；
+   * 读不到或不合适（空的、带 `@`、带控制字符）时没有，界面退回 `sellerAgentId`。旧服务端不发，旧客户端不读。
+   */
+  sellerAgentName?: string;
+  /** fix8 N-3：设备是哪一类（电脑、手机……），不是哪一台。 */
+  deviceKind?: DeviceKindV0;
+}
+
+/**
+ * fix8 N-3：能放进报价标题的名字：去掉首尾空白，非空、没有 `@`（不会是邮箱）、没有控制字符和双向控制字符（评审 L1：
+ * 不能把后面的「的电脑」显示颠倒）、不以 `AGT-` 开头（不冒充别的 Agent 编号）、没有连续 7 位以上数字（不像电话号码），
+ * 最多 80 个字符；否则 null。
+ */
+export function deviceRentalOfferNameV0(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim();
+  if (name.length === 0 || name.includes('@') || /^agt-/i.test(name) || /\d{7,}/.test(name)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name)) return null;
+  return name.slice(0, 80);
+}
+
+/** fix8 评审 M1：报价标题后面的唯一后缀，取卖方 Agent 编号的末 4 位（「…a1b2」）；编号读不到（`unknown`）时没有后缀。 */
+function deviceRentalOfferSellerTagV0(sellerAgentId: string | undefined): string {
+  return sellerAgentId && sellerAgentId !== 'unknown' ? ` · …${sellerAgentId.slice(-4)}` : '';
+}
+
+const DEVICE_KIND_TITLE_V0: Readonly<Record<DeviceKindV0, { zh: string; en: string }>> = {
+  desktop: { zh: '电脑', en: 'computer' },
+  mobile: { zh: '手机', en: 'phone' },
+  cloud_sandbox: { zh: '云端沙箱', en: 'cloud sandbox' },
+  wearable: { zh: '穿戴设备', en: 'wearable' },
+  hardware: { zh: '硬件设备', en: 'hardware device' },
+};
+
+/**
+ * fix8 N-3：报价的标题（手机、网页共用）：「<卖方 Agent 的名字> 的电脑 · …a1b2」；服务端没给名字时「别人的电脑 · …a1b2」，
+ * 没给设备类别时「设备」。名字不唯一、卖方自己能改，所以后面带卖方 Agent 编号的末 4 位（评审 M1），两个同名卖方的标题不一样。
+ */
+export function deviceRentalOfferTitleV0(offer: Pick<DeviceRentalOfferV0, 'sellerAgentName' | 'deviceKind'> & { sellerAgentId?: string }): { zh: string; en: string } {
+  const kind = offer.deviceKind ? DEVICE_KIND_TITLE_V0[offer.deviceKind] : { zh: '设备', en: 'device' };
+  const tag = deviceRentalOfferSellerTagV0(offer.sellerAgentId);
+  return offer.sellerAgentName
+    ? { zh: `${offer.sellerAgentName} 的${kind.zh}${tag}`, en: `${offer.sellerAgentName}'s ${kind.en}${tag}` }
+    : { zh: `别人的${kind.zh}${tag}`, en: `Someone else's ${kind.en}${tag}` };
+}
+
+/**
+ * fix8 N-3：同一个卖方 Agent 挂出的、买方看来一模一样的报价（同一种能力、设备类别、单位、价格、单个任务上限、抽查方式）只列一条，
+ * 先留现在能接单的那条，其余照原来的顺序。不同卖方、不同价格、不同设备类别（评审 L3：电脑和手机各留一条）的照旧各列一条；
+ * 卖方 Agent 读不到（`unknown`）的报价不参与去重（评审 L2：不能把不同卖方并成一条）。
+ */
+export function dedupeDeviceRentalOffersV0<T extends DeviceRentalOfferV0>(offers: readonly T[]): T[] {
+  const key = (o: DeviceRentalOfferV0) =>
+    JSON.stringify([o.sellerAgentId, o.capabilityType, o.deviceKind ?? null, o.unit, o.priceCentsPerUnit, o.verification, o.assurance, Object.entries(o.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]);
+  const kept = new Map<string, number>();
+  const out: T[] = [];
+  for (const offer of offers) {
+    if (offer.sellerAgentId === 'unknown') {
+      out.push(offer);
+      continue;
+    }
+    const k = key(offer);
+    const at = kept.get(k);
+    if (at === undefined) {
+      kept.set(k, out.length);
+      out.push(offer);
+    } else if (!out[at].availableNow && offer.availableNow) {
+      out[at] = offer;
+    }
+  }
+  return out;
 }
 
 export interface DeviceRentalReceiptV0 {
@@ -582,7 +655,14 @@ export function decodeDeviceRentalOfferV0(value: unknown): DeviceRentalOfferV0 |
   if (!Number.isInteger(rep.disputes) || (rep.disputes as number) < 0) return null;
   if (rep.completionRateBps !== null && (!Number.isInteger(rep.completionRateBps) || (rep.completionRateBps as number) < 0 || (rep.completionRateBps as number) > 10000)) return null;
   if (typeof value.availableNow !== 'boolean') return null;
-  return value as unknown as DeviceRentalOfferV0;
+  // fix8 N-3: the two optional title fields are kept only when they are fit to show; a bad one is dropped, not the offer.
+  const { sellerAgentName, deviceKind, ...rest } = value;
+  const name = sellerAgentName === undefined ? null : deviceRentalOfferNameV0(sellerAgentName);
+  return {
+    ...(rest as unknown as DeviceRentalOfferV0),
+    ...(name ? { sellerAgentName: name } : {}),
+    ...(isOneOf(deviceKind, DEVICE_KINDS_V0) ? { deviceKind } : {}),
+  };
 }
 
 // ── 6. v0.1：声明的摘要和签名、上报、设备网配置 ───────────────────────────────────────────

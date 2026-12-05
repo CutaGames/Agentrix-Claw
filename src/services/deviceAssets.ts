@@ -24,6 +24,7 @@ import {
   validateDeviceAssetInputV1,
   type DeviceAssetInputV1,
   type DeviceAssetListV1,
+  type DeviceAssetMoneyV1,
   type DeviceAssetStatusV1,
   type DeviceAssetViewV1,
 } from '../../shared/types/device-assets';
@@ -111,6 +112,8 @@ export interface MobileDeviceAssetsClient {
   listThings(query?: { status?: DeviceAssetStatusV1; limit?: number }): Promise<DeviceAssetsMobileResult<DeviceAssetListV1>>;
   getThing(assetRef: string): Promise<DeviceAssetsMobileResult<DeviceAssetViewV1>>;
   addThing(input: DeviceAssetInputV1): Promise<DeviceAssetsMobileResult<DeviceAssetViewV1>>;
+  /** Only the owner's own estimate (`estimateSource` becomes `owner`); `null` clears it. Nothing else is sent. */
+  setEstimate(assetRef: string, estimate: DeviceAssetMoneyV1 | null): Promise<DeviceAssetsMobileResult<DeviceAssetViewV1>>;
   listListings(): Promise<DeviceAssetsMobileResult<ResaleListingOwnerListV1>>;
   createDraft(assetRef: string): Promise<DeviceAssetsMobileResult<ResaleListingOwnerViewV1>>;
   addPhoto(listingRef: string, photo: DeviceAssetsMobilePhoto): Promise<DeviceAssetsMobileResult<ResaleListingOwnerViewV1>>;
@@ -270,6 +273,13 @@ export function createMobileDeviceAssetsClient(deps: {
       const checked = validateDeviceAssetInputV1(input, { mode: 'create' });
       if (checked.ok === false) return fail('invalid_input');
       return call('POST', DEVICE_ASSETS_ITEMS_PATH_V1, fromDecoder(decodeDeviceAssetViewV1), (checked as Extract<typeof checked, { ok: true }>).value);
+    },
+    setEstimate: async (assetRef, estimate) => {
+      if (!enabled) return off;
+      if (typeof assetRef !== 'string' || !DEVICE_ASSET_REF_PATTERN_V1.test(assetRef)) return fail('closed');
+      const checked = validateDeviceAssetInputV1({ estimate }, { mode: 'update' });
+      if (checked.ok === false) return fail('invalid_input');
+      return call('PATCH', deviceAssetPathV1(assetRef), fromDecoder(decodeDeviceAssetViewV1), (checked as Extract<typeof checked, { ok: true }>).value);
     },
     listListings: () => call('GET', RESALE_LISTINGS_PATH_V1, fromDecoder(decodeResaleListingOwnerListV1)),
     createDraft: async (assetRef) => {

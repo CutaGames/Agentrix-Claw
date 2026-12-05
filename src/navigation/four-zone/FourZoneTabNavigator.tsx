@@ -94,6 +94,7 @@ import { tabPageLayout } from '../../components/ScreenShell';
 import { accountOnlyLayout } from '../accountOnly';
 import { TwinPageBack } from './TwinPageBack';
 import { jsBackScreenOptions } from '../JsHeaderBack';
+import { navF4StackOverrides } from '../navF4Probe';
 import { useNeedsYouBadge } from './useNeedsYouBadge';
 import type { TwinBackTo } from './twinBackTo';
 
@@ -169,6 +170,8 @@ function stackOptions(c: ReturnType<typeof useColors>) {
     headerShadowVisible: false,
     // C-80 #4 ③: iOS wrote the previous page's route name (「MyHome」) next to the back arrow of a page opened from a page with no title.
     headerBackButtonDisplayMode: 'minimal',
+    // fix8 F-4: nothing unless a Metro run sets EXPO_PUBLIC_NAV_F4_* (navF4Probe.ts).
+    ...navF4StackOverrides(),
   } as const;
 }
 

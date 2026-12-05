@@ -228,6 +228,21 @@ export function stepUpServerTakesDeviceKey(methods: AuthStepUpMethodsResponseV1 
   return !!key && (key.available === true || ('reason' in key && key.reason === 'no_device_key'));
 }
 
+/**
+ * fix8 N-9 (review M2): offer 去登记这台手机 only when all five hold: the build confirms with a phone key (`onPhone`), the key
+ * module is in this binary (`canHoldKey`), the 我的 → 设备 route is built (`routeBuilt`), the server takes a phone key
+ * (`stepUpServerTakesDeviceKey`) and this phone has none yet. Offering it confirms nothing: tapping it cancels the action.
+ */
+export function canOfferRegisterPhone(input: {
+  onPhone: boolean;
+  canHoldKey: boolean;
+  routeBuilt: boolean;
+  methods: AuthStepUpMethodsResponseV1 | null;
+  phoneHasKey: boolean;
+}): boolean {
+  return input.onPhone && input.canHoldKey && input.routeBuilt && stepUpServerTakesDeviceKey(input.methods) && !input.phoneHasKey;
+}
+
 export const STEP_UP_WEB_ONLY_WHY_COPY: Readonly<Record<StepUpWebOnlyWhyV1, { zh: string; en: string }>> = {
   mail_down: {
     zh: '服务器现在发不了验证码邮件，所以这台手机不能用邮箱验证码确认。',

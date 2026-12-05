@@ -27,6 +27,7 @@ import {
   RENTAL_PAY_CHOICES_V1,
   RENTAL_PAYMENT_STATUS_COPY,
   rentalChargeLine,
+  rentalOfferTitle,
   rentalPaymentLegLine,
   type MobileDeviceRentalClientV1,
   type RentalPayChoiceV1,
@@ -213,7 +214,7 @@ function OrderForm({ offer, agentAccountId, onDone }: { offer: DeviceRentalOffer
   return (
     <View style={styles.form} testID={`device-rental-offer-${offer.offerRef}`}>
       <Text style={styles.item}>
-        {`${offer.sellerAgentId} · ${t(DEVICE_RENTAL_COPY.priceLine)} ${usd(offer.priceCentsPerUnit)} · ${t(DEVICE_RENTAL_COPY.reputation)} ${offer.reputation.completedJobs}`}
+        {`${t(rentalOfferTitle(offer))} · ${t(DEVICE_RENTAL_COPY.priceLine)} ${usd(offer.priceCentsPerUnit)} · ${t(DEVICE_RENTAL_COPY.reputation)} ${offer.reputation.completedJobs}`}
       </Text>
       <Text style={styles.label}>{t(DEVICE_RENTAL_COPY.task)}</Text>
       {/* Review L3: a changed order is another order; its card (if any) no longer fits, so a new one may be asked for. */}

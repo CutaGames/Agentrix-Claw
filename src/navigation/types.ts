@@ -145,6 +145,9 @@ export type MeStackParamList = {
   ThingDetail: { assetRef: string };
   DisclosureCards: undefined;
   Wanted: undefined;
+  /** Machine economy stage 1, behind EXPO_PUBLIC_MACHINE_MARKET_ENABLED (not registered with it off). */
+  MachineMarket: undefined;
+  MachineOffer: { offerRef: string; workload?: import('../../shared/types/machine-market').MachineWorkloadV1 | null };
   /** A9 / M1: connected apps (Composio), behind EXPO_PUBLIC_COMPOSIO_CONNECT. */
   MyConnections: { tab?: string; ref?: string } | undefined;
   /** A6 (IOS-5): 带入与备份 — what bringing memory over is, and the way into the web page that does it. */

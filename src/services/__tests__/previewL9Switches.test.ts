@@ -71,11 +71,13 @@ describe('the four L9 switches in the APK build', () => {
         'AGENT_PASS', 'RELATIONSHIP_BOOK', 'CARD_EXCHANGE', 'SHARE_PAGES', 'INTRODUCTIONS', 'TWIN_PRECHAT', 'TWIN_TELEGRAM', 'TWIN_TELEGRAM_GROUP',
         'TWIN_FAST_PATH_V1_ENABLED', 'ACCOUNT_EXPORT', 'ACCOUNT_EXPORT_BUSINESS_V1', 'DEVICE_ASSETS_ENABLED',
         'MOBILE_GLOBAL_PTT', 'OWNER_FOLLOW_UPS', 'SPEND_BUDGET_CARD',
+        // fix8 (12-05, owner-decisions 10): after the staging device pass.
+        'MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE',
       ].sort(),
     );
     for (const off of ['STAGING_SWITCH', 'PHONE_DEVICE_KEY', 'COMPOSIO_CONNECT', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'AGENT_AUTOMATIONS', 'SPEND_APPROVAL_CARD',
       'AGENT_VAULT_SETUP_V1_ENABLED', 'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES',
-      'TRUST_LADDER', 'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'AGENT_PASS_ISSUE']) {
+      'TRUST_LADDER', 'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'MOBILE_PLAN_DECISION', 'MACHINE_MARKET_ENABLED']) {
       expect([off, valueFor(ENV[`EXPO_PUBLIC_${off}`], film)]).toEqual([off, '']);
     }
     // The guard refuses the left-out ones on this prefix.
@@ -96,7 +98,12 @@ describe('the four L9 switches in the APK build', () => {
       'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES', 'TRUST_LADDER',
       // DEVICE_RENTAL_PAYMENT_ENABLED (rpay lane): staging previews only, like device rental itself (coord, C-121).
       // MOBILE_PLAN_DECISION (gaps lane, T-30): staging only until the DESK-7 decision (coord, F1 merge, C-121).
-      'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'AGENT_PASS_ISSUE', 'MOBILE_PLAN_DECISION'];
+      // AGENT_PASS_ISSUE left this list in fix8 (12-05, owner-decisions 10): the film build carries it now.
+      'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'MOBILE_PLAN_DECISION',
+      // fix8 review L4: the F-4 probe switches (navF4Probe.ts) are for coord's Metro only, never a film build.
+      'NAV_F4_ANIMATION', 'NAV_F4_FREEZE', 'NAV_F4_TOUCH_LOG',
+      // MACHINE_MARKET_ENABLED (me1e, machine economy stage 1): staging previews only until the owner approves the public release (E95).
+      'MACHINE_MARKET_ENABLED'];
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { spawnSync } = require('child_process') as typeof import('child_process');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -115,11 +122,15 @@ describe('the four L9 switches in the APK build', () => {
     };
     const film = 'build/mobile-release-film-1.4.9';
 
-    it('lists and prints every left-out switch, the new phone Pass included', () => {
+    it('lists and prints every left-out switch', () => {
       const loop = /for v in ([A-Z0-9_ ]+); do/.exec(GUARD)?.[1].trim().split(/\s+/) ?? [];
       expect(loop.sort()).toEqual([...MUST_BE_EMPTY].sort());
       const line = GUARD.split(/\r?\n/).find((l) => l.includes('[ci] release-film must be empty:')) ?? '';
       for (const name of MUST_BE_EMPTY) expect(line).toContain(`${name}='\${EXPO_PUBLIC_${name}:-}'`);
+      // fix8: the two film switches added on 12-05 are printed with the film switches, not as must-be-empty.
+      expect(line).not.toContain('AGENT_PASS_ISSUE');
+      const filmLine = GUARD.split(/\r?\n/).find((l) => l.includes('[ci] release-film switches:')) ?? '';
+      for (const name of ['MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE']) expect(filmLine).toContain(`${name}='\${EXPO_PUBLIC_${name}:-}'`);
     });
 
     it('passes a clean film build and one with the film switches on', () => {
@@ -127,15 +138,16 @@ describe('the four L9 switches in the APK build', () => {
       expect(run(film, { EXPO_PUBLIC_MOBILE_M0: '1', EXPO_PUBLIC_AGENT_PASS: '1' }, 'EXPO_PUBLIC_MOBILE_M0=1\n').status).toBe(0);
     });
 
-    it('refuses EXPO_PUBLIC_AGENT_PASS_ISSUE set in the env on the film prefix, and not on a staging preview', () => {
-      const film1 = run(film, { EXPO_PUBLIC_AGENT_PASS_ISSUE: '1' });
+    it('fix8: lets EXPO_PUBLIC_AGENT_PASS_ISSUE and EXPO_PUBLIC_MEMORY_BROUGHT_IN through on the film prefix; still refuses a left-out one', () => {
+      expect(run(film, { EXPO_PUBLIC_AGENT_PASS_ISSUE: '1', EXPO_PUBLIC_MEMORY_BROUGHT_IN: '1' }).status).toBe(0);
+      const film1 = run(film, { EXPO_PUBLIC_MOBILE_PLAN_DECISION: '1' });
       expect(film1.status).toBe(1);
-      expect(film1.out).toContain('release-film build with EXPO_PUBLIC_AGENT_PASS_ISSUE set; refusing (C-121)');
-      expect(run('build/mobile-four-zone-staging-20261203', { EXPO_PUBLIC_AGENT_PASS_ISSUE: '1' }).status).toBe(0);
+      expect(film1.out).toContain('release-film build with EXPO_PUBLIC_MOBILE_PLAN_DECISION set; refusing (C-121)');
+      expect(run('build/mobile-four-zone-staging-20261203', { EXPO_PUBLIC_MOBILE_PLAN_DECISION: '1' }).status).toBe(0);
     });
 
     it('refuses a left-out switch that comes from a .env file on the film prefix', () => {
-      for (const line of ['EXPO_PUBLIC_TRUST_LADDER=1\n', '  export EXPO_PUBLIC_AGENT_PASS_ISSUE=1\n']) {
+      for (const line of ['EXPO_PUBLIC_TRUST_LADDER=1\n', '  export EXPO_PUBLIC_AGENT_COLLABORATION=1\n', 'EXPO_PUBLIC_NAV_F4_TOUCH_LOG=1\n']) {
         expect(run(film, {}, line).status).toBe(1);
       }
       expect(run('build/mobile-four-zone-staging-20261203', {}, 'EXPO_PUBLIC_TRUST_LADDER=1\n').status).toBe(0);

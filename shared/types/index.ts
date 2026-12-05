@@ -76,3 +76,7 @@ export * from './agent-passport';
 export * from './byo-provider-auth';
 // Growth funnel event contract v7 (2026-09-17, marketing-growth-automation-v1 / T4-04) - tool-agnostic events + metadata whitelist.
 export * from './growth-events';
+// Machine economy stage 1 block A (2026-12-05) - machine market contract: offers, compare, link rule.
+export * from './machine-market';
+// Machine economy stage 1 block C (2026-12-05) - company and data-centre suppliers: apply, domain check, review, listings.
+export * from './machine-supplier';

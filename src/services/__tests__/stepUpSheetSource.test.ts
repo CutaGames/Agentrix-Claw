@@ -54,6 +54,17 @@ describe('StepUpSheet', () => {
     expect(sheet).toMatch(/replace\(\/\[\^0-9\]\/g, ''\)\.slice\(0, 6\)/);
     expect(sheet).toMatch(/disabled=\{code\.length !== 6/);
   });
+
+  it('a plain (secondary) button never carries the accent-button text colour (DEP-12 device pass: 到网页上确认 was white on the white sheet)', () => {
+    const at = sheet.indexOf('testID="step-up-on-web"');
+    expect(at).toBeGreaterThan(0);
+    const block = sheet.slice(sheet.lastIndexOf('<TouchableOpacity', at), sheet.indexOf('</TouchableOpacity>', at));
+    expect(block).toContain('style={phase.canRegisterPhone ? styles.secondary : styles.primary}');
+    expect(block).toContain('style={phase.canRegisterPhone ? styles.secondaryText : styles.primaryText}');
+    const plain = [...sheet.matchAll(/<TouchableOpacity style=\{styles\.secondary\}[\s\S]*?<\/TouchableOpacity>/g)].map((m) => m[0]);
+    expect(plain.length).toBeGreaterThan(0);
+    for (const button of plain) expect(button).not.toContain('styles.primaryText');
+  });
 });
 
 describe('stepUpSession', () => {

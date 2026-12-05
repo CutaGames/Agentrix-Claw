@@ -191,6 +191,7 @@ async function callEverything(client: MobileDeviceAssetsClient) {
     client.listThings(),
     client.getThing(ASSET_REF),
     client.addThing({ name: 'Sofa', category: 'furniture', condition: 'good' }),
+    client.setEstimate(ASSET_REF, { amountMinor: 120000, currency: 'SGD' }),
     client.listListings(),
     client.createDraft(ASSET_REF),
     client.addPhoto(LISTING_REF, PHOTO),
@@ -300,6 +301,20 @@ describe('adding a thing', () => {
     const { client, calls } = makeClient({ 'POST /device-assets/items': ok(assetView()) });
     await expect(client.addThing({ name: '  MacBook Air M1 ', category: 'laptop', condition: 'like_new' })).resolves.toEqual({ ok: true, value: assetView() });
     expect(calls[0].body).toEqual({ name: 'MacBook Air M1', category: 'laptop', condition: 'like_new' });
+  });
+});
+
+describe('the owner’s own estimate (machine economy "use this figure" → Save)', () => {
+  it('PATCHes only the estimate; an invalid amount or reference sends nothing', async () => {
+    const path = `/device-assets/items/${ASSET_REF}`;
+    const { client, calls } = makeClient({ [`PATCH ${path}`]: ok(assetView()) });
+    await expect(client.setEstimate(ASSET_REF, { amountMinor: 180000, currency: 'SGD' })).resolves.toEqual({ ok: true, value: assetView() });
+    expect(calls[0]).toMatchObject({ method: 'PATCH', body: { estimate: { amountMinor: 180000, currency: 'SGD' } } });
+    expect(Object.keys(calls[0].body as object)).toEqual(['estimate']);
+    await expect(client.setEstimate(ASSET_REF, { amountMinor: -1, currency: 'SGD' })).resolves.toEqual({ ok: false, failure: 'invalid_input' });
+    await expect(client.setEstimate(ASSET_REF, { amountMinor: 100, currency: 'EUR' } as never)).resolves.toEqual({ ok: false, failure: 'invalid_input' });
+    await expect(client.setEstimate('../other', { amountMinor: 100, currency: 'SGD' })).resolves.toEqual({ ok: false, failure: 'closed' });
+    expect(calls).toHaveLength(1);
   });
 });
 
