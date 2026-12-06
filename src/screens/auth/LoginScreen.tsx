@@ -36,6 +36,7 @@ import {
   isLoginEmail,
   loginLayout,
   loginScreenLayout,
+  signInServerMessage,
   type LoginMethod,
   type LoginMethodId,
 } from '../../services/loginOptions';
@@ -127,7 +128,7 @@ export function LoginScreen() {
     }
     // E84 C sign-in errors carry their own text in both languages (MobileHandoffSignInError).
     const localized = (error as { localized?: { en: string; zh: string } } | null)?.localized;
-    Alert.alert(t(title), (localized && t(localized)) || (error as { message?: string } | null)?.message || t(fallback));
+    Alert.alert(t(title), (localized && t(localized)) || signInServerMessage(error, language) || t(fallback));
   };
 
   const run = async (key: string, task: () => Promise<unknown>, title: { en: string; zh: string }, fallback: { en: string; zh: string }) => {
@@ -259,7 +260,7 @@ export function LoginScreen() {
         >
           <Image source={require('../../../Agentrix Logo/agentrix_logo_square_transparent.png')} style={styles.logo} resizeMode="contain" />
         </TouchableOpacity>
-        <Text style={styles.brand}>Agentrix Claw</Text>
+        <Text style={styles.brand}>Agentrix</Text>
       </View>
       {STAGING_SWITCH_BUILD ? <StagingSwitchModal visible={stagingSwitchOpen} onClose={() => setStagingSwitchOpen(false)} /> : null}
 

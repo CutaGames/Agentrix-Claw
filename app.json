@@ -3,7 +3,7 @@
     "name": "Agentrix",
     "slug": "agentrix-mobile",
     "scheme": "agentrix",
-    "version": "1.5.1",
+    "version": "1.5.2",
     "orientation": "portrait",
     "icon": "./Agentrix Logo/agentrix_app_icon_1024.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.agentrix.claw",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "infoPlist": {
         "CFBundleDisplayName": "Agentrix",
         "CFBundleDevelopmentRegion": "zh-Hans",
@@ -56,11 +56,12 @@
         "NSHealthUpdateUsageDescription": "Agentrix never writes back to Apple Health.",
         "NSMotionUsageDescription": "Used to detect raise-wrist gestures for approving requests securely.",
         "NSFaceIDUsageDescription": "Face ID is used to sign payments and approvals triggered from your watch.",
-        "NFCReaderUsageDescription": "Agentrix uses NFC to read Soul Core security cards, redeem blind box cards, and pair toy devices."
+        "NFCReaderUsageDescription": "Agentrix uses NFC to read Soul Core security cards, redeem blind box cards, and pair toy devices.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "versionCode": 14,
+      "versionCode": 15,
       "adaptiveIcon": {
         "foregroundImage": "./Agentrix Logo/agentrix_app_icon_1024.png",
         "backgroundColor": "#000000"
@@ -108,7 +109,7 @@
       "en": "./locales/en.json"
     },
     "newArchEnabled": true,
-    "runtimeVersion": "1.5.1",
+    "runtimeVersion": "1.5.2",
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",

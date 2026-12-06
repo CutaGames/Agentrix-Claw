@@ -4,27 +4,46 @@
  * 没人用之前可以收回。不交换联系方式。
  */
 import React, { useState } from 'react';
-import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useMutation } from '@tanstack/react-query';
+import { ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { TWIN_FRIEND_LINK_RULE_COPY_V1, TWIN_FRIEND_WHAT_COPY_V1, twinFriendShareWordsV1 } from '../../../shared/types/twin-friends';
-import { TWIN_FRIENDS_FAILURE_COPY, TwinFriendsError, type TwinFriendInviteLink } from '../../services/twinFriends';
+import {
+  TWIN_FRIENDS_FAILURE_COPY,
+  TWIN_FRIEND_MY_NAME_MAX,
+  TwinFriendsError,
+  cleanTwinFriendMyName,
+  type TwinFriendInviteLink,
+} from '../../services/twinFriends';
 import { mobileTwinFriendsClient } from '../../services/twinFriendsSession';
 
 const failureOf = (error: unknown) => (error instanceof TwinFriendsError ? error.failure : 'unavailable');
+const MY_NAME_KEY = ['twin-friends', 'my-name'] as const;
 
 export function TwinFriendInviteScreen() {
   const { t } = useI18n();
   const styles = useThemedStyles(makeStyles);
+  const queryClient = useQueryClient();
   const [link, setLink] = useState<TwinFriendInviteLink | null>(null);
   const [withdrawn, setWithdrawn] = useState(false);
+  const [typedName, setTypedName] = useState('');
+  // Production QA 12-06 (issue 1): friends see the inviter's nickname; someone without one is asked here, once.
+  const myName = useQuery({ queryKey: MY_NAME_KEY, queryFn: () => mobileTwinFriendsClient().myName() });
+  const needsName = myName.isSuccess && myName.data === '';
+  const cleanName = cleanTwinFriendMyName(typedName);
   const forward = (url: string): void => {
     Share.share({ message: t(twinFriendShareWordsV1(url)) }).catch((): void => undefined);
   };
   const make = useMutation({
-    mutationFn: () => mobileTwinFriendsClient().createInvite(),
+    mutationFn: async () => {
+      if (needsName) {
+        await mobileTwinFriendsClient().setMyName(cleanName);
+        queryClient.setQueryData(MY_NAME_KEY, cleanName);
+      }
+      return mobileTwinFriendsClient().createInvite();
+    },
     onSuccess: (made) => {
       setLink(made);
       setWithdrawn(false);
@@ -39,6 +58,7 @@ export function TwinFriendInviteScreen() {
     },
   });
   const busy = make.isPending || withdraw.isPending;
+  const canMake = !busy && (!needsName || cleanName.length > 0);
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="twin-friend-invite-screen">
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Invite a friend by link', zh: '发邀请链接加朋友' })}</Text>
@@ -55,9 +75,38 @@ export function TwinFriendInviteScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <TouchableOpacity style={styles.button} onPress={() => make.mutate()} disabled={busy} accessibilityRole="button" testID="twin-friend-invite-make">
-          <Text style={styles.buttonText}>{t({ en: 'Make an invite link', zh: '生成邀请链接' })}</Text>
-        </TouchableOpacity>
+        <>
+          {needsName ? (
+            <View style={styles.card} testID="twin-friend-invite-name">
+              <Text style={styles.body}>{t({ en: 'What should your friend call you?', zh: '朋友那边怎么称呼你？' })}</Text>
+              <TextInput
+                style={styles.input}
+                value={typedName}
+                onChangeText={setTypedName}
+                maxLength={TWIN_FRIEND_MY_NAME_MAX}
+                placeholder={t({ en: 'e.g. Alex', zh: '比如：小周' })}
+                testID="twin-friend-invite-name-input"
+              />
+              <Text style={styles.muted}>
+                {t({ en: 'Saved as your nickname. Friends see it in their lists and on your plans.', zh: '会存成你的昵称，朋友在名单和你发起的约定里看到的就是它。' })}
+              </Text>
+            </View>
+          ) : myName.data ? (
+            <Text style={styles.muted} testID="twin-friend-invite-known-name">
+              {t({ en: `Your friend will see you as "${myName.data}".`, zh: `朋友那边会看到你叫「${myName.data}」。` })}
+            </Text>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.button, !canMake && styles.buttonOff]}
+            onPress={() => make.mutate()}
+            disabled={!canMake}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canMake }}
+            testID="twin-friend-invite-make"
+          >
+            <Text style={styles.buttonText}>{t({ en: 'Make an invite link', zh: '生成邀请链接' })}</Text>
+          </TouchableOpacity>
+        </>
       )}
       {withdrawn ? <Text style={styles.muted} testID="twin-friend-invite-withdrawn">{t({ en: 'Withdrawn. That link no longer works.', zh: '已经收回，那条链接不能用了。' })}</Text> : null}
       {make.isError ? <Text style={styles.muted} testID="twin-friend-invite-error">{t(TWIN_FRIENDS_FAILURE_COPY[failureOf(make.error)])}</Text> : null}
@@ -76,6 +125,8 @@ const makeStyles = (c: Palette) =>
     card: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.bgCard },
     button: { minHeight: 44, marginTop: 6, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
     buttonText: { color: c.onAccent, fontSize: 15, fontWeight: '700' },
+    buttonOff: { opacity: 0.5 },
+    input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, color: c.textPrimary, backgroundColor: c.bgPrimary },
     secondary: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
     secondaryText: { color: c.textPrimary, fontSize: 15, fontWeight: '600' },
   });

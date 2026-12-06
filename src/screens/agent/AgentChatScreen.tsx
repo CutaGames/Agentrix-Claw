@@ -16,7 +16,7 @@ import { useSettingsStore, SUPPORTED_MODELS, type ModelOption, type LocalAiStatu
 import { modelDisplayLabel } from '../../utils/modelDisplayLabel';
 import { agentGreeting, agentTitleName } from '../../utils/agentDisplayName';
 import { streamProxyChatSSE, streamDirectClaude } from '../../services/realtime.service';
-import { findOwnCloudInstance, getInstanceStatus, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
+import { findOwnCloudInstance, getInstanceStatus, hasOwnAgentAccount, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
 import { DeviceBridgingService } from '../../services/deviceBridging.service';
 import { buildCompanionChatContext } from '../../services/companionContext';
 import { API_BASE } from '../../config/env';
@@ -3173,6 +3173,20 @@ export function AgentChatScreen() {
       void handleAutoProvision();
     }
   }, [activeInstance, instanceId, voiceModeRequested, provisioning, provisionFailed, handleAutoProvision]);
+
+  // Production QA 12-06 (issue 5): an account that already has an Agent (made on the web) skips 「立即开始」: the hosted
+  // instance is set up by itself, once per screen; without an Agent, or after a failure, the page stays as it was.
+  const existingAgentCheckedRef = useRef(false);
+  const autoProvisionRef = useRef(handleAutoProvision);
+  autoProvisionRef.current = handleAutoProvision;
+  useEffect(() => {
+    // The voice path above provisions by itself.
+    if (activeInstance || instanceId || !signedIn || voiceModeRequested || provisioning || provisionFailed || existingAgentCheckedRef.current) return;
+    existingAgentCheckedRef.current = true;
+    void hasOwnAgentAccount().then((hasAgent) => {
+      if (hasAgent && !useAuthStore.getState().activeInstance) void autoProvisionRef.current();
+    });
+  }, [activeInstance, instanceId, signedIn, voiceModeRequested, provisioning, provisionFailed]);
 
   // Sprint 1+2: No-instance welcome screen
   if (!activeInstance && !instanceId) {

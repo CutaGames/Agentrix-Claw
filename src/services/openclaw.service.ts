@@ -118,6 +118,27 @@ export async function findOwnCloudInstance(ms?: number): Promise<OpenClawInstanc
   }
 }
 
+/**
+ * Production QA 12-06 (issue 5): someone who made their Agent on the web and opens the phone for the first time got the
+ * 「立即开始」 page and had to tap once more. The chat sets the hosted instance up by itself when this says the account
+ * already has an Agent. Any failure reads as "no", which keeps the page as it was.
+ */
+export async function hasOwnAgentAccount(ms?: number): Promise<boolean> {
+  try {
+    const body = await withRequestDeadline(() => apiFetch<unknown>('/agent-accounts?page=1&limit=1'), ms);
+    const record = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+    const inner = record && 'data' in record ? record.data : body;
+    const rows = Array.isArray(inner)
+      ? inner
+      : inner && typeof inner === 'object' && Array.isArray((inner as Record<string, unknown>).items)
+        ? ((inner as Record<string, unknown>).items as unknown[])
+        : [];
+    return rows.some((row) => !!row && typeof row === 'object' && typeof (row as Record<string, unknown>).id === 'string');
+  } catch {
+    return false;
+  }
+}
+
 // Get a single instance by ID (used to poll for async SSH provisioning)
 export async function getInstanceById(instanceId: string): Promise<OpenClawInstanceInfo> {
   return apiFetch<OpenClawInstanceInfo>(`/openclaw/instances/${instanceId}`);

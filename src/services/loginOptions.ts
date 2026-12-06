@@ -132,6 +132,29 @@ export function frozenSignInText(error: unknown, language: 'zh' | 'en'): string 
   return error instanceof Error && isUserInactiveMessageV1(error.message) ? SESSION_USER_INACTIVE_SIGN_IN_TEXT_V1[language] : null;
 }
 
+/** HTTP reason phrases the server sends as the whole message (Nest's default exception bodies). */
+const HTTP_REASON_PHRASES = new Set([
+  'unauthorized', 'forbidden', 'bad request', 'not found', 'conflict', 'too many requests', 'internal server error',
+  'bad gateway', 'service unavailable', 'gateway timeout', 'request timeout', 'unprocessable entity', 'invalid credentials',
+]);
+const CJK = /[\u3400-\u9fff]/;
+
+/**
+ * Production QA (12-06): a wrong password showed 「登录失败 / Unauthorized」 on a Chinese phone. A server message is shown
+ * only when it says more than a bare HTTP reason phrase and, in Chinese, when it is Chinese; otherwise the screen's own
+ * fallback sentence (null here).
+ */
+export function signInServerMessage(error: unknown, language: 'zh' | 'en'): string | null {
+  const raw = (error as { message?: unknown } | null)?.message;
+  if (typeof raw !== 'string') return null;
+  const message = raw.trim();
+  if (!message || message.length > 200) return null;
+  if (HTTP_REASON_PHRASES.has(message.toLowerCase().replace(/[.!]+$/, ''))) return null;
+  if (/^(http )?\d{3}\b/i.test(message)) return null;
+  if (language === 'zh' && !CJK.test(message)) return null;
+  return message;
+}
+
 /**
  * Q-3 (11-21 walk-through): with no network a sign-in request waited for the system, about 80 s, then said
  * "Network request failed" in English. The sign-in page's own requests give up after `SIGN_IN_TIMEOUT_MS` and say

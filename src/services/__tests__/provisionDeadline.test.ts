@@ -13,7 +13,7 @@ jest.mock('react-native', () => ({ Platform: { OS: 'android' } }), { virtual: tr
 
 import { setApiConfig } from '../api';
 import { getConnectivity, markReachable } from '../connectivity';
-import { findOwnCloudInstance } from '../openclaw.service';
+import { findOwnCloudInstance, hasOwnAgentAccount } from '../openclaw.service';
 
 const read = (relative: string) =>
   fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
@@ -68,6 +68,45 @@ describe('the cloud instance a lost answer left behind', () => {
       markReachable();
       jest.useRealTimers();
     }
+  });
+});
+
+describe('prod QA 12-06 issue 5: an Agent made on the web needs no 立即开始 on the phone', () => {
+  beforeEach(() => {
+    setApiConfig({ baseUrl: 'https://api.example/api', token: 'tok' });
+  });
+  afterEach(() => {
+    global.fetch = realFetch;
+    markReachable();
+  });
+
+  it('says yes for one own Agent, in a bare list, an items page or a data wrapper', async () => {
+    for (const body of [[{ id: 'a1', name: '测试P1的助手' }], { items: [{ id: 'a1' }], total: 1 }, { success: true, data: [{ id: 'a1' }] }]) {
+      const fetchMock = jest.fn(async (_url: string) => respond(200, body));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      await expect(hasOwnAgentAccount()).resolves.toBe(true);
+      expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.example/api/agent-accounts?page=1&limit=1');
+    }
+  });
+
+  it('says no for none, an error answer or no answer, never a throw', async () => {
+    global.fetch = jest.fn(async () => respond(200, { items: [], total: 0 })) as unknown as typeof fetch;
+    await expect(hasOwnAgentAccount()).resolves.toBe(false);
+    global.fetch = jest.fn(async () => respond(500, { message: 'boom' })) as unknown as typeof fetch;
+    await expect(hasOwnAgentAccount()).resolves.toBe(false);
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    await expect(hasOwnAgentAccount()).resolves.toBe(false);
+  });
+
+  it('the chat page sets the instance up by itself once, only when the account has an Agent, and not on the voice path', () => {
+    const chat = read('src/screens/agent/AgentChatScreen.tsx');
+    expect(chat).toContain(
+      'if (activeInstance || instanceId || !signedIn || voiceModeRequested || provisioning || provisionFailed || existingAgentCheckedRef.current) return;',
+    );
+    expect(chat).toContain('existingAgentCheckedRef.current = true;');
+    expect(chat).toContain('if (hasAgent && !useAuthStore.getState().activeInstance) void autoProvisionRef.current();');
   });
 });
 

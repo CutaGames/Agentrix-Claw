@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 jest.mock('../api', () => ({ apiFetch: async () => [] }));
 import { parseServerNotifications } from '../serverNotifications';
-import { TwinFriendsError, createMobileTwinFriendsClient, twinFriendsMobileEnabled } from '../twinFriends';
+import { TWIN_FRIEND_MY_NAME_MAX, TwinFriendsError, cleanTwinFriendMyName, createMobileTwinFriendsClient, twinFriendsMobileEnabled } from '../twinFriends';
 
 const read = (relative: string) => fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
 const CODE = 'AbCdEfGhIjKlMnOpQrSt_-';
@@ -31,6 +31,23 @@ describe('the invite-link client', () => {
     await expect(client(404, {}).api.createInvite()).rejects.toEqual(new TwinFriendsError('not_open'));
     await expect(client(409, {}).api.createInvite()).rejects.toEqual(new TwinFriendsError('too_many'));
     await expect(client(200, { data: { inviteId: ID, code: 'x', expiresAt: 'later' } }).api.createInvite()).rejects.toEqual(new TwinFriendsError('unreadable'));
+  });
+
+  it('prod QA 12-06 issue 1: reads the own nickname (wrapped or not) and saves a cleaned one with PUT /users/profile', async () => {
+    const wrapped = client(200, { success: true, data: { id: 'u1', nickname: '  小周 ' } });
+    expect(await wrapped.api.myName()).toBe('小周');
+    expect(wrapped.request.mock.calls[0][0]).toMatchObject({ method: 'GET', path: 'https://api.example/api/users/profile' });
+    expect(wrapped.request.mock.calls[0][0]).not.toHaveProperty('body');
+    expect(await client(200, { id: 'u1', nickname: null }).api.myName()).toBe('');
+    expect(await client(200, { nickname: 'Alex' }).api.myName()).toBe('Alex');
+    const save = client(200, {});
+    await save.api.setMyName(`  ${'名'.repeat(50)}  `);
+    expect(save.request.mock.calls[0][0]).toMatchObject({ method: 'PUT', path: 'https://api.example/api/users/profile', body: { nickname: '名'.repeat(TWIN_FRIEND_MY_NAME_MAX) } });
+    expect(cleanTwinFriendMyName(' 小\n 周 ')).toBe('小 周');
+    const blank = client(200, {});
+    await expect(blank.api.setMyName('   ')).rejects.toEqual(new TwinFriendsError('unavailable'));
+    expect(blank.request).not.toHaveBeenCalled();
+    await expect(client(200, {}, null).api.myName()).rejects.toEqual(new TwinFriendsError('no_session'));
   });
 
   it('withdraws by id; a used or withdrawn one reads as not found, and a malformed id is never sent', async () => {
@@ -106,5 +123,15 @@ describe('the way in and the screen', () => {
     expect(screen).toContain('Share.share({ message: t(twinFriendShareWordsV1(url)) })');
     expect(screen).toContain('onPress={() => withdraw.mutate(link.inviteId)}');
     expect(screen).toContain('t(TWIN_FRIENDS_FAILURE_COPY[failureOf(make.error)])');
+  });
+
+  it('prod QA 12-06 issue 1: someone without a nickname names themselves before the first link, and the name is saved first', () => {
+    const screen = read('src/screens/four-zone/TwinFriendInviteScreen.tsx');
+    expect(screen).toContain("const needsName = myName.isSuccess && myName.data === '';");
+    expect(screen).toContain('const canMake = !busy && (!needsName || cleanName.length > 0);');
+    expect(screen).toMatch(/if \(needsName\) \{\s*await mobileTwinFriendsClient\(\)\.setMyName\(cleanName\);[\s\S]*?return mobileTwinFriendsClient\(\)\.createInvite\(\);/);
+    expect(screen).toContain("zh: '朋友那边怎么称呼你？'");
+    expect(screen).toContain('maxLength={TWIN_FRIEND_MY_NAME_MAX}');
+    expect(screen).toContain('disabled={!canMake}');
   });
 });

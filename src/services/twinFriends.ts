@@ -41,6 +41,28 @@ export interface TwinFriendInviteLink {
 export interface MobileTwinFriendsClient {
   createInvite(): Promise<TwinFriendInviteLink>;
   cancelInvite(inviteId: string): Promise<void>;
+  /** The account's own nickname (what friends see), '' when there is none. */
+  myName(): Promise<string>;
+  /** Saves the nickname friends see (`PUT /users/profile`); trimmed, at most TWIN_FRIEND_MY_NAME_MAX characters. */
+  setMyName(name: string): Promise<void>;
+}
+
+/**
+ * Production QA 12-06 (issue 1): someone who only sends invites had no name on the friend's side (an empty row in the
+ * pickers, 「一位朋友约你」 on the card), because the name comes from the account's nickname or public card and the
+ * inviter was never asked. The invite screen asks once, before the first link, and saves it as the nickname.
+ */
+export const TWIN_FRIEND_MY_NAME_MAX = 40;
+export const TWIN_FRIEND_PROFILE_PATH = '/users/profile';
+
+export function cleanTwinFriendMyName(value: string): string {
+  return Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, TWIN_FRIEND_MY_NAME_MAX).join('').trim();
+}
+
+function nicknameOf(body: unknown): string {
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const inner = record.data && typeof record.data === 'object' ? (record.data as Record<string, unknown>) : record;
+  return typeof inner.nickname === 'string' ? inner.nickname.trim() : '';
 }
 
 function failureOf(status: number): TwinFriendsFailure {
@@ -53,16 +75,16 @@ function failureOf(status: number): TwinFriendsFailure {
 
 export function createMobileTwinFriendsClient(deps: { transport: HttpTransportV1; baseUrl: string; webOrigin: string; token: () => string | null | undefined }): MobileTwinFriendsClient {
   const base = deps.baseUrl.replace(/\/+$/, '');
-  const call = async (path: string): Promise<unknown> => {
+  const call = async (path: string, method: 'GET' | 'POST' | 'PUT' = 'POST', body: unknown = {}): Promise<unknown> => {
     const token = deps.token();
     if (!token) throw new TwinFriendsError('no_session');
     let response: HttpResponseV1;
     try {
       response = await deps.transport.request({
-        method: 'POST',
+        method,
         path: `${base}${path}`,
         headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Agentrix-Surface': 'mobile' },
-        body: {},
+        ...(method === 'GET' ? {} : { body }),
       });
     } catch {
       throw new TwinFriendsError('unavailable');
@@ -71,6 +93,14 @@ export function createMobileTwinFriendsClient(deps: { transport: HttpTransportV1
     return response.body;
   };
   return {
+    async myName() {
+      return nicknameOf(await call(TWIN_FRIEND_PROFILE_PATH, 'GET'));
+    },
+    async setMyName(name) {
+      const nickname = cleanTwinFriendMyName(name);
+      if (!nickname) throw new TwinFriendsError('unavailable');
+      await call(TWIN_FRIEND_PROFILE_PATH, 'PUT', { nickname });
+    },
     async createInvite() {
       const created = decodeTwinFriendInviteCreatedV1(await call(TWIN_FRIEND_INVITES_PATH_V1));
       if (!created) throw new TwinFriendsError('unreadable');

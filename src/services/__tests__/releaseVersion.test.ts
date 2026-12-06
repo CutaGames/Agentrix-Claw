@@ -1,9 +1,9 @@
 /**
  * Release version guard (I-014 / E36, REQ-mobile-014, REQ-release-025).
  *
- * The next phone release is 1.5.1 / versionCode 14 (C-121, 12-05: the fix8 phone changes; download page and
- * TestFlight). 1.5.0 / 13 is the formal package on the download page since 12-05 (E318) and on TestFlight as
- * iOS build 14. 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones, and
+ * The next phone release is 1.5.2 / versionCode 15 (C-121, 12-06: the prod QA fixes fix9 and E330; download page and
+ * TestFlight). 1.5.1 / 14 is the formal package on the download page since 12-05 (E324) and on TestFlight as iOS
+ * build 15; 1.5.0 / 13 was before it (E318, iOS build 14). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones, and
  * 1.4.6 / 11 and 1.4.7 / 12 by the formal builds 549 (11-11) and 550 (11-15) handed to the owner from
  * another branch line (aapt read on previews/mobile, 12-05); a first 1.5.0 / 11 (Claw run 47483695052,
  * on the download page 12-05 05:53Z) was replaced by 13.
@@ -29,7 +29,7 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const expo = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8')).expo;
 const gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
 
-const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
 describe('release version', () => {
   it('我的 → 设置与隐私 shows the app\'s own version, not a fixed string (owner checklist step 1)', () => {
@@ -53,6 +53,12 @@ describe('release version', () => {
     expect(gradle).toMatch(new RegExp(`\\bversionCode ${code}\\b`));
     expect(gradle).toMatch(new RegExp(`\\bversionName "${expo.version.replace(/\./g, '\\.')}"`));
     expect(gradle.match(/\bversionCode \d+/g)).toHaveLength(1);
+  });
+
+  it('the iOS export-compliance answer is in the binary: no non-exempt encryption (owner, App Store Connect, 12-05)', () => {
+    // The owner answered it for 1.5.0 (14) in App Store Connect (usesNonExemptEncryption false); with the key in Info.plist
+    // later builds do not stop at "missing export compliance". Changing it is the owner's declaration, not a code choice.
+    expect(expo.ios.infoPlist.ITSAppUsesNonExemptEncryption).toBe(false);
   });
 
   it('versionCode is above every shipped build and the version is plain semver', () => {
