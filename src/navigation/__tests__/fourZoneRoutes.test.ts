@@ -27,8 +27,8 @@ const NAV_DIR = path.resolve(__dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(NAV_DIR, rel), 'utf8');
 
 describe('route table', () => {
-  it('ships off by default', () => {
-    expect(DEFAULT_MOBILE_V6_FEATURE_FLAGS['mobile.four_zone_ia']).toBe(false);
+  it('is the default since O-05 (1.5.3): a build or bundle that sets nothing gets the four zones', () => {
+    expect(DEFAULT_MOBILE_V6_FEATURE_FLAGS['mobile.four_zone_ia']).toBe(true);
   });
 
   it('covers every catalog tab with a screen or the honest notice', () => {

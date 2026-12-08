@@ -4,7 +4,10 @@ export const MOBILE_V6_FEATURE_FLAG_NAMES = [
   'mobile.agent_economy_v1',
   'mobile.trust_loop',
   'mobile.soul_card_nfc',
-  /** M1: 伙伴 / 事项 / 分身 / 我的 four-zone IA (D3). Off until M1 exits. */
+  /**
+   * M1: 伙伴 / 事项 / 分身 / 我的 four-zone IA (D3). Formal builds ship it since 1.3.0 (E45); since O-05 (1.5.3) it is
+   * also the default, so only a build that says EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=0 (the baseline fixtures) is without it.
+   */
   'mobile.four_zone_ia',
 ] as const;
 
@@ -37,7 +40,8 @@ export const DEFAULT_MOBILE_V6_FEATURE_FLAGS: MobileV6FeatureFlagSnapshot = Obje
   'mobile.agent_economy_v1': false,
   'mobile.trust_loop': false,
   'mobile.soul_card_nfc': false,
-  'mobile.four_zone_ia': false,
+  // O-05: on by default (buildSwitchDefaults.ts); a kill switch or an explicit '0' still turns it off.
+  'mobile.four_zone_ia': true,
 });
 
 const FLAG_NAME_SET: ReadonlySet<string> = new Set(MOBILE_V6_FEATURE_FLAG_NAMES);
@@ -82,8 +86,9 @@ export function resolveMobileV6FeatureFlags(
 
 /**
  * Evaluate an external provider fail-safe. Provider exceptions or malformed
- * output resolve to the all-off default; callers must never infer an enabled
- * flag from a failed remote lookup.
+ * output resolve to the build default (every flag off except the four-zone
+ * IA, O-05); callers must never infer an enabled flag from a failed remote
+ * lookup.
  */
 export function evaluateMobileV6FeatureFlagProvider(
   provider: MobileV6FeatureFlagProvider | undefined,
@@ -124,8 +129,10 @@ function envBoolean(value: string | undefined): boolean | undefined {
 }
 
 /**
- * Read Expo build-time flags without treating malformed/missing values as on.
- * Remote rollout code may still call `configureMobileV6FeatureFlags` later.
+ * Read Expo build-time flags. A missing or malformed value keeps the default:
+ * off for every flag except the four-zone IA, which only an explicit '0' or
+ * 'false' turns off (O-05). Remote rollout code may still call
+ * `configureMobileV6FeatureFlags` later.
  */
 export function configureMobileV6FeatureFlagsFromEnvironment(): MobileV6FeatureFlagSnapshot {
   return configureMobileV6FeatureFlags({

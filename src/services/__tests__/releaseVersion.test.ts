@@ -1,9 +1,10 @@
 /**
  * Release version guard (I-014 / E36, REQ-mobile-014, REQ-release-025).
  *
- * The next phone release is 1.5.2 / versionCode 15 (C-121, 12-06: the prod QA fixes fix9 and E330; download page and
- * TestFlight). 1.5.1 / 14 is the formal package on the download page since 12-05 (E324) and on TestFlight as iOS
- * build 15; 1.5.0 / 13 was before it (E318, iOS build 14). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones, and
+ * The next phone release is 1.5.3 / versionCode 16 (C-121, 12-08: the 12-06 inventory items O-05, O-06, O-07, O-12 and
+ * O-14, E335; download page and TestFlight). 1.5.2 / 15 is the formal package on the download page since 12-07 (E334)
+ * and on TestFlight as iOS build 17; 1.5.1 / 14 was before it (E324, iOS build 15), 1.5.0 / 13 before that (E318, iOS
+ * build 14). 1.4.5 / 10 is taken by the staging previews 559 to 566 on test phones, and
  * 1.4.6 / 11 and 1.4.7 / 12 by the formal builds 549 (11-11) and 550 (11-15) handed to the owner from
  * another branch line (aapt read on previews/mobile, 12-05); a first 1.5.0 / 11 (Claw run 47483695052,
  * on the download page 12-05 05:53Z) was replaced by 13.
@@ -29,7 +30,7 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const expo = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8')).expo;
 const gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
 
-const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+const SHIPPED_VERSION_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 describe('release version', () => {
   it('我的 → 设置与隐私 shows the app\'s own version, not a fixed string (owner checklist step 1)', () => {

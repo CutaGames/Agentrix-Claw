@@ -104,16 +104,17 @@ describe('the sheet', () => {
     expect(session).toContain('export function thisPhoneCanHoldDeviceKey(): boolean {\n  return phoneDeviceKeyNative() !== null;\n}');
   });
 
-  it('fix8 N-9: the four-zone flag is off until the environment is read, then follows it', () => {
+  it('fix8 N-9: the four-zone flag is the default until the environment is read, then follows it', () => {
     jest.isolateModules(() => {
       const previous = process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
-      process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '1';
+      // O-05: the default is on now, so the environment turns it off to show that the read happens.
+      process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '0';
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const flags = require('../mobileV6FeatureFlags') as typeof import('../mobileV6FeatureFlags');
       try {
-        expect(flags.isMobileV6FeatureEnabled('mobile.four_zone_ia')).toBe(false);
-        flags.configureMobileV6FeatureFlagsFromEnvironment();
         expect(flags.isMobileV6FeatureEnabled('mobile.four_zone_ia')).toBe(true);
+        flags.configureMobileV6FeatureFlagsFromEnvironment();
+        expect(flags.isMobileV6FeatureEnabled('mobile.four_zone_ia')).toBe(false);
       } finally {
         flags.resetMobileV6FeatureFlags();
         if (previous === undefined) delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;

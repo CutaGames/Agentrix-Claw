@@ -21,6 +21,10 @@ describe('M0 first run ends after 连接你的电脑', () => {
     const throughDesktop = { ...none, birth: true, first_words: true, connect_desktop: true };
     expect(currentStep(firstRunCompleted(throughDesktop, true))).toBeNull();
   });
+  it('O-07: with M0 on, the name is followed by 连接你的电脑 (no opening line about a soul)', () => {
+    expect(currentStep(firstRunCompleted({ ...none, birth: true }, true))).toBe('connect_desktop');
+    expect(currentStep(firstRunCompleted({ ...none, birth: true }, false))).toBe('first_words');
+  });
 
   it('with M0 off, the four-step order is unchanged', () => {
     const throughDesktop = { ...none, birth: true, first_words: true, connect_desktop: true };
@@ -50,12 +54,13 @@ describe('first-run words and touch targets', () => {
     expect(banner).not.toMatch(/const DESKTOP_FEATURES = \{[^}]*(Computer Use|vibe coding)/);
   });
 
-  it('the birth step says what it shows and its chips are 44 px', () => {
+  it('the first step says what it shows and its buttons are 44 px (O-07: 创建我的 Agent, no look chips)', () => {
     const birth = read('src/components/onboarding/steps/BirthStep.tsx');
     expect(birth).not.toContain('accessibilityLabel="确认并唤醒"');
-    expect(birth).toContain("const giveSoul = t({ en: 'Give it a soul', zh: '赋予它灵魂' });");
-    expect(birth).toMatch(/accessibilityLabel=\{giveSoul\}[\s\S]{0,200}<Text style=\{styles\.primaryBtnText\}>\{giveSoul\}<\/Text>/);
-    expect(birth).toMatch(/chip: \{[^}]*minHeight: 44/);
+    expect(birth).toContain("const createAgent = t({ en: 'Create my Agent', zh: '创建我的 Agent' });");
+    expect(birth).toMatch(/accessibilityLabel=\{createAgent\}[\s\S]{0,200}<Text style=\{styles\.primaryBtnText\}>\{createAgent\}<\/Text>/);
+    expect(birth).toMatch(/primaryBtn: \{[^}]*minHeight: 44/);
+    expect(birth).toMatch(/secondaryBtn: \{[^}]*minHeight: 44/);
   });
 
   it('「跳过」 is a 44 px box, not just a hit slop around 17 px of text', () => {

@@ -22,6 +22,16 @@ try {
   // expo-updates not available (e.g. in Expo Go dev mode)
 }
 
+/**
+ * O-05 (12-06 inventory, E335): OTA bundles are off from 1.5.3. The phone's switches are inlined at build time, so an
+ * `eas update` made without the release-film env would change what users see (before 1.5.3 it would have sent them
+ * back to the old tabs). app.json says checkAutomatically NEVER and App.tsx no longer checks on launch or on coming
+ * back; this stops every other caller. Turn it on only together with a CI OTA job that uses the release-film env of
+ * .github/workflows/build-apk.yml and compares the switch list with the installed build before it publishes. Never
+ * publish an OTA for runtime 1.5.1 or 1.5.2: those binaries still check on launch.
+ */
+export const OTA_UPDATES_ALLOWED: boolean = false;
+const OTA_OFF_REASON = 'OTA updates are off in this build (O-05)';
 export interface UpdateCheckResult {
   available: boolean;
   manifest?: any;
@@ -44,6 +54,7 @@ export interface UpdateStatus {
  * Returns immediately in dev mode (Expo Go) — updates only work in standalone builds.
  */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
+  if (!OTA_UPDATES_ALLOWED) return { available: false, error: OTA_OFF_REASON };
   if (!Updates || __DEV__) {
     return { available: false, error: 'Updates not available in development mode' };
   }
@@ -65,6 +76,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
  * User data (SecureStore, AsyncStorage, SQLite) is fully preserved.
  */
 export async function downloadAndApplyUpdate(): Promise<boolean> {
+  if (!OTA_UPDATES_ALLOWED) return false;
   if (!Updates || __DEV__) return false;
 
   try {
@@ -114,6 +126,7 @@ export function promptForUpdate(manifest?: any): void {
  * applies on next app restart (no interruption).
  */
 export async function silentBackgroundUpdate(): Promise<void> {
+  if (!OTA_UPDATES_ALLOWED) return;
   if (!Updates || __DEV__) return;
 
   try {

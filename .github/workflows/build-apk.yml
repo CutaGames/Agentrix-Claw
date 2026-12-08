@@ -28,7 +28,10 @@ jobs:
     # E45: from 1.3.0 the formal build (every ref that is not a baseline
     # fixture) also ships the four-zone IA, so EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA
     # is '1' everywhere except build/mobile-baseline-*. The flag is inlined at
-    # build time; every runtimeVersion 1.3.0 OTA (eas update) must set it too.
+    # build time. O-05 (1.5.3): the app treats a missing value as on (only '0'
+    # turns it off, src/services/buildSwitchDefaults.ts) and takes no OTA at all
+    # (app.json checkAutomatically NEVER, src/services/appUpdate.service.ts).
+    # Never run eas update for runtime 1.5.1 or 1.5.2: those still check on launch.
     # The "Four-zone IA version guard" step stops a pre-1.3.0 app from being
     # built with it.
     env:
@@ -61,16 +64,18 @@ jobs:
       # C-121 (12-03, inventory 3.1 item 1): build/mobile-release-film-* is a formal build (production signing,
       # download-server deploy, GitHub Release) that carries the film's switches. It sets the film group, the
       # signing-check group, push-to-talk (EXPO_PUBLIC_MOBILE_GLOBAL_PTT), follow-ups (EXPO_PUBLIC_OWNER_FOLLOW_UPS) and
-      # the spend limit card (EXPO_PUBLIC_SPEND_BUDGET_CARD: lower a budget, or raise it after a fresh sign-in), and never the staging switch, the phone
-      # device key, Composio, channel inbox, mailbox, automations, the spend approval card, vault setup, device rental,
+      # the spend limit card (EXPO_PUBLIC_SPEND_BUDGET_CARD: lower a budget, or raise it after a fresh sign-in); since O-12 (1.5.3, E335)
+      # also connected apps (EXPO_PUBLIC_COMPOSIO_CONNECT) and automations (EXPO_PUBLIC_AGENT_AUTOMATIONS), both on in production;
+      # and never the staging switch, the phone device key, channel inbox, mailbox, the spend approval card, vault setup, device rental,
       # the device market, the identity credential (it needs the wallet), goals, seed invites, trust ladder,
       # collaboration, device mesh, the new phone Pass or the machine market (the "Staging switch guard" step refuses those on this prefix, in the env or a .env file). Every other ref
-      # keeps its old value. An OTA (eas update) for a release-film build must set the same values.
-      EXPO_PUBLIC_MOBILE_M0: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
+      # keeps its old value; M0 says '0' there because since O-05 (1.5.3) the app treats a missing M0 as on. There is no OTA
+      # (O-05, app.json checkAutomatically NEVER).
+      EXPO_PUBLIC_MOBILE_M0: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '0' }}
       EXPO_PUBLIC_MOBILE_GLOBAL_PTT: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
-      EXPO_PUBLIC_COMPOSIO_CONNECT: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_COMPOSIO_CONNECT: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_AGENT_MAILBOX: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
-      EXPO_PUBLIC_AGENT_AUTOMATIONS: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
+      EXPO_PUBLIC_AGENT_AUTOMATIONS: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_SPEND_APPROVAL_CARD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
       EXPO_PUBLIC_SPEND_BUDGET_CARD: ${{ (startsWith(github.ref_name, 'build/mobile-four-zone-staging-') || startsWith(github.ref_name, 'build/mobile-release-film-')) && '1' || '' }}
       EXPO_PUBLIC_TRUST_LADDER: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}
@@ -206,11 +211,11 @@ jobs:
           echo "[ci] fill / dating / card switches: TWIN_HUDDLE_FILL='${EXPO_PUBLIC_TWIN_HUDDLE_FILL:-}' TWIN_FIND_DATING='${EXPO_PUBLIC_TWIN_FIND_DATING:-}' TWIN_FIND_CARD='${EXPO_PUBLIC_TWIN_FIND_CARD:-}' TWIN_FIND_MEET='${EXPO_PUBLIC_TWIN_FIND_MEET:-}'"
           echo "[ci] meet / cap / telegram switches: TWIN_FIND_MEET='${EXPO_PUBLIC_TWIN_FIND_MEET:-}' TWIN_HUDDLE_MONEY_CAP='${EXPO_PUBLIC_TWIN_HUDDLE_MONEY_CAP:-}' TWIN_TELEGRAM='${EXPO_PUBLIC_TWIN_TELEGRAM:-}' TWIN_TELEGRAM_GROUP='${EXPO_PUBLIC_TWIN_TELEGRAM_GROUP:-}'"
           echo "[ci] introductions switches: INTRODUCTIONS='${EXPO_PUBLIC_INTRODUCTIONS:-}' TWIN_PRECHAT='${EXPO_PUBLIC_TWIN_PRECHAT:-}'"
-          echo "[ci] release-film switches: MOBILE_M0='${EXPO_PUBLIC_MOBILE_M0:-}' MOBILE_GLOBAL_PTT='${EXPO_PUBLIC_MOBILE_GLOBAL_PTT:-}' OWNER_FOLLOW_UPS='${EXPO_PUBLIC_OWNER_FOLLOW_UPS:-}' SHARE_PAGES='${EXPO_PUBLIC_SHARE_PAGES:-}' SPEND_BUDGET_CARD='${EXPO_PUBLIC_SPEND_BUDGET_CARD:-}' MEMORY_BROUGHT_IN='${EXPO_PUBLIC_MEMORY_BROUGHT_IN:-}' AGENT_PASS_ISSUE='${EXPO_PUBLIC_AGENT_PASS_ISSUE:-}'"
-          echo "[ci] release-film must be empty: COMPOSIO_CONNECT='${EXPO_PUBLIC_COMPOSIO_CONNECT:-}' CHANNEL_INBOX='${EXPO_PUBLIC_CHANNEL_INBOX:-}' AGENT_MAILBOX='${EXPO_PUBLIC_AGENT_MAILBOX:-}' AGENT_AUTOMATIONS='${EXPO_PUBLIC_AGENT_AUTOMATIONS:-}' SPEND_APPROVAL_CARD='${EXPO_PUBLIC_SPEND_APPROVAL_CARD:-}' AGENT_VAULT_SETUP_V1_ENABLED='${EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED:-}' DEVICE_RENTAL_ENABLED='${EXPO_PUBLIC_DEVICE_RENTAL_ENABLED:-}' DEVICE_RENTAL_PAYMENT_ENABLED='${EXPO_PUBLIC_DEVICE_RENTAL_PAYMENT_ENABLED:-}' DEVICE_MARKET_ENABLED='${EXPO_PUBLIC_DEVICE_MARKET_ENABLED:-}' SOUL_CORE_IDENTITY_VC_ENABLED='${EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED:-}' OWNER_GOALS='${EXPO_PUBLIC_OWNER_GOALS:-}' SEED_INVITES='${EXPO_PUBLIC_SEED_INVITES:-}' TRUST_LADDER='${EXPO_PUBLIC_TRUST_LADDER:-}' AGENT_COLLABORATION='${EXPO_PUBLIC_AGENT_COLLABORATION:-}' DEVICE_MESH_ENABLED='${EXPO_PUBLIC_DEVICE_MESH_ENABLED:-}' MOBILE_PLAN_DECISION='${EXPO_PUBLIC_MOBILE_PLAN_DECISION:-}' MACHINE_MARKET_ENABLED='${EXPO_PUBLIC_MACHINE_MARKET_ENABLED:-}' NAV_F4_ANIMATION='${EXPO_PUBLIC_NAV_F4_ANIMATION:-}' NAV_F4_FREEZE='${EXPO_PUBLIC_NAV_F4_FREEZE:-}' NAV_F4_TOUCH_LOG='${EXPO_PUBLIC_NAV_F4_TOUCH_LOG:-}'"
+          echo "[ci] release-film switches: MOBILE_M0='${EXPO_PUBLIC_MOBILE_M0:-}' MOBILE_GLOBAL_PTT='${EXPO_PUBLIC_MOBILE_GLOBAL_PTT:-}' OWNER_FOLLOW_UPS='${EXPO_PUBLIC_OWNER_FOLLOW_UPS:-}' SHARE_PAGES='${EXPO_PUBLIC_SHARE_PAGES:-}' SPEND_BUDGET_CARD='${EXPO_PUBLIC_SPEND_BUDGET_CARD:-}' MEMORY_BROUGHT_IN='${EXPO_PUBLIC_MEMORY_BROUGHT_IN:-}' AGENT_PASS_ISSUE='${EXPO_PUBLIC_AGENT_PASS_ISSUE:-}' COMPOSIO_CONNECT='${EXPO_PUBLIC_COMPOSIO_CONNECT:-}' AGENT_AUTOMATIONS='${EXPO_PUBLIC_AGENT_AUTOMATIONS:-}'"
+          echo "[ci] release-film must be empty: CHANNEL_INBOX='${EXPO_PUBLIC_CHANNEL_INBOX:-}' AGENT_MAILBOX='${EXPO_PUBLIC_AGENT_MAILBOX:-}' SPEND_APPROVAL_CARD='${EXPO_PUBLIC_SPEND_APPROVAL_CARD:-}' AGENT_VAULT_SETUP_V1_ENABLED='${EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED:-}' DEVICE_RENTAL_ENABLED='${EXPO_PUBLIC_DEVICE_RENTAL_ENABLED:-}' DEVICE_RENTAL_PAYMENT_ENABLED='${EXPO_PUBLIC_DEVICE_RENTAL_PAYMENT_ENABLED:-}' DEVICE_MARKET_ENABLED='${EXPO_PUBLIC_DEVICE_MARKET_ENABLED:-}' SOUL_CORE_IDENTITY_VC_ENABLED='${EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED:-}' OWNER_GOALS='${EXPO_PUBLIC_OWNER_GOALS:-}' SEED_INVITES='${EXPO_PUBLIC_SEED_INVITES:-}' TRUST_LADDER='${EXPO_PUBLIC_TRUST_LADDER:-}' AGENT_COLLABORATION='${EXPO_PUBLIC_AGENT_COLLABORATION:-}' DEVICE_MESH_ENABLED='${EXPO_PUBLIC_DEVICE_MESH_ENABLED:-}' MOBILE_PLAN_DECISION='${EXPO_PUBLIC_MOBILE_PLAN_DECISION:-}' MACHINE_MARKET_ENABLED='${EXPO_PUBLIC_MACHINE_MARKET_ENABLED:-}' NAV_F4_ANIMATION='${EXPO_PUBLIC_NAV_F4_ANIMATION:-}' NAV_F4_FREEZE='${EXPO_PUBLIC_NAV_F4_FREEZE:-}' NAV_F4_TOUCH_LOG='${EXPO_PUBLIC_NAV_F4_TOUCH_LOG:-}'"
           case "$GITHUB_REF_NAME" in
             build/mobile-release-film-*)
-              for v in COMPOSIO_CONNECT CHANNEL_INBOX AGENT_MAILBOX AGENT_AUTOMATIONS SPEND_APPROVAL_CARD AGENT_VAULT_SETUP_V1_ENABLED DEVICE_RENTAL_ENABLED DEVICE_RENTAL_PAYMENT_ENABLED DEVICE_MARKET_ENABLED SOUL_CORE_IDENTITY_VC_ENABLED OWNER_GOALS SEED_INVITES TRUST_LADDER AGENT_COLLABORATION DEVICE_MESH_ENABLED MOBILE_PLAN_DECISION MACHINE_MARKET_ENABLED NAV_F4_ANIMATION NAV_F4_FREEZE NAV_F4_TOUCH_LOG; do
+              for v in CHANNEL_INBOX AGENT_MAILBOX SPEND_APPROVAL_CARD AGENT_VAULT_SETUP_V1_ENABLED DEVICE_RENTAL_ENABLED DEVICE_RENTAL_PAYMENT_ENABLED DEVICE_MARKET_ENABLED SOUL_CORE_IDENTITY_VC_ENABLED OWNER_GOALS SEED_INVITES TRUST_LADDER AGENT_COLLABORATION DEVICE_MESH_ENABLED MOBILE_PLAN_DECISION MACHINE_MARKET_ENABLED NAV_F4_ANIMATION NAV_F4_FREEZE NAV_F4_TOUCH_LOG; do
                 eval "val=\${EXPO_PUBLIC_$v:-}"; if [ -z "$val" ]; then val=$(ls -1a .env* 2>/dev/null | xargs -r grep -lE "^[[:space:]]*(export[[:space:]]+)?EXPO_PUBLIC_${v}=" 2>/dev/null || true); fi
                 if [ -n "$val" ]; then
                   echo "[ci] release-film build with EXPO_PUBLIC_$v set; refusing (C-121)"

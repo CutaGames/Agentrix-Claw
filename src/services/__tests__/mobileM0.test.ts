@@ -5,10 +5,10 @@ import { MOBILE_M0_ENABLED, MOBILE_M0_NEEDS_YOU_LABEL, MOBILE_M0_TAB_ICONS, mobi
 const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, '..', '..', rel), 'utf8');
 
 describe('M0 of the phone redesign', () => {
-  it('is on only when the build sets exactly 1, and off in this test build', () => {
-    expect(mobileM0Enabled('1')).toBe(true);
-    for (const v of [undefined, '', '0', 'true', 1]) expect(mobileM0Enabled(v)).toBe(false);
-    expect(MOBILE_M0_ENABLED).toBe(false);
+  it('O-05: is on unless the build says 0 (or false), so this test build, which sets nothing, has it', () => {
+    for (const v of ['1', undefined, '', 'true', 1]) expect(mobileM0Enabled(v)).toBe(true);
+    for (const v of ['0', 'false']) expect(mobileM0Enabled(v)).toBe(false);
+    expect(MOBILE_M0_ENABLED).toBe(true);
     expect(MOBILE_M0_NEEDS_YOU_LABEL).toEqual({ zh: '需要你', en: 'Needs you' });
   });
 

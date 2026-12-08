@@ -18,9 +18,9 @@ describe('the first run writes Chinese punctuation in its Chinese copy', () => {
     expect(texts.filter((text) => /[,()]/.test(text.replace(/\$\{[^}]*\}/g, '')))).toEqual([]);
   });
 
-  it('has the two lines seen on 诞生你的 AI with full-width commas', () => {
+  it('has the lines of the first step with full-width commas (O-07 wording)', () => {
     const birth = read('BirthStep.tsx');
-    expect(birth).toContain("zh: '给它起个名字、选个形象，看着它在云端苏醒。'");
-    expect(birth).toContain("zh: '名称与形象已保留，可直接重试。'");
+    expect(birth).toContain("zh: '你的 Agent 在手机、网页和电脑上都是同一个，用同一个账号登录。先给它起个名字。'");
+    expect(birth).toContain("zh: '名字已保留，可以直接重试。'");
   });
 });

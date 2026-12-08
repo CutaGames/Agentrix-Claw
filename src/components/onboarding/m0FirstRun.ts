@@ -6,6 +6,10 @@
  * (`MOBILE_M0_RETIRED_HIDDEN_TABS`), so the first run stopped sending people to a place the home no
  * longer shows. With M0 on, `settle_aeon` counts as done for the first run only; the store's fixed
  * order and its invariants (soulBirthStore Properties 3–5) are unchanged, and nothing is written back.
+ *
+ * O-07 (12-06 inventory, E335; phone 1.5.3): the M0 first run is welcome and the Agent's name (BirthStep) → 连接你的电脑,
+ * as on the desktop (E330). `first_words` (the Agent's opening line about being given a soul, and the weather) counts as
+ * done for the first run as well.
  */
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import type { OnboardingStep } from '../../stores/soulBirthStore';
@@ -14,6 +18,6 @@ export function firstRunCompleted(
   completed: Record<OnboardingStep, boolean>,
   m0Enabled: boolean = MOBILE_M0_ENABLED,
 ): Record<OnboardingStep, boolean> {
-  if (!m0Enabled || completed.settle_aeon) return completed;
-  return { ...completed, settle_aeon: true };
+  if (!m0Enabled || (completed.first_words && completed.settle_aeon)) return completed;
+  return { ...completed, first_words: true, settle_aeon: true };
 }

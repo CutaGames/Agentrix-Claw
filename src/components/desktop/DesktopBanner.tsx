@@ -250,7 +250,7 @@ export function DesktopBanner({
           <Text style={styles.collapsedSubtitle}>
             {pairedBefore
               ? t({ en: 'See and manage which devices are online', zh: '查看跨端在线状态与管理' })
-              : t({ en: 'The same soul on your computer, with every memory in sync', zh: '同一个灵魂跨到桌面端，记忆全程同步' })}
+              : t({ en: 'Your same Agent on your computer, with every memory in sync', zh: '电脑上也是你的同一个 Agent，记忆全程同步' })}
           </Text>
         </View>
         <Text style={styles.collapsedArrow}>›</Text>
@@ -275,7 +275,7 @@ export function DesktopBanner({
         ) : null}
       </View>
 
-      {/* 多端特色介绍(R7.2)——所有展开视图都展示,强化「同一灵魂跨端」叙事。 */}
+      {/* 多端特色介绍(R7.2)——所有展开视图都展示,强化「同一个 Agent 跨端」叙事(O-07)。 */}
       <View style={styles.featureBlock}>
         <View style={styles.featureRow}>
           <Text style={[styles.featureDevice, language === 'en' && styles.featureDeviceEn]}>
@@ -290,7 +290,7 @@ export function DesktopBanner({
           <Text style={styles.featureDesc}>{t(DESKTOP_FEATURES)}</Text>
         </View>
         <Text style={styles.featureSync}>
-          {t({ en: 'Same soul, same memories, synced live across devices.', zh: '同一灵魂、同一份记忆，跨端实时同步。' })}
+          {t({ en: 'Same Agent, same memories, synced live across devices.', zh: '同一个 Agent、同一份记忆，跨端实时同步。' })}
         </Text>
       </View>
 

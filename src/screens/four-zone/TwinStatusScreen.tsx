@@ -146,7 +146,7 @@ export const TWIN_REPUBLISH_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENA
 function republishProblem(outcome: TwinRepublishOutcome, lang: Lang): string | null {
   if (outcome.kind === 'done') return null;
   if (outcome.kind === 'changed') return pick(lang, '公开内容和预览不一样了，请重新预览。', 'What would go public changed; preview again.');
-  if (outcome.kind === 'rejected') return `${pick(lang, '后端拒绝', 'Rejected')}: ${outcome.reason}`;
+  if (outcome.kind === 'rejected') return `${pick(lang, '没有通过', 'Rejected')}: ${outcome.reason}`;
   if (outcome.kind === 'failed') return `${pick(lang, '失败', 'Failed')}: ${outcome.reason}`;
   const result = outcome.result;
   if (result.kind === 'cancelled') return pick(lang, '已取消，没有公开。', 'Cancelled; nothing was published.');
@@ -162,7 +162,7 @@ function republishProblem(outcome: TwinRepublishOutcome, lang: Lang): string | n
 
 function outcomeProblem(outcome: TwinCommandOutcome, lang: Lang): string | null {
   if (outcome.kind === 'done') return null;
-  if (outcome.kind === 'rejected') return `${pick(lang, '后端拒绝', 'Rejected')}: ${outcome.reasonCode}`;
+  if (outcome.kind === 'rejected') return `${pick(lang, '没有通过', 'Rejected')}: ${outcome.reasonCode}`;
   if (outcome.kind === 'blocked') return `${pick(lang, '没有发出', 'Not sent')}: ${outcome.reason}`;
   return `${pick(lang, '失败', 'Failed')}: ${outcome.reason}`;
 }

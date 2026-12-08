@@ -25,7 +25,7 @@ import { useSettingsStore } from './src/stores/settingsStore';
 import { NOTIFICATIONS_DENIED_TEXT } from './src/services/notificationPrompt';
 import { useNotificationStore } from './src/stores/notificationStore';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
-import { checkAndPromptUpdate, silentBackgroundUpdate } from './src/services/appUpdate.service';
+import { onUnlessSwitchedOff } from './src/services/buildSwitchDefaults';
 import { migrateFromAsyncStorage } from './src/stores/mmkvStorage';
 import { applyVoiceUiE2EBootstrap, isVoiceUiE2EEnabled } from './src/testing/e2e';
 import { applyPetSoulE2EBootstrap, isPetSoulE2EEnabled } from './src/testing/petSoulE2E';
@@ -129,9 +129,9 @@ watchAccountChanges(useAuthStore, () =>
 const isMaestroE2E = process.env.EXPO_PUBLIC_MAESTRO_E2E === '1';
 const isAgentFirstBuild = process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === 'true'
   || process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === '1';
-// M1 four-zone IA (伙伴 / 事项 / 分身 / 我的). Literal env reads so Babel inlines them.
-const isFourZoneBuild = process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA === 'true'
-  || process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA === '1';
+// M1 four-zone IA (伙伴 / 事项 / 分身 / 我的). Literal env read so Babel inlines it. O-05: on unless the build says '0'
+// (only the baseline fixtures do), the same rule as the navigator's flag (buildSwitchDefaults.ts).
+const isFourZoneBuild = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);
 // M1-d: the global pet layer follows the IA switch (5.1 / 5.5).
 const globalLayers = globalLayerPolicy(isFourZoneBuild);
 // M1-e: "跟随系统" needs the OS scheme before the first screen renders.
@@ -533,14 +533,9 @@ function AppNavigator() {
     };
     restoreSession();
 
-    if (!skipStartupIntegrations) {
-      checkAndPromptUpdate().catch(() => {});
-    }
-
+    // O-05 (1.5.3): no OTA check on launch or on coming back to the foreground. app.json says checkAutomatically NEVER
+    // and appUpdate.service.ts refuses until a CI OTA job compares the release-film switches first.
     const handleAppStateChange = (state: AppStateStatus) => {
-      if (!skipStartupIntegrations && state === 'active') {
-        silentBackgroundUpdate().catch(() => {});
-      }
       // D-121: back in the foreground; renew the sign-in if less than half of its lifetime is left (never signs out).
       if (state === 'active') void renewSessionIfDue();
     };

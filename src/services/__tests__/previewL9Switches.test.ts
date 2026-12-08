@@ -25,15 +25,18 @@ const L9 = [
   'EXPO_PUBLIC_DEVICE_ASSETS_ENABLED',
 ];
 
-/** `${{ <condition> && '1' || '' }}` for one ref; refuses any other shape so the test cannot pass by accident. */
+/**
+ * `${{ <condition> && '1' || '' }}` for one ref, or `|| '0'` (O-05: M0 says '0' off the film because the app treats a
+ * missing M0 as on); refuses any other shape so the test cannot pass by accident.
+ */
 function valueFor(expression: string, ref: string): string {
-  const m = /^\$\{\{\s*(.+?)\s*&&\s*'1'\s*\|\|\s*''\s*\}\}$/.exec(String(expression).trim());
+  const m = /^\$\{\{\s*(.+?)\s*&&\s*'1'\s*\|\|\s*'(0?)'\s*\}\}$/.exec(String(expression).trim());
   if (!m) throw new Error(`unexpected expression: ${expression}`);
   let condition = m[1];
   condition = condition.replace(/startsWith\(github\.ref_name,\s*'([^']*)'\)/g, (_all, prefix: string) => String(ref.startsWith(prefix)));
   if (!/^[\s()!&|truefals]*$/.test(condition)) throw new Error(`unexpected condition: ${m[1]}`);
   // eslint-disable-next-line no-new-func
-  return new Function(`return (${condition});`)() ? '1' : '';
+  return new Function(`return (${condition});`)() ? '1' : m[2];
 }
 
 describe('the four L9 switches in the APK build', () => {
@@ -61,7 +64,7 @@ describe('the four L9 switches in the APK build', () => {
   it('C-121: build/mobile-release-film-* carries exactly the film list coord set, and nothing it left out', () => {
     const film = 'build/mobile-release-film-1.4.9';
     const on = Object.keys(ENV)
-      .filter((name) => name.startsWith('EXPO_PUBLIC_') && /&& '1' \|\| ''/.test(String(ENV[name])) && valueFor(ENV[name], film) === '1')
+      .filter((name) => name.startsWith('EXPO_PUBLIC_') && /&& '1' \|\| '0?'/.test(String(ENV[name])) && valueFor(ENV[name], film) === '1')
       .map((name) => name.replace(/^EXPO_PUBLIC_/, ''))
       .sort();
     expect(on).toEqual(
@@ -73,9 +76,13 @@ describe('the four L9 switches in the APK build', () => {
         'MOBILE_GLOBAL_PTT', 'OWNER_FOLLOW_UPS', 'SPEND_BUDGET_CARD',
         // fix8 (12-05, owner-decisions 10): after the staging device pass.
         'MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE',
+        // O-12 (1.5.3, E335): connected apps and automations, both on in production; staging phones reached the sign-in page.
+        'COMPOSIO_CONNECT', 'AGENT_AUTOMATIONS',
+        // E45: every ref except the baselines (it says '0' there, so the O-05 filter above sees it now).
+        'MOBILE_FOUR_ZONE_IA',
       ].sort(),
     );
-    for (const off of ['STAGING_SWITCH', 'PHONE_DEVICE_KEY', 'COMPOSIO_CONNECT', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'AGENT_AUTOMATIONS', 'SPEND_APPROVAL_CARD',
+    for (const off of ['STAGING_SWITCH', 'PHONE_DEVICE_KEY', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'SPEND_APPROVAL_CARD',
       'AGENT_VAULT_SETUP_V1_ENABLED', 'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES',
       'TRUST_LADDER', 'AGENT_COLLABORATION', 'DEVICE_MESH_ENABLED', 'MOBILE_PLAN_DECISION', 'MACHINE_MARKET_ENABLED']) {
       expect([off, valueFor(ENV[`EXPO_PUBLIC_${off}`], film)]).toEqual([off, '']);
@@ -94,7 +101,8 @@ describe('the four L9 switches in the APK build', () => {
 
   describe('C-121 review: the release-film guard, run in bash the way Actions runs it', () => {
     const GUARD: string = yaml.load(WORKFLOW).jobs.build.steps.find((s: { name?: string }) => s.name === 'Staging switch guard').run;
-    const MUST_BE_EMPTY = ['COMPOSIO_CONNECT', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'AGENT_AUTOMATIONS', 'SPEND_APPROVAL_CARD', 'AGENT_VAULT_SETUP_V1_ENABLED',
+    // COMPOSIO_CONNECT and AGENT_AUTOMATIONS left this list in O-12 (1.5.3, E335): the film build carries them now.
+    const MUST_BE_EMPTY = ['CHANNEL_INBOX', 'AGENT_MAILBOX', 'SPEND_APPROVAL_CARD', 'AGENT_VAULT_SETUP_V1_ENABLED',
       'DEVICE_RENTAL_ENABLED', 'DEVICE_RENTAL_PAYMENT_ENABLED', 'DEVICE_MARKET_ENABLED', 'SOUL_CORE_IDENTITY_VC_ENABLED', 'OWNER_GOALS', 'SEED_INVITES', 'TRUST_LADDER',
       // DEVICE_RENTAL_PAYMENT_ENABLED (rpay lane): staging previews only, like device rental itself (coord, C-121).
       // MOBILE_PLAN_DECISION (gaps lane, T-30): staging only until the DESK-7 decision (coord, F1 merge, C-121).
@@ -130,7 +138,8 @@ describe('the four L9 switches in the APK build', () => {
       // fix8: the two film switches added on 12-05 are printed with the film switches, not as must-be-empty.
       expect(line).not.toContain('AGENT_PASS_ISSUE');
       const filmLine = GUARD.split(/\r?\n/).find((l) => l.includes('[ci] release-film switches:')) ?? '';
-      for (const name of ['MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE']) expect(filmLine).toContain(`${name}='\${EXPO_PUBLIC_${name}:-}'`);
+      for (const name of ['MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE', 'COMPOSIO_CONNECT', 'AGENT_AUTOMATIONS']) expect(filmLine).toContain(`${name}='\${EXPO_PUBLIC_${name}:-}'`);
+      for (const name of ['COMPOSIO_CONNECT', 'AGENT_AUTOMATIONS']) expect(line).not.toContain(`${name}=`);
     });
 
     it('passes a clean film build and one with the film switches on', () => {

@@ -1,11 +1,13 @@
+import { onUnlessSwitchedOff } from './buildSwitchDefaults';
 /**
- * M0 of the phone redesign (briefs/mobile-redesign-v1.md, owner 10-07: "pocket front desk + remote"). Off unless the
- * build sets EXPO_PUBLIC_MOBILE_M0=1: then 事项 becomes 需要你 and opens first, it leads with the decision cards
- * (NeedsYouSection), 分身 can show the card's QR code full screen, and the old directions have no way in (below).
- * With it off the four-zone build is unchanged.
+ * M0 of the phone redesign (briefs/mobile-redesign-v1.md, owner 10-07: "pocket front desk + remote"). On: 事项 becomes
+ * 需要你 and opens first, it leads with the decision cards (NeedsYouSection), 分身 can show the card's QR code full
+ * screen, and the old directions have no way in (below). Off, the four-zone build is as before M0.
+ * O-05 (1.5.3): on unless the build sets EXPO_PUBLIC_MOBILE_M0=0 (or 'false'), so a bundle made without the
+ * release-film env keeps the film; build-apk.yml sets '0' on every ref outside the film (buildSwitchDefaults.ts).
  */
 export function mobileM0Enabled(value: unknown): boolean {
-  return value === '1';
+  return onUnlessSwitchedOff(value);
 }
 
 // Read as a literal member expression so the Expo build inlines it.
@@ -80,7 +82,6 @@ export const MOBILE_M0_RETIRED_ENTRIES = [
   'pet_detail_skins', // 伙伴宠物详情的皮肤栏（GET v1/pet/skins）
   'lsm_order', // 赌球卡片的下注（POST lsm/orders, lsm/orders/preview）
   'onboarding_plots', // 新手引导查「圈过地没有」（v1/aeon/*）
-  'onboarding_birth_away', // 诞生页的「拍一张」「去市场选」（World / Plaza, not registered in M0）
   'voice_create_pet', // 语音生成宠物（PetCreator，在 World 里）
   'voice_market_search', // 语音搜市场（皮肤、技能、任务市场，M0 都不注册）
   'voice_world_scan', // 语音开世界扫描（WorldEngineScanner）

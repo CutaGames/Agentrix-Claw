@@ -326,7 +326,7 @@ export function AgentPermissionsScreen() {
       const verified = await getUnifiedAgent(activeAgent.id);
       const verifiedPermissions = normalizePermissions(verified.permissions as Partial<PermissionState> | undefined);
       if (JSON.stringify(verifiedPermissions) !== expectedPermissionsJson) {
-        throw new Error(t({ en: 'Server response did not match the saved permissions.', zh: '服务器回读结果与保存内容不一致。' }));
+        throw new Error(t({ en: 'Server response did not match the saved permissions.', zh: '服务器上的权限和刚保存的不一致。' }));
       }
 
       if (activeInstance?.id) {
@@ -344,8 +344,8 @@ export function AgentPermissionsScreen() {
       Alert.alert(
         t({ en: 'Saved ✅', zh: '已保存 ✅' }),
         activeInstance?.id
-          ? t({ en: 'Permissions were saved, verified from the server, and bound to the current instance.', zh: '权限已保存，已从服务器回读校验，并已绑定到当前实例。' })
-          : t({ en: 'Permissions were saved and verified from the server.', zh: '权限已保存，并已从服务器回读校验。' }),
+          ? t({ en: 'Permissions were saved, verified from the server, and bound to the current instance.', zh: '权限已保存，已和服务器核对过，并已用在当前的 Agent 上。' })
+          : t({ en: 'Permissions were saved and verified from the server.', zh: '权限已保存，并已和服务器核对过。' }),
       );
     } catch (e: any) {
       Alert.alert(t({ en: 'Save Failed', zh: '保存失败' }), e?.message || t({ en: 'Failed to update permissions.', zh: '更新权限失败。' }));
@@ -420,7 +420,7 @@ export function AgentPermissionsScreen() {
             })}
           </ScrollView>
           {!agentAccountId && (
-            <Text style={styles.accountPickerHint}>{t({ en: 'Permissions are saved to the selected Agent Account and verified after saving.', zh: '权限会保存到当前选中的智能体账户，并在保存后回读校验。' })}</Text>
+            <Text style={styles.accountPickerHint}>{t({ en: 'Permissions are saved to the selected Agent Account and verified after saving.', zh: '权限会保存到当前选中的 Agent 账户，保存后会和服务器核对一次。' })}</Text>
           )}
         </View>
       )}

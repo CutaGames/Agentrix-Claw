@@ -179,18 +179,12 @@ describe('新手引导', () => {
     expect(facts.hasClaimedPlot).toBe(true);
   });
 
-  it('M0 never reaches 安家永曜城, and 诞生 hides 拍一张 / 去市场选', () => {
+  it('M0 never reaches 安家永曜城, and the first step has no look to pick and no way to World or Plaza (O-07)', () => {
     expect(read('components/onboarding/SoulBirthHost.tsx')).toContain('resolveCurrentStep(firstRunCompleted(completed))');
     const birth = read('components/onboarding/steps/BirthStep.tsx');
-    expect(birth).toContain("const AWAY_SHOWN = mobileM0KeepsEntry('onboarding_birth_away');");
-    const gate = birth.indexOf('{AWAY_SHOWN ? (');
-    expect(gate).toBeGreaterThan(0);
-    const end = birth.indexOf(') : null}', gate);
-    for (const handler of ['onPress={handleCameraGenerate}', 'onPress={handleGoMarket}']) {
-      const at = birth.indexOf(handler);
-      expect([handler, at > gate && at < end]).toEqual([handler, true]);
+    for (const gone of ['handleCameraGenerate', 'handleGoMarket', 'handleSwitchBuiltin', 'PetRenderer', 'navRefNavigate', 'BUILTIN_AVATARS']) {
+      expect([gone, birth.includes(gone)]).toEqual([gone, false]);
     }
-    expect(birth.indexOf('onPress={handleSwitchBuiltin}')).toBeLessThan(gate);
   });
 });
 

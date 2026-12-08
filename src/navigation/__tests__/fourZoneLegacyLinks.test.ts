@@ -32,6 +32,22 @@ const parser = (legacyPath: string) =>
   registeredPatterns.some((rx) => rx.test(clean(legacyPath))) ? { routes: [{ name: 'LEGACY', params: { path: clean(legacyPath) } }] } : undefined;
 
 const notice = (reason: string) => ({ routes: [{ name: 'Main' }, { name: ZONE_UNAVAILABLE_ROUTE, params: { reason } }] });
+/** O-05: M0 is on in this test build (it sets nothing); this is the module as a build with EXPO_PUBLIC_MOBILE_M0=0 has it. */
+function legacyLinksWithM0Off(): typeof import('../four-zone/fourZoneLegacyLinks') {
+  const previous = process.env.EXPO_PUBLIC_MOBILE_M0;
+  process.env.EXPO_PUBLIC_MOBILE_M0 = '0';
+  try {
+    let mod: typeof import('../four-zone/fourZoneLegacyLinks') | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+      mod = require('../four-zone/fourZoneLegacyLinks');
+    });
+    return mod!;
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_MOBILE_M0;
+    else process.env.EXPO_PUBLIC_MOBILE_M0 = previous;
+  }
+}
 const legacyKeys = Object.keys(LEGACY_ROUTE_MAP).map((key) => key.replace('agentrix://', '').replace('/*', '/x1'));
 
 describe('retired features open the notice', () => {
@@ -86,10 +102,12 @@ describe('four-zone equivalents', () => {
 });
 
 describe('hidden legacy routes and unknown links', () => {
-  it('a link with a registered legacy route still opens it (D7)', () => {
-    expect(fourZoneStateFromLegacyPath('market/skill/abc', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'plaza/skills/abc' } }] });
-    expect(fourZoneStateFromLegacyPath('buy?resourceId=sk1', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'plaza/pets/skins/sk1' } }] });
-    expect(fourZoneStateFromLegacyPath('world/map', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'world/map' } }] });
+  it('a link with a registered legacy route still opens it in a build without M0 (D7); with M0 the old directions are retired', () => {
+    const noM0 = legacyLinksWithM0Off();
+    expect(noM0.fourZoneStateFromLegacyPath('market/skill/abc', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'plaza/skills/abc' } }] });
+    expect(noM0.fourZoneStateFromLegacyPath('buy?resourceId=sk1', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'plaza/pets/skins/sk1' } }] });
+    expect(noM0.fourZoneStateFromLegacyPath('world/map', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'world/map' } }] });
+    for (const p of ['market/skill/abc', 'world/map']) expect(fourZoneStateFromLegacyPath(p, parser)).toEqual(notice('link_retired'));
   });
 
   it('a link no route matches opens the notice instead of doing nothing', () => {
@@ -203,7 +221,8 @@ describe('resolveFourZoneLinkState (App.tsx getStateFromPath, four-zone build)',
   });
   it('anything else goes through the legacy mapping', () => {
     expect(resolveFourZoneLinkState('discover/predict', parser)).toEqual(notice('link_retired'));
-    expect(resolveFourZoneLinkState('world/map', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'world/map' } }] });
+    expect(legacyLinksWithM0Off().resolveFourZoneLinkState('world/map', parser)).toEqual({ routes: [{ name: 'LEGACY', params: { path: 'world/map' } }] });
+    expect(resolveFourZoneLinkState('world/map', parser)).toEqual(notice('link_retired'));
     expect(resolveFourZoneLinkState('no/such/place', parser)).toEqual(notice('link_unknown'));
   });
   it('never throws: a parser error (URIError on a bad escape) opens the notice', () => {

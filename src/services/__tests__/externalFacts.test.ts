@@ -30,6 +30,9 @@ jest.mock('../aeon/aeonApi', () => ({
 }));
 
 import { fetchExternalFacts } from '../../components/onboarding/externalFacts';
+// O-05: M0 is on by default now (this test build sets nothing). These cases are about the plots query, which only a
+// build without M0 makes (mobileM0KeepsEntry('onboarding_plots')), so they say so.
+const NO_M0 = false;
 
 describe('fetchExternalFacts — 事实映射', () => {
   beforeEach(() => {
@@ -42,7 +45,7 @@ describe('fetchExternalFacts — 事实映射', () => {
     getMyInstances.mockResolvedValueOnce([{ id: 'i1', deployType: 'cloud' }]);
     listMyPlots.mockResolvedValueOnce([{ id: 'p1' }]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts).toEqual({
       hasInstance: true,
@@ -57,7 +60,7 @@ describe('fetchExternalFacts — 事实映射', () => {
     getMyInstances.mockResolvedValueOnce([]);
     listMyPlots.mockResolvedValueOnce([]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts).toEqual({
       hasInstance: false,
@@ -71,7 +74,7 @@ describe('fetchExternalFacts — 事实映射', () => {
     getMyInstances.mockResolvedValueOnce([{ id: 'i1', deployType: 'cloud', relayConnected: true }]);
     listMyPlots.mockResolvedValueOnce([]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts.desktopPairedBefore).toBe(true);
     expect(getRelayStatus).not.toHaveBeenCalled();
@@ -81,7 +84,7 @@ describe('fetchExternalFacts — 事实映射', () => {
     getMyInstances.mockResolvedValueOnce([{ id: 'i1', deployType: 'cloud', relayToken: 'tok' }]);
     listMyPlots.mockResolvedValueOnce([]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts.desktopPairedBefore).toBe(true);
   });
@@ -91,7 +94,7 @@ describe('fetchExternalFacts — 事实映射', () => {
     getRelayStatus.mockResolvedValueOnce({ connected: true, instanceId: 'i1' });
     listMyPlots.mockResolvedValueOnce([]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts.desktopPairedBefore).toBe(true);
     expect(getRelayStatus).toHaveBeenCalledWith('i1');
@@ -109,7 +112,7 @@ describe('fetchExternalFacts — 主线必达 / 失败回退(Property 1)', () =>
     getMyInstances.mockRejectedValueOnce(new Error('network down'));
     listMyPlots.mockResolvedValueOnce([{ id: 'p1' }]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts).toEqual({
       hasInstance: false,
@@ -122,7 +125,7 @@ describe('fetchExternalFacts — 主线必达 / 失败回退(Property 1)', () =>
     getMyInstances.mockResolvedValueOnce([{ id: 'i1', deployType: 'cloud', relayConnected: true }]);
     listMyPlots.mockRejectedValueOnce(new Error('aeon 500'));
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts).toEqual({
       hasInstance: true,
@@ -136,7 +139,7 @@ describe('fetchExternalFacts — 主线必达 / 失败回退(Property 1)', () =>
     getRelayStatus.mockRejectedValueOnce(new Error('relay timeout'));
     listMyPlots.mockResolvedValueOnce([]);
 
-    const facts = await fetchExternalFacts();
+    const facts = await fetchExternalFacts(NO_M0);
 
     expect(facts.desktopPairedBefore).toBe(true);
   });
@@ -145,7 +148,7 @@ describe('fetchExternalFacts — 主线必达 / 失败回退(Property 1)', () =>
     getMyInstances.mockRejectedValueOnce(new Error('x'));
     listMyPlots.mockRejectedValueOnce(new Error('y'));
 
-    await expect(fetchExternalFacts()).resolves.toEqual({
+    await expect(fetchExternalFacts(NO_M0)).resolves.toEqual({
       hasInstance: false,
       desktopPairedBefore: false,
       hasClaimedPlot: false,

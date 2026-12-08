@@ -1,6 +1,24 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getCurrentLanguage, type Language } from '../stores/i18nStore';
+/** O-14 (12-06 inventory, E335): this screen was English only; it follows the app language now, Chinese by default. */
+const COPY = {
+  title: { zh: '出了点问题', en: 'Something went wrong' },
+  fallback: { zh: '发生了意外错误。', en: 'An unexpected error occurred.' },
+  reset: { zh: '重置后重新开始', en: 'Reset App State' },
+  hint: {
+    zh: '重置会清掉这台手机上保存的登录状态，然后回到开始的页面。',
+    en: 'Resetting clears the sign-in saved on this phone and returns to the start screen.',
+  },
+} as const;
+function language(): Language {
+  try {
+    return getCurrentLanguage() === 'en' ? 'en' : 'zh';
+  } catch {
+    return 'zh';
+  }
+}
 
 interface State {
   hasError: boolean;
@@ -86,19 +104,18 @@ export class AppErrorBoundary extends React.Component<Props, State> {
       if (this.state.retryCount < 2) {
         return <View style={[styles.container, { gap: 0 }]} />;
       }
+      const lang = language();
       return (
         <View style={styles.container}>
           <Text style={styles.icon}>⚠️</Text>
-          <Text style={styles.title}>Something went wrong</Text>
+          <Text style={styles.title}>{COPY.title[lang]}</Text>
           <Text style={styles.message}>
-            {this.state.error?.message ?? 'An unexpected error occurred.'}
+            {this.state.error?.message ?? COPY.fallback[lang]}
           </Text>
-          <TouchableOpacity style={styles.resetBtn} onPress={this.handleReset}>
-            <Text style={styles.resetBtnText}>Reset App State</Text>
+          <TouchableOpacity style={styles.resetBtn} onPress={this.handleReset} accessibilityRole="button">
+            <Text style={styles.resetBtnText}>{COPY.reset[lang]}</Text>
           </TouchableOpacity>
-          <Text style={styles.hint}>
-            Resetting will clear saved session data and return to the setup screen.
-          </Text>
+          <Text style={styles.hint}>{COPY.hint[lang]}</Text>
         </View>
       );
     }

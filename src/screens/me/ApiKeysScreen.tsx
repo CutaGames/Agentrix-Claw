@@ -127,7 +127,7 @@ export function ApiKeysScreen() {
       }
       setForms(initForms);
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Failed to load providers');
+      Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message || t({ en: 'Failed to load providers', zh: '没能读取 AI 厂商列表' }));
     } finally {
       setLoading(false);
     }
@@ -156,7 +156,7 @@ export function ApiKeysScreen() {
       });
       await loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message);
     }
   };
 
@@ -186,10 +186,10 @@ export function ApiKeysScreen() {
         Alert.alert('✅ ' + t({ en: 'Connected', zh: '连接成功' }),
           t({ en: `Latency: ${res.latencyMs}ms`, zh: `延迟: ${res.latencyMs}ms` }));
       } else {
-        Alert.alert('❌ ' + t({ en: 'Failed', zh: '连接失败' }), res.error || 'Unknown error');
+        Alert.alert('❌ ' + t({ en: 'Failed', zh: '连接失败' }), res.error || t({ en: 'Unknown error', zh: '未知错误' }));
       }
     } catch (err: any) {
-      Alert.alert('❌ Error', err.message);
+      Alert.alert('❌ ' + t({ en: 'Error', zh: '出错了' }), err.message);
     } finally {
       setTesting(null);
     }
@@ -206,15 +206,15 @@ export function ApiKeysScreen() {
     }
     for (const field of provider.requiredFields) {
       if (field === 'apiKey' && !form.apiKey && !getSaved(provider.id)) {
-        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), `${field} is required`);
+        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), t({ en: `${field} is required`, zh: `请填写 ${field}` }));
         return;
       }
       if (field === 'secretKey' && !form.secretKey && !getSaved(provider.id)) {
-        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), `${field} is required`);
+        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), t({ en: `${field} is required`, zh: `请填写 ${field}` }));
         return;
       }
       if (field === 'region' && !form.region) {
-        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), `${field} is required`);
+        Alert.alert(t({ en: 'Missing', zh: '缺少信息' }), t({ en: `${field} is required`, zh: `请填写 ${field}` }));
         return;
       }
     }
@@ -234,7 +234,7 @@ export function ApiKeysScreen() {
       Alert.alert('✅', t({ en: 'Provider saved!', zh: '厂商配置已保存！' }));
       await loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message);
     } finally {
       setSaving(null);
     }
@@ -255,7 +255,7 @@ export function ApiKeysScreen() {
               await apiFetch(`/ai-providers/configs/${provider.id}`, { method: 'DELETE' });
               await loadData();
             } catch (err: any) {
-              Alert.alert('Error', err.message);
+              Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message);
             }
           },
         },

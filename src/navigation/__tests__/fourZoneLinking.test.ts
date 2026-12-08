@@ -164,8 +164,8 @@ describe('push taps in four-zone mode', () => {
 describe('App.tsx wiring (source guard)', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'App.tsx'), 'utf8');
 
-  it('tries zone links first, behind the literal four-zone env flag', () => {
-    expect(app).toMatch(/const isFourZoneBuild = process\.env\.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA === 'true'/);
+  it('tries zone links first, behind the literal four-zone env flag (on unless the build says 0, O-05)', () => {
+    expect(app).toMatch(/const isFourZoneBuild = onUnlessSwitchedOff\(process\.env\.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA\);/);
     // resolveFourZoneLinkState runs fourZoneStateFromPath first (fourZoneLegacyLinks.test.ts).
     const fourZoneIdx = app.indexOf('resolveFourZoneLinkState(path, ');
     const v7Idx = app.indexOf('isMobileV7RouteCandidate(path)');

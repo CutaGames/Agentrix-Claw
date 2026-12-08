@@ -17,6 +17,7 @@ import {
 } from './appearance';
 import { normalizeAppearance, resolvePalette } from '../../shared/design-tokens';
 import { APPEARANCE_SYNC_STORAGE_KEY } from '../services/appearanceSync';
+import { onUnlessSwitchedOff } from '../services/buildSwitchDefaults';
 
 export type ThemeMode = 'dark' | 'light';
 const THEME_KEY = 'app_theme_mode';
@@ -107,12 +108,10 @@ function readMode(): ThemeMode {
 
 // ── Design-token appearance (D11, M1-e) ─────────────────────────────────────
 // With the four-zone IA on, colours come from `shared/design-tokens/`:
-// follow system / light / dark × four accents. With it off (shipped default),
-// the legacy dark / light palettes and `app_theme_mode` behave exactly as
-// before. Literal env reads so Babel inlines them.
-const tokenThemed =
-  process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA === 'true' ||
-  process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA === '1';
+// follow system / light / dark × four accents. With it off (only the baseline
+// fixtures say '0', O-05), the legacy dark / light palettes and
+// `app_theme_mode` behave exactly as before. Literal env read so Babel inlines it.
+const tokenThemed = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);
 
 function readAppearance(): Appearance {
   try {

@@ -27,8 +27,9 @@ type ColorsModule = typeof import('../../theme/colors');
 
 function loadColors(fourZone: boolean, stored: Record<string, string> = {}): ColorsModule {
   const previous = process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
+  // O-05: a missing value means four-zone now, so the legacy palette needs an explicit '0' (what baseline builds set).
   if (fourZone) process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '1';
-  else delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
+  else process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '0';
   let mod: ColorsModule | undefined;
   jest.isolateModules(() => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
