@@ -105,6 +105,22 @@ export function loginScreenLayout(layout: LoginLayout): LoginScreenLayout {
   return { main: [promoted], more: layout.more.filter((method) => method.id !== promoted.id), openMore: false };
 }
 
+/**
+ * m154 fix 3: when this network cannot reach Google, 「用 Google 继续」 goes after the other main buttons (the email code
+ * is already first), so it is never the solid one; if it was the only main button, the first usable 更多方式 method
+ * takes the solid place. Google stays listed: the check can be wrong, and a VPN may come on later.
+ */
+export function googleLastWhenUnreachable(shown: LoginScreenLayout, googleUnreachable: boolean): LoginScreenLayout {
+  if (!googleUnreachable) return shown;
+  const google = shown.main.find((method) => method.id === 'google');
+  if (!google) return shown;
+  const others = shown.main.filter((method) => method.id !== 'google');
+  if (others.length > 0) return { ...shown, main: [...others, google] };
+  const promoted = shown.more.find((method) => method.id !== 'openclaw');
+  if (!promoted) return shown;
+  return { main: [promoted, google], more: shown.more.filter((method) => method.id !== promoted.id), openMore: false };
+}
+
 /** The main-button order the contract uses, re-exported for the screen's comment and the tests. */
 export const LOGIN_PRIMARY_ORDER = AUTH_PROVIDER_PRIMARY_V1;
 

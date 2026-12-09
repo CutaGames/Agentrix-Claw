@@ -44,4 +44,4 @@ export function needsYouLoadProblems(failed: Readonly<Record<NeedsYouLoadProblem
   return lines;
 }
 
-export const NEEDS_YOU_OFFLINE_LINE = { zh: '连上网络以后，这一页会自己刷新。', en: 'This page refreshes by itself once you are back online.' } as const;
+export const NEEDS_YOU_OFFLINE_LINE = { zh: '连上服务器以后，这一页会自己刷新。', en: 'This page refreshes by itself once the server can be reached again.' } as const;

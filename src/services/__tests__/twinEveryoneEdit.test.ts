@@ -373,7 +373,7 @@ describe('twinEveryoneEdit · what the pages show', () => {
     expect(twinEveryoneProblemCopy({ kind: 'invalid', reason: 'invalid_shape', detail: ['intro too long'] }).zh).toContain('280');
     expect(twinEveryoneProblemCopy({ kind: 'invalid', reason: 'invalid_shape', detail: ['displayName looks like a secret'] }).zh).toContain('密码或密钥');
     expect(twinEveryoneProblemCopy({ kind: 'invalid', reason: 'invalid_shape', detail: ['displayName length'] }).zh).toContain('40');
-    expect(twinEveryoneProblemCopy({ kind: 'failed', reason: 'network' }).zh).toContain('网络');
+    expect(twinEveryoneProblemCopy({ kind: 'failed', reason: 'network' }).zh).toContain('连不上服务器');
     expect(twinEveryoneProblemCopy({ kind: 'failed', reason: 'http_500' })).toEqual(twinEveryoneProblemCopy(rejectedBy('something_new')));
     const all: TwinEveryoneEditProblem[] = [
       { kind: 'invalid', reason: 'x', detail: [] },

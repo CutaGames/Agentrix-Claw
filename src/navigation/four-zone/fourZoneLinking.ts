@@ -1,6 +1,6 @@
 /**
  * fourZoneLinking — deep links and push taps into the four-zone IA
- * (M1-c, flag `mobile.four_zone_ia`).
+ * (M1-c; the only navigator since 1.5.4, O-27).
  *
  * A zone link (`agentrix://matters/pending?ref=…`, `https://agentrix.top/twin`,
  * `/my/devices`) becomes a navigation state built from the route table, so

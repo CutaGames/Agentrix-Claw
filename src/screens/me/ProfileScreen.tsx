@@ -305,7 +305,7 @@ export function ProfileScreen() {
       {/* ── 4. My & Promote ─────────────────────────── */}
       <Section title={t({ en: 'My stuff', zh: '我的' })}>
         {SOUL_CORE_VIEW_ENABLED ? (
-          <MenuItem icon="🔮" label={t({ en: 'Soul Core', zh: '元神' })} onPress={() => navigation.navigate('SoulCoreView', {})} testID="me-soul-core" />
+          <MenuItem icon="🔮" label={t({ en: 'Trust & reputation', zh: '信任与信誉' })} onPress={() => navigation.navigate('SoulCoreView', {})} testID="me-soul-core" />
         ) : null}
         <MenuItem icon="📦" label={t({ en: 'Orders', zh: '订单' })} onPress={() => navigation.navigate('MyOrders')} testID="me-orders" />
         <MenuItem icon="⚡" label={t({ en: 'Installed Skills', zh: '已装技能' })} onPress={() => navigation.navigate('MySkills')} testID="me-skills" />
@@ -377,8 +377,8 @@ export function ProfileScreen() {
           setAdvancedOpen((v) => !v);
         }}
       >
-        <MenuItem icon="🤖" label={t({ en: 'AI Providers & keys', zh: 'AI 厂商 · API Keys' })} onPress={() => navigation.navigate('ApiKeys')} />
-        <MenuItem icon="🧩" label={t({ en: 'Local AI Model', zh: '本地 AI 模型' })} onPress={() => navigation.navigate('LocalAiModel')} />
+        <MenuItem icon="🤖" label={t({ en: 'AI accounts & keys', zh: 'AI 账号与密钥' })} onPress={() => navigation.navigate('ApiKeys')} />
+        <MenuItem icon="🧩" label={t({ en: 'On-device models', zh: '本机模型' })} onPress={() => navigation.navigate('LocalAiModel')} />
         <MenuItem icon="🧵" label={t({ en: 'Wallet Backup', zh: '钱包备份' })} onPress={() => navigation.navigate('WalletBackup')} />
         <MenuItem icon="🌐" label={t({ en: 'Social Listener', zh: '社交桥接' })} onPress={() => navigation.navigate('SocialListener')} />
       </Section>

@@ -1,15 +1,5 @@
 {
   "version": 1,
   "pattern": "权威|回读|投影|失败闭合|失败关闭|owner-scoped|canonical|枚举|authoritative|fail(?:s|ed)? closed|后端",
-  "files": {
-    "src/screens/agent-first/AgentEconomyScreens.tsx": 16,
-    "src/screens/agent-first/work/AgentHomeScreen.tsx": 5,
-    "src/screens/agent-first/work/AgentSoulCoreScreen.tsx": 2,
-    "src/screens/me/LocalAiModelScreen.tsx": 7,
-    "src/screens/soul-core/SoulCoreNfcDevelopmentCard.tsx": 1,
-    "src/screens/team/AgentProfileScreen.tsx": 1,
-    "src/screens/world/PlotExperienceScreen.tsx": 4,
-    "src/screens/WorldAssetInventoryScreen.tsx": 1,
-    "src/screens/WorldEngineScannerScreen.tsx": 1
-  }
+  "files": {}
 }

@@ -1,7 +1,7 @@
 /**
- * M1 "订单只读" — the orders the owner placed, on the phone (buyerOrders.ts, BuyerOrdersScreen). Read only:
- * the service only ever GETs the buyer routes, the screen writes nothing and links every action to the Web
- * order page; M0 builds route the order notice and 收入与回执's "maybe yours" here instead of the web.
+ * M1 "订单只读" — the orders the owner placed, on the phone (buyerOrders.ts, BuyerOrdersScreen). The service
+ * GETs the buyer routes and (O-16, 1.5.4) sends one write, 验收通过; every other action links to the Web order
+ * page; M0 builds route the order notice and 收入与回执's "maybe yours" here instead of the web.
  */
 import { describe, it, expect } from '@jest/globals';
 import * as fs from 'fs';
@@ -9,7 +9,18 @@ import * as path from 'path';
 import type { HttpRequestV1, HttpResponseV1, HttpTransportV1 } from '../../../shared/client/transport';
 import { ORDER_ESCROW_SCHEMA_VERSION } from '../../../shared/types/order-escrow';
 import { decodeOrderBuyerView, type OrderBuyerView } from '../../../shared/types/order-escrow-view';
-import { BUYER_ORDERS_LIST_PATH, buyerOrderNextOnWeb, buyerOrderPath, readBuyerOrder, readBuyerOrders } from '../buyerOrders';
+import {
+  BUYER_ACCEPT_WORDS,
+  BUYER_ORDERS_LIST_PATH,
+  acceptBuyerOrder,
+  buyerAcceptOutcomeWords,
+  buyerCanAccept,
+  buyerOrderAcceptIdempotencyKey,
+  buyerOrderNextOnWeb,
+  buyerOrderPath,
+  readBuyerOrder,
+  readBuyerOrders,
+} from '../buyerOrders';
 import { orderEscrowTimeline } from '../twinOrderTimeline';
 
 const BASE = 'https://api.example.test/api';
@@ -121,6 +132,60 @@ describe('what is open on the web, in the buyer’s words', () => {
   });
 });
 
+describe('O-16: 验收通过 on the phone', () => {
+  const ACTION = `POST /order-escrow/orders/${ORDER_ID}/actions`;
+  const delivered = (overrides: Record<string, unknown> = {}) =>
+    view({ status: 'delivered', deliveredAt: '2026-10-07T09:30:00.000Z', delivery: { answerText: 'x', deliveryRefs: [] }, ...overrides });
+  it('sends the web’s accept call with the order’s version and one key per version, and no amount', async () => {
+    const http = transport({ [ACTION]: ok(buyerJson({ status: 'accepted', version: 4, deliveredAt: '2026-10-07T09:30:00.000Z', delivery: { answerText: 'x', deliveryRefs: [] } })) });
+    const outcome = await acceptBuyerOrder(delivered(), { ...base, transport: http, nowMs: NOW });
+    expect(outcome.kind).toBe('done');
+    expect(http.calls).toHaveLength(1);
+    expect(http.calls[0]).toMatchObject({ method: 'POST', path: `${BASE}/order-escrow/orders/${ORDER_ID}/actions` });
+    expect(http.calls[0].body).toEqual({ action: 'accept', expectedVersion: 3, idempotencyKey: `order:mobile:accept:${ORDER_ID}:v3` });
+    expect(buyerOrderAcceptIdempotencyKey(delivered())).toBe(buyerOrderAcceptIdempotencyKey(delivered()));
+    expect(buyerAcceptOutcomeWords(outcome).zh).toBe('已验收。这是测试订单，不动真钱。');
+  });
+  it('only a delivered order the buyer can still accept: not before delivery, not after acceptance or release, not unknown', async () => {
+    const none = transport({});
+    for (const status of ['paid', 'accepted', 'settled', 'refunded', 'disputed', 'unknown', 'cancelled']) {
+      const order = delivered({ status });
+      expect(buyerCanAccept(order, NOW)).toBe(false);
+      expect(await acceptBuyerOrder(order, { ...base, transport: none, nowMs: NOW })).toEqual({ kind: 'blocked', reason: 'not_available' });
+    }
+    expect(buyerCanAccept(delivered(), NOW)).toBe(true);
+    expect(await acceptBuyerOrder(delivered(), { baseUrl: BASE, token: '', transport: none, nowMs: NOW })).toEqual({ kind: 'blocked', reason: 'authentication_required' });
+    expect(await acceptBuyerOrder({ ...delivered(), orderId: 'order_1' }, { ...base, transport: none, nowMs: NOW })).toEqual({ kind: 'blocked', reason: 'order_ref_invalid' });
+    expect(none.calls).toHaveLength(0);
+  });
+  it('not this order’s buyer (404), changed (409), needs the web (403), offline: one request each, never done, said as is', async () => {
+    const once = async (route: Route) => {
+      const http = transport({ [ACTION]: route });
+      const outcome = await acceptBuyerOrder(delivered(), { ...base, transport: http, nowMs: NOW });
+      return { outcome, calls: http.calls.length };
+    };
+    expect(await once({ status: 404, body: { code: 'order_not_found' } })).toEqual({ outcome: { kind: 'not_found' }, calls: 1 });
+    expect(await once({ status: 409, body: { code: 'order_version_conflict' } })).toEqual({ outcome: { kind: 'changed', reason: 'order_version_conflict' }, calls: 1 });
+    expect(await once({ status: 403, body: { code: 'sign_in_required' } })).toEqual({ outcome: { kind: 'needs_web', reason: 'sign_in_required' }, calls: 1 });
+    expect(await once('throw')).toEqual({ outcome: { kind: 'failed', reason: 'network', retryable: true }, calls: 1 });
+    expect(await once(ok(buyerJson({ orderId: OTHER_ID, status: 'accepted' })))).toEqual({ outcome: { kind: 'changed', reason: 'response_malformed' }, calls: 1 });
+    // o16 review LOW-1: a 200 whose order is still delivered is not "accepted, the money goes to them".
+    const stillDelivered = buyerJson({ status: 'delivered', version: 4, deliveredAt: '2026-10-07T09:30:00.000Z', delivery: { answerText: 'x', deliveryRefs: [] } });
+    expect(await once(ok(stillDelivered))).toEqual({ outcome: { kind: 'changed', reason: 'response_not_accepted' }, calls: 1 });
+    expect((await once(ok(buyerJson({ status: 'settled', version: 5 })))).outcome.kind).toBe('done');
+    // o16 review LOW-2: no answer is not "it did not go through"; the page reads the order again.
+    expect(buyerAcceptOutcomeWords({ kind: 'failed', reason: 'network', retryable: true }).zh).toBe('没有收到结果，已重新读取订单，请看订单状态。');
+    expect(buyerAcceptOutcomeWords({ kind: 'failed', reason: 'network', retryable: true }).zh).not.toContain('没有验收成功');
+    expect(buyerAcceptOutcomeWords({ kind: 'failed', reason: 'http_502', retryable: true }).zh).toBe('没有验收成功，可以再点一次。');
+    expect(buyerAcceptOutcomeWords({ kind: 'not_found' }).zh).toBe('没有这笔订单，或者你没有权限看。');
+    expect(buyerAcceptOutcomeWords({ kind: 'changed', reason: 'order_dispute_window_closed' }).zh).toContain('已自动验收');
+    expect(BUYER_ACCEPT_WORDS.confirm.zh).toBe('验收后平台会把钱放给对方，之后不能再提出争议。确定？');
+    // Same words as the web's confirmation.
+    const web = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'frontend', 'components', 'orders', 'BuyerOrderPage.tsx'), 'utf8');
+    expect(web).toContain(BUYER_ACCEPT_WORDS.confirm.zh);
+  });
+});
+
 describe('source guards', () => {
   const read = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
   const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -130,13 +195,17 @@ describe('source guards', () => {
   const matters = read('screens', 'four-zone', 'MattersHomeScreen.tsx');
   const income = read('screens', 'four-zone', 'TwinIncomeScreen.tsx');
 
-  it('the service only reads the buyer routes', () => {
-    expect(service.match(/method: '([A-Z]+)'/g)).toEqual(["method: 'GET'"]);
-    expect(service).not.toMatch(/\/actions|'POST'|'PUT'|'DELETE'|idempotencyKey|as=seller/);
+  it('the service reads the buyer routes and writes exactly one thing, accept (O-16)', () => {
+    expect(service.match(/method: '([A-Z]+)'/g)).toEqual(["method: 'GET'", "method: 'POST'"]);
+    expect(service.match(/action: '([a-z_]+)'/g)).toEqual(["action: 'accept'"]);
+    expect(service).not.toMatch(/'PUT'|'DELETE'|as=seller|amountMinor/);
   });
 
-  it('the screen writes nothing: every action is a link to the web order page', () => {
-    expect(screen).not.toMatch(/apiFetch|[^A-Za-z.]fetch\(|transport\.request|useMutation|Alert\.alert/);
+  it('the screen writes only through acceptBuyerOrder, after the web’s confirmation; every other action links the web', () => {
+    expect(screen).not.toMatch(/apiFetch|[^A-Za-z.]fetch\(|transport\.request/);
+    expect(screen.match(/accept\.mutate\(/g)).toHaveLength(1);
+    expect(screen).toMatch(/Alert\.alert\(t\(BUYER_ACCEPT_WORDS\.label\), t\(BUYER_ACCEPT_WORDS\.confirm\), \[[\s\S]*?onPress: \(\) => accept\.mutate\(order\)/);
+    expect(screen).toContain('{buyerCanAccept(order) ? (');
     expect(screen).toMatch(/open\(getBuyerOrderWebUrl\(order\.orderId\)\)/);
     expect(screen).toMatch(/orderEscrowTimeline\(order, 'buyer'\)/);
   });

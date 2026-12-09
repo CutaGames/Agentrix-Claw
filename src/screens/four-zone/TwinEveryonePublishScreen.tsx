@@ -9,9 +9,11 @@
  *      (face / fingerprint; D16 as changed by the owner on 10-07) and the same request goes once more.
  * Only the device key confirms here: no e-mail code, and nothing on this page signs anyone out.
  *
- * A build without the phone key (`TWIN_EVERYONE_PUBLISH_ON_PHONE` false; formal builds today) cannot do step 4, so it
- * sends the owner to the Web for publishing. Showing the card, its link and taking it back work in every build:
- * taking back tightens, and needs no confirmation.
+ * O-16 (1.5.4): every four-zone build shows the form (`TWIN_EVERYONE_PUBLISH_ON_PHONE`). A build without the phone key
+ * (formal builds today, `PHONE_DEVICE_KEY_ENABLED` false) has nothing to confirm step 4 with, so publishing goes through
+ * only within 10 minutes of signing in (E310: the server checks it); after that the server refuses and the page says to
+ * publish on the Web. No e-mail code here (E310 leaves that to the owner). Showing the card, its link and taking it back
+ * work in every build: taking back tightens, and needs no confirmation.
  *
  * A licensed-trade card (five identity lines, agency review) is published on the Web for now.
  */
@@ -58,8 +60,10 @@ import {
 } from '../../services/twinEveryonePages';
 import { TwinEveryoneButton, TwinEveryoneCheck, TwinEveryoneFrame, TwinEveryoneNoticeLine, useTwinEveryonePage, type TwinEveryonePage } from './TwinEveryoneParts';
 
-/** Same switch as putting a professional twin back from the phone (`TWIN_REPUBLISH_ON_PHONE`, TwinStatusScreen). */
-export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;
+/** O-16: the form is on the phone in every four-zone build; the phone key (when the build has it) confirms step 4. */
+export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED;
+/** This build can hold a phone key (staging builds), so a phone without one can register it in 我的 → 设备. */
+const PHONE_KEY_BUILD = PHONE_DEVICE_KEY_ENABLED;
 
 const LIMITS = DIGITAL_TWIN_EVERYONE_LIMITS_V1;
 const STEP_UP_MINUTES = Math.round(STEP_UP_MAX_AGE_SECONDS / 60);
@@ -374,7 +378,7 @@ function PublishForm({ page, twin }: BodyProps) {
         testID="twin-everyone-publish-attest"
       />
 
-      {phoneKey === false ? (
+      {phoneKey === false && PHONE_KEY_BUILD ? (
         <View style={styles.item} testID="twin-everyone-publish-no-key">
           <Text style={styles.muted}>
             {t({
@@ -383,6 +387,17 @@ function PublishForm({ page, twin }: BodyProps) {
             })}
           </Text>
           <TwinEveryoneButton styles={styles} label={t({ zh: '去登记这台手机', en: 'Register this phone' })} onPress={toDevices} testID="twin-everyone-publish-register" />
+        </View>
+      ) : null}
+      {phoneKey === false && !PHONE_KEY_BUILD ? (
+        <View style={styles.item} testID="twin-everyone-publish-recent-sign-in">
+          <Text style={styles.muted}>
+            {t({
+              zh: `公开时要确认是你本人：刚登录的 ${STEP_UP_MINUTES} 分钟内可以直接在这里公开。过了这个时间，这个版本的应用还不能用面容或指纹确认，公开这一步请到网页上做。`,
+              en: `Publishing needs to know it is you: within ${STEP_UP_MINUTES} minutes of signing in you can publish right here. After that, this version of the app cannot confirm with face or fingerprint yet, so publish on the web.`,
+            })}
+          </Text>
+          <TwinEveryoneButton styles={styles} label={t({ zh: '到网页上公开', en: 'Publish on the web' })} onPress={openTwinWeb} testID="twin-everyone-publish-recent-web" />
         </View>
       ) : null}
 

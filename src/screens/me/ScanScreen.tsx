@@ -291,7 +291,7 @@ export function ScanScreen() {
 
         const platformLabel = desktopPairPlatformLabel(code.platform, t);
         Alert.alert(
-          t({ en: 'Paired!', zh: '配对成功！' }),
+          t({ en: 'Paired!', zh: '绑定成功！' }),
           t({ en: `${platformLabel} is now logged in with your account.`, zh: `${platformLabel}已使用你的账号登录。` }),
           [{ text: t({ en: 'OK', zh: '确定' }), onPress: () => navigation.goBack() }],
         );
@@ -413,7 +413,7 @@ export function ScanScreen() {
           onPress={() => setMode('qr')}
         >
           <Text style={[styles.modeChipText, mode === 'qr' && styles.modeChipTextActive]}>
-            {t({ en: 'QR Pairing', zh: '二维码配对' })}
+            {t({ en: 'QR Pairing', zh: '扫码绑定' })}
           </Text>
         </TouchableOpacity>
       </View>

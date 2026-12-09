@@ -50,24 +50,42 @@ const SPRITE_SPECS: Record<PetSpriteKey, SpriteSpec> = {
 };
 
 /**
- * Static require map — the DEFAULT clan sprite set the app always ships.
+ * O-30 (1.5.4): the sprite sheets (about 13.4 MB of the 1.5.3 APK) are only shown by the companion ball (off in the
+ * four-zone IA, globalLayerPolicy), the World stack (not registered in an M0 four-zone build) and the splash (which
+ * shows the Agentrix logo when this is false, App.tsx). Both switches are read as literal member expressions, so a
+ * release build inlines them and Metro's constant folding drops the requires below: the sheets are left out of the
+ * film and the four-zone preview with M0 on, and stay in builds that switch M0 or the four-zone IA off ('0' or
+ * 'false', as onUnlessSwitchedOff reads them). Without them the component draws its transparent box.
+ * src/services/__tests__/apkSlimO30.test.ts checks this. The maps test a local constant: an exported one is not
+ * folded once the module is turned into CommonJS.
+ */
+// O-27 (1.5.4): the four-zone IA is the only one, so only M0 decides.
+const SPRITES_BUNDLED =
+  process.env.EXPO_PUBLIC_MOBILE_M0 === '0' ||
+  process.env.EXPO_PUBLIC_MOBILE_M0 === 'false';
+export const PET_SPRITES_BUNDLED = SPRITES_BUNDLED;
+
+/**
+ * Static require map — the DEFAULT clan sprite set.
  * Adding a new sprite = adding an entry here. RN bundler resolves these at
  * build time (require() needs literal string paths).
  */
-const DEFAULT_SPRITE_SOURCES: Record<PetSpriteKey, ImageSourcePropType> = {
-  walk: require('../../assets/pets/sprites/default/walk.png'),
-  idle: require('../../assets/pets/sprites/default/idle.png'),
-  sleep: require('../../assets/pets/sprites/default/sleep.png'),
-  sit: require('../../assets/pets/sprites/default/sit.png'),
-  jump: require('../../assets/pets/sprites/default/jump.png'),
-  eat: require('../../assets/pets/sprites/default/eat.png'),
-  listen: require('../../assets/pets/sprites/default/listen.png'),
-  talk: require('../../assets/pets/sprites/default/talk.png'),
-  'pro-thinking': require('../../assets/pets/sprites/default/pro-thinking.png'),
-  'pro-typing': require('../../assets/pets/sprites/default/pro-typing.png'),
-  'pro-done': require('../../assets/pets/sprites/default/pro-done.png'),
-  alert: require('../../assets/pets/sprites/default/alert.png'),
-};
+const DEFAULT_SPRITE_SOURCES: Partial<Record<PetSpriteKey, ImageSourcePropType>> = SPRITES_BUNDLED
+  ? {
+      walk: require('../../assets/pets/sprites/default/walk.png'),
+      idle: require('../../assets/pets/sprites/default/idle.png'),
+      sleep: require('../../assets/pets/sprites/default/sleep.png'),
+      sit: require('../../assets/pets/sprites/default/sit.png'),
+      jump: require('../../assets/pets/sprites/default/jump.png'),
+      eat: require('../../assets/pets/sprites/default/eat.png'),
+      listen: require('../../assets/pets/sprites/default/listen.png'),
+      talk: require('../../assets/pets/sprites/default/talk.png'),
+      'pro-thinking': require('../../assets/pets/sprites/default/pro-thinking.png'),
+      'pro-typing': require('../../assets/pets/sprites/default/pro-typing.png'),
+      'pro-done': require('../../assets/pets/sprites/default/pro-done.png'),
+      alert: require('../../assets/pets/sprites/default/alert.png'),
+    }
+  : {};
 
 /**
  * P2 — per-clan sprite registry. Wired for C_learn (owl/Pino),
@@ -84,7 +102,7 @@ const DEFAULT_SPRITE_SOURCES: Record<PetSpriteKey, ImageSourcePropType> = {
 type ClanCode = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 const CLAN_SPRITE_SOURCES: Partial<
   Record<ClanCode, Partial<Record<PetSpriteKey, ImageSourcePropType>>>
-> = {
+> = !SPRITES_BUNDLED ? {} : {
   // A (Office) = the shipped `default` set (kitsune 九尾灵狐) — no override.
   //
   // B_life (Mochi 团子猫) + D_play (Goblin 哥布): only 定妆照 delivered so

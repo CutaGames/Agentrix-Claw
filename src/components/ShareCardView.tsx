@@ -57,12 +57,17 @@ export interface ShareCardProps {
   onShare?: () => void;
 }
 
+/** O-13 (m154 fix 6): a shared card names the brand Agentrix only, with no retired product name or crab emoji. */
+export const SHARE_CARD_DEFAULT_TITLE = 'Agentrix';
+export const SHARE_CARD_DEFAULT_SUBTITLE = Object.freeze({ zh: '你的 AI Agent', en: 'Your AI Agent' });
+export const SHARE_CARD_DEFAULT_EMOJI = '🤖';
+
 export function ShareCardView({
   shareUrl,
-  title = 'Agentrix-Claw',
-  subtitle = 'Your AI Agent, Powered by OpenClaw',
+  title = SHARE_CARD_DEFAULT_TITLE,
+  subtitle: subtitleProp,
   twin,
-  headerEmoji = '🦀',
+  headerEmoji = SHARE_CARD_DEFAULT_EMOJI,
   imageUrl,
   userName,
   categoryLabel,
@@ -81,6 +86,7 @@ export function ShareCardView({
   onShare,
 }: ShareCardProps) {
   const { t } = useI18n();
+  const subtitle = subtitleProp ?? t(SHARE_CARD_DEFAULT_SUBTITLE);
   const viewShotRef = useRef<ViewShot>(null);
   const [capturing, setCapturing] = useState(false);
   const [copied, setCopied] = useState(false);

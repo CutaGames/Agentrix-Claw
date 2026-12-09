@@ -13,3 +13,12 @@
 export function onUnlessSwitchedOff(value: unknown): boolean {
   return !(value === '0' || value === 'false');
 }
+
+/**
+ * O-29 (1.5.4): every other build switch is off unless the build says exactly '1' ('true', 'yes' and the rest are
+ * off). The switch registry (src/config/mobileSwitches.ts) lists every EXPO_PUBLIC_* name and which of the two
+ * readings it has; src/services/__tests__/mobileSwitchRegistry.test.ts checks every read in the app code.
+ */
+export function switchedOn(value: unknown): boolean {
+  return value === '1';
+}

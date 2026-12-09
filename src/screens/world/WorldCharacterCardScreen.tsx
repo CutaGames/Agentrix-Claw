@@ -133,7 +133,7 @@ export function WorldCharacterCardScreen() {
 
   // card_only 引导: 平台 3D 未开放, 跳到"我的 → AI 厂商与订阅"绑定自己的 3D provider。
   const onUseOwnProvider = useCallback(() => {
-    (navigation as any).navigate('Me', { screen: 'ApiKeys' });
+    (navigation as any).navigate('My', { screen: 'ApiKeys', initial: false });
   }, [navigation]);
 
   if (!card) {

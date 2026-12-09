@@ -29,11 +29,11 @@ const TILES: MarketTile[] = [
   },
   {
     emoji: '🎨', title: '皮肤市场', subtitle: '给你的宠物换装、换形态',
-    go: (nav) => nav.navigate('Me', { screen: 'PetSkinMarketplace' }),
+    go: (nav) => nav.navigate('My', { screen: 'PetSkinMarketplace', initial: false }),
   },
   {
     emoji: '🦊', title: '宠物 / 繁育', subtitle: '领养、繁育、组队你的 AI 宠物',
-    go: (nav) => nav.navigate('Me', { screen: 'PetBreed' }),
+    go: (nav) => nav.navigate('My', { screen: 'PetBreed', initial: false }),
   },
   {
     emoji: '🛒', title: '集市广场', subtitle: '完整集市:商品 / 资源 / 服务',
@@ -41,7 +41,7 @@ const TILES: MarketTile[] = [
   },
   {
     emoji: '🔑', title: 'AI 厂商与订阅', subtitle: '用自己的 API / 订阅驱动 agent',
-    go: (nav) => nav.navigate('Me', { screen: 'ApiKeys' }),
+    go: (nav) => nav.navigate('My', { screen: 'ApiKeys', initial: false }),
   },
 ];
 

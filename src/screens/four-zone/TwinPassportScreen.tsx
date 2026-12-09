@@ -20,12 +20,12 @@
  *   EXPO_PUBLIC_SOUL_CORE_IDENTITY_VC_ENABLED=1); issuing stays on Web.
  * - T-22 (R13): the Agent's wallet (`AgentWalletCard`, behind EXPO_PUBLIC_AGENT_VAULT_SETUP_V1_ENABLED=1): create one or
  *   see the kind, short address and balance; the limits are the spending budget card under it.
- * - D1 settings entry: the owner's spending budget (`SpendBudgetCard`, behind EXPO_PUBLIC_SPEND_BUDGET_CARD=1);
- *   lowering saves at once, raising confirms identity on the spot first.
+ * - O-17 (1.5.4): the 花钱上限 (spend-budgets) is set only in 我的 → 钱包与预算 (`SpendBudgetCard` there); this page
+ *   shows one line and a link to it (behind EXPO_PUBLIC_SPEND_BUDGET_CARD=1, as the card was).
  */
 import React from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAgentPassport } from '../../hooks/useAgentPassport';
 import { buildMobileAgentPassportCard, type AgentPassportReadState } from '../../services/agentPassport';
@@ -43,10 +43,9 @@ import {
 } from '../../services/passportShares';
 import { getPassportWebUrl } from '../../services/webHandoff';
 import { TwinIdentityCredential } from './TwinIdentityCredential';
-import { SpendBudgetCard } from '../../components/SpendBudgetCard';
 import { AgentWalletCard } from '../../components/AgentWalletCard';
 import { AGENT_VAULT_SETUP_ENABLED } from '../../services/agentVault';
-import { SPEND_BUDGET_CARD_ENABLED } from '../../services/spendBudget';
+import { SPEND_BUDGET_CARD_ENABLED, SPEND_LIMIT_ONE_PLACE_WORDS } from '../../services/spendBudget';
 import { SeedInvitesCard } from '../../components/SeedInvitesCard';
 import { SEED_INVITES_ENABLED } from '../../services/seedInvites';
 import { TrustLadderCard } from '../../components/TrustLadderCard';
@@ -124,6 +123,7 @@ export function TwinPassportScreen() {
   const lang: Lang = language === 'zh' ? 'zh' : 'en';
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
+  const navigation = useNavigation<any>();
   const activeInstance = useAuthStore((state) => state.activeInstance);
   const agentAccountId: string = activeInstance?.agentAccountId ?? activeInstance?.metadata?.agentAccountId ?? '';
   const { state, refetch } = useAgentPassport(agentAccountId || undefined);
@@ -195,7 +195,7 @@ export function TwinPassportScreen() {
   const confirmRevoke = (share: MobilePassportShare) => {
     Alert.alert(
       t({ en: 'Revoke this link?', zh: '收回这条分享链接？' }),
-      t({ en: 'Anyone opening it will see that it was revoked. This takes effect now.', zh: '之后打开这个链接的人会看到"已收回"。立即生效。' }),
+      t({ en: 'Anyone opening it will see that it was revoked. This takes effect now.', zh: '之后打开这个链接的人会看到「已收回」。立即生效。' }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
         { text: t({ en: 'Revoke', zh: '收回' }), style: 'destructive', onPress: () => revoke.mutate(share.shareId) },
@@ -261,7 +261,21 @@ export function TwinPassportScreen() {
 
       {AGENT_VAULT_SETUP_ENABLED && agentAccountId ? <AgentWalletCard agentAccountId={agentAccountId} /> : null}
       {IDENTITY_CREDENTIAL_ENABLED && agentAccountId ? <TwinIdentityCredential agentAccountId={agentAccountId} /> : null}
-      {SPEND_BUDGET_CARD_ENABLED && agentAccountId ? <SpendBudgetCard agentAccountId={agentAccountId} /> : null}
+      {/* O-17 (1.5.4): the 花钱上限 itself lives in 我的 → 钱包与预算; the passport only links there. */}
+      {SPEND_BUDGET_CARD_ENABLED && agentAccountId ? (
+        <View style={styles.block} testID="twin-passport-spend-limit-link">
+          <Text style={styles.factLabel}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.title)}</Text>
+          <Text style={styles.muted}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.body)}</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('My', { screen: 'MyWallet', initial: false })}
+            accessibilityRole="button"
+            style={styles.spendLimitLink}
+            testID="twin-passport-open-wallet"
+          >
+            <Text style={styles.spendLimitLinkText}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.button)}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       {TRUST_LADDER_ENABLED && agentAccountId ? <TrustLadderCard agentAccountId={agentAccountId} /> : null}
       {SEED_INVITES_ENABLED ? <SeedInvitesCard /> : null}
       {OWNER_GOALS_ENABLED ? <OwnerGoalsCard /> : null}
@@ -394,6 +408,8 @@ const makeStyles = (c: Palette) =>
     fact: { gap: 3 },
     factHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
     factLabel: { color: c.textPrimary, fontSize: 14, fontWeight: '800' },
+    spendLimitLink: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+    spendLimitLinkText: { color: c.accent, fontSize: 14, fontWeight: '800' },
     factValue: { color: c.textSecondary, fontSize: 13, lineHeight: 20 },
     toneReady: { color: c.success, fontSize: 11, fontWeight: '800' },
     toneTodo: { color: c.warning, fontSize: 11, fontWeight: '800' },

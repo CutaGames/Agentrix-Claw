@@ -22,7 +22,7 @@ import { resolveLegacyPath } from '../legacyRouteTable';
 import { MOBILE_M0_ENABLED } from '../../services/mobileM0';
 import type { NavDestination } from '../navCatalog';
 import { fourZoneStateForDestination, fourZoneStateFromPath, type FourZonePartialState } from './fourZoneLinking';
-import { ZONE_UNAVAILABLE_ROUTE } from './fourZoneRoutes';
+import { ZONE_UNAVAILABLE_ROUTE, fourZoneStackHome } from './fourZoneRoutes';
 
 export const FOUR_ZONE_LINK_NOTICE_REASONS = ['link_retired', 'link_unknown'] as const;
 export type FourZoneLinkNoticeReason = (typeof FOUR_ZONE_LINK_NOTICE_REASONS)[number];
@@ -64,6 +64,19 @@ export const FOUR_ZONE_RETIRED_LEGACY_PATHS: readonly string[] = [
   // 空投, NFT 铸造
   'airdrop',
   'home/nft-mint',
+  // O-27 (1.5.4): the agent-first tabs (Agent / Actions / Creation) and the old root onboarding routes
+  // (InvitationGate, Onboarding) are gone with their navigators.
+  'agents',
+  'agents/*',
+  'actions',
+  'actions/*',
+  'creation',
+  'creation/*',
+  'agent/companion',
+  'destination-error',
+  'invitation-gate',
+  'onboarding',
+  'onboarding/*',
 ];
 
 /**
@@ -82,6 +95,36 @@ export const MOBILE_M0_RETIRED_CANONICAL_PATHS: readonly string[] = [
   'me/pet/playground',
   'me/pet/skins',
 ];
+
+/**
+ * O-22 (1.5.4): old paths (after the legacy table) of the pages merged into one in M0 builds, which do not register the
+ * old copies (mobileM0.ts MOBILE_M0_MERGED_ME_SCREENS). Checked before the hidden routes. The notice list and the
+ * scanner need no row: the legacy table already sends `me/notifications` to `inbox` and `me/scan` to `scan`.
+ */
+export type FourZoneMergedLink =
+  | { kind: 'zone'; destination: NavDestination }
+  /** A page inside a zone's stack that is not a catalog tab, with the zone's home underneath. */
+  | { kind: 'page'; tab: 'Twin'; screen: 'BuyerOrders' }
+  | { kind: 'notice' };
+
+export const FOUR_ZONE_MERGED_LEGACY_LINKS: ReadonlyArray<{ pattern: string; to: FourZoneMergedLink }> = [
+  // Two order pages: the old 我的订单 (/user/orders) and 分身 → 我下的单 (/order-escrow/orders). The second is kept.
+  { pattern: 'me/orders', to: { kind: 'page', tab: 'Twin', screen: 'BuyerOrders' } },
+  // The old account page: 我的 → 设置与隐私 has the account (sign out, delete the account).
+  { pattern: 'me/account', to: { kind: 'zone', destination: { zone: 'my', tab: 'settings' } } },
+  // The old MPC wallet setup and backup: 我的 → 钱包与预算.
+  { pattern: 'me/wallet/setup', to: { kind: 'zone', destination: { zone: 'my', tab: 'wallet' } } },
+  { pattern: 'me/wallet/backup', to: { kind: 'zone', destination: { zone: 'my', tab: 'wallet' } } },
+  // Retired with nothing in their place: the old referral page (「分享…，赚取 30%」), installed skills, the social listener.
+  { pattern: 'me/promote', to: { kind: 'notice' } },
+  { pattern: 'me/skills/*', to: { kind: 'notice' } },
+  { pattern: 'me/advanced/social-listener', to: { kind: 'notice' } },
+];
+
+export function fourZoneMergedLegacyLink(canonicalPath: string): FourZoneMergedLink | null {
+  const clean = cleanLinkPath(canonicalPath);
+  return FOUR_ZONE_MERGED_LEGACY_LINKS.find(({ pattern }) => matchesPattern(clean, pattern))?.to ?? null;
+}
 
 /** Old canonical paths (after the legacy table) that have a real four-zone screen. */
 export const FOUR_ZONE_LEGACY_REDIRECTS: Readonly<Record<string, NavDestination>> = {
@@ -133,6 +176,8 @@ export function fourZoneLegacyFamilyFallback(canonicalPath: string): NavDestinat
 export type FourZoneLegacyOutcome =
   | { kind: 'zone'; destination: NavDestination }
   | { kind: 'notice'; reason: FourZoneLinkNoticeReason }
+  /** O-22: a page in a zone stack that is not a catalog tab. */
+  | { kind: 'page'; tab: 'Twin'; screen: 'BuyerOrders' }
   /** Hand to React Navigation (hidden legacy routes); `path` is the legacy table's output. */
   | { kind: 'legacy'; path: string };
 
@@ -175,6 +220,10 @@ export function classifyFourZoneLegacyPath(path: string, m0: boolean = MOBILE_M0
   }
   const destination = ownRedirect(canonical);
   if (destination) return { kind: 'zone', destination: { zone: destination.zone, tab: destination.tab } };
+  const merged = m0 ? fourZoneMergedLegacyLink(canonical) : null;
+  if (merged?.kind === 'zone') return { kind: 'zone', destination: { zone: merged.destination.zone, tab: merged.destination.tab } };
+  if (merged?.kind === 'page') return { kind: 'page', tab: merged.tab, screen: merged.screen };
+  if (merged?.kind === 'notice') return { kind: 'notice', reason: 'link_retired' };
   if (m0 && (isMobileM0RetiredCanonicalPath(canonical) || isMobileM0RetiredCanonicalPath(raw))) return { kind: 'notice', reason: 'link_retired' };
   return { kind: 'legacy', path: resolved };
 }
@@ -197,6 +246,10 @@ export function fourZoneStateFromLegacyPath<T>(
   if (!outcome) return legacyState(String(path ?? ''));
   if (outcome.kind === 'notice') return fourZoneLinkNoticeState(outcome.reason);
   if (outcome.kind === 'zone') return fourZoneStateForDestination(outcome.destination);
+  if (outcome.kind === 'page') {
+    // The zone's home underneath, so back goes there (release-1203 gaps #3).
+    return { routes: [{ name: 'Main', state: { routes: [{ name: outcome.tab, state: { routes: [{ name: fourZoneStackHome(outcome.tab) }, { name: outcome.screen }] } }] } }] };
+  }
   const state = legacyState(outcome.path);
   if (state !== undefined) return state;
   const family = fourZoneLegacyFamilyFallback(outcome.path);

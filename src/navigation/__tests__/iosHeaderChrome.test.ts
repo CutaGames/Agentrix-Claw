@@ -50,7 +50,6 @@ describe('the back arrow shows no route name on iOS (C-80 #4 ③)', () => {
     'navigation/WorldStackNavigator.tsx',
     'navigation/PlazaStackNavigator.tsx',
     'navigation/four-zone/FourZoneTabNavigator.tsx',
-    'navigation/agent-first/AgentFirstTabNavigator.tsx',
   ];
   it.each(stacks)('%s shows the arrow alone', (file) => {
     expect(read(file)).toContain("headerBackButtonDisplayMode: 'minimal',");

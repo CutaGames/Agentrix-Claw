@@ -1,5 +1,5 @@
 /**
- * MyDevicesScreen — 我的 → 设备 (M1-k, flag `mobile.four_zone_ia`).
+ * MyDevicesScreen — 我的 → 设备 (M1-k; four-zone, the only navigator).
  *
  * Computers (desktop-sync) and hardware devices (device registry) in one
  * list, each read shown as loaded / empty / failed on its own. A computer
@@ -165,7 +165,7 @@ export function MyDevicesScreen() {
           t({ en: 'Signed out', zh: '已让它下线' }),
           t({
             en: 'Its login was revoked; it needs to be paired again to work. The server still lists it until the new device lifecycle is on.',
-            zh: '它的登录凭据已撤销，要再用需要重新配对。服务器开启新的设备生命周期之前，列表里还会显示它。',
+            zh: '它的登录凭据已撤销，要再用需要重新绑定。服务器开启新的设备生命周期之前，列表里还会显示它。',
           }),
         );
       } else if (outcome.kind === 'conflict') {
@@ -183,7 +183,7 @@ export function MyDevicesScreen() {
       t({ en: 'Unbind this device?', zh: '解绑这台设备？' }),
       t({
         en: 'It loses access to your account now and has to be paired again to be used. If you did not pair it, unbind it.',
-        zh: '它会立即失去对你账号的访问，要再用需要重新配对。如果不是你本人配对的，请解绑。',
+        zh: '它会立即失去对你账号的访问，要再用需要重新绑定。如果不是你本人绑定的，请解绑。',
       }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
@@ -216,7 +216,7 @@ export function MyDevicesScreen() {
           <Text style={styles.muted}>
             {t({
               en: 'It is highlighted below. If you did not pair it, unbind it now.',
-              zh: '下面高亮的就是它。如果不是你本人配对的，请立即解绑。',
+              zh: '下面高亮的就是它。如果不是你本人绑定的，请立即解绑。',
             })}
           </Text>
         </View>
@@ -294,7 +294,7 @@ export function MyDevicesScreen() {
               : null}
             {meshEarnings.data?.kind === 'ready' ? (
               <Text style={styles.itemLabel} testID="my-devices-mesh-earnings">
-                {`${t({ en: 'Rental earnings', zh: '出租收入' })} $${(meshEarnings.data.value.totalCents / 100).toFixed(2)} · ${t({ en: 'test mode', zh: '测试模式' })}`}
+                {`${t({ en: 'Rental earnings', zh: '设备出租收入' })} $${(meshEarnings.data.value.totalCents / 100).toFixed(2)} · ${t({ en: 'test mode', zh: '测试模式' })}`}
               </Text>
             ) : null}
           </View>

@@ -10,6 +10,7 @@ import { mobileV6HttpTransport } from './mobileV6Runtime';
 import { useAuthStore } from '../stores/authStore';
 import { createMemoryBringInClient, type MemoryBringInClient } from './memoryBringIn';
 import { createBroughtInClient, type BroughtInClient } from './broughtInMemories';
+import { pickBringInFile, type BringInFilePick } from './memoryBringInFile';
 
 async function uploadBytes(input: { path: string; headers: Record<string, string>; bytes: Uint8Array }) {
   const installHeaders = await appInstallHeadersForV1(input.path, getApiConfig().baseUrl);
@@ -33,6 +34,18 @@ export function mobileMemoryBringInClient(): MemoryBringInClient {
     newKey: () => Crypto.randomUUID(),
   });
 }
+/**
+ * O-16 #6: the system file picker, loaded at the tap. A build without the expo-document-picker native module (an older
+ * development client) throws inside this `require`, and pickBringInFile turns that into 「这个版本还不能在手机上选文件」.
+ */
+export function pickBringInFileOnPhone(): Promise<BringInFilePick> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+  return pickBringInFile(() => require('expo-document-picker'));
+}
+
+/** Reads the picked file and removes the picker's copy afterwards (memoryBringInFileReader.ts). */
+export { phoneBringInFileReader } from './memoryBringInFileReader';
+
 /** 记忆中心「带进来的」 (broughtInMemories.ts), on the same session. */
 export function mobileBroughtInClient(): BroughtInClient {
   return createBroughtInClient({

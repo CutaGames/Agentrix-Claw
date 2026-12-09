@@ -21,23 +21,19 @@ jobs:
     # Dedicated build/mobile-baseline-* branches produce an installable arm64
     # fixture build without changing normal main/release behavior. These flags
     # are compile-time inlined by babel-preset-expo.
-    # build/mobile-four-zone-* branches are validation-only builds of the M1
-    # four-zone IA (REQ-mobile-017): EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=1 for both
-    # the arm64 build and the x86_64 E2E rebuild, no download-server deploy, no
-    # GitHub Release, and the UI job runs only .maestro/four-zone/*.yaml.
-    # E45: from 1.3.0 the formal build (every ref that is not a baseline
-    # fixture) also ships the four-zone IA, so EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA
-    # is '1' everywhere except build/mobile-baseline-*. The flag is inlined at
-    # build time. O-05 (1.5.3): the app treats a missing value as on (only '0'
-    # turns it off, src/services/buildSwitchDefaults.ts) and takes no OTA at all
-    # (app.json checkAutomatically NEVER, src/services/appUpdate.service.ts).
-    # Never run eas update for runtime 1.5.1 or 1.5.2: those still check on launch.
-    # The "Four-zone IA version guard" step stops a pre-1.3.0 app from being
-    # built with it.
+    # build/mobile-four-zone-* branches are validation-only builds (REQ-mobile-017):
+    # no download-server deploy, no GitHub Release.
+    # O-27 (1.5.4): the four-zone IA is the only navigator in the app; no switch
+    # picks another one, so EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA and
+    # EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA are gone and a baseline ref builds the
+    # same navigator as every other ref. The UI job runs .maestro/four-zone/*.yaml
+    # on every ref. O-05 (1.5.3): the app takes no OTA at all (app.json
+    # checkAutomatically NEVER, src/services/appUpdate.service.ts); the only OTA
+    # path is the manual .github/workflows/mobile-ota.yml, which refuses runtimes
+    # 1.5.1 and 1.5.2 (those still check on launch).
     env:
       MOBILE_BASELINE_BUILD: ${{ startsWith(github.ref_name, 'build/mobile-baseline-') }}
       MOBILE_FOUR_ZONE_BUILD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-') }}
-      EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA: ${{ !startsWith(github.ref_name, 'build/mobile-baseline-') && '1' || '0' }}
       # E50 / I-036 signing. Formal builds (every ref except baseline fixtures and
       # four-zone previews) must be signed with the production key that signed
       # 1.2.0; previews and baselines stay on the public debug certificate.
@@ -48,7 +44,6 @@ jobs:
       EXPECTED_RELEASE_CERT_SHA256: aad75099b847b182d4eb326a3e9fc41ae986659f0183177d4ecba2b74407f993
       DEBUG_CERT_SHA256: fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
       EXPO_PUBLIC_MAESTRO_E2E: ${{ startsWith(github.ref_name, 'build/mobile-baseline-') && '1' || '0' }}
-      EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA: ${{ startsWith(github.ref_name, 'build/mobile-baseline-') && '1' || '0' }}
       EXPO_PUBLIC_MOBILE_AGENT_ECONOMY_V1: ${{ startsWith(github.ref_name, 'build/mobile-baseline-') && '1' || '0' }}
       # REQ-mobile-080 / I-046 item 2: the preview-only "连接 staging" switch. Only
       # build/mobile-four-zone-staging-* sets it; those refs are four-zone previews
@@ -181,22 +176,6 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      # E45: the four-zone IA flag is on for formal builds from 1.3.0. Refuse to
-      # inline it into an older app (e.g. a 1.2.x hotfix branch) by accident.
-      - name: Four-zone IA version guard
-        run: |
-          node -e "
-            const v = String(require('./app.json').expo.version || '');
-            const [maj, min] = v.split('.').map((n) => parseInt(n, 10));
-            const atLeast130 = maj > 1 || (maj === 1 && min >= 3);
-            const flag = process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
-            console.log('[ci] app.json version=' + v + ' EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=' + flag);
-            if (flag === '1' && !atLeast130) {
-              console.error('[ci] four-zone IA is only for app version >= 1.3.0 (E45); use a build/mobile-baseline-* ref or bump the version');
-              process.exit(1);
-            }
-          "
-
       # REQ-mobile-080: a formal build (download page, release/* candidates,
       # signing checks) must never carry the staging switch. Babel inlines
       # EXPO_PUBLIC_* from the environment and from .env files, so check both.
@@ -260,6 +239,16 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
+      # O-29 (1.5.4): every EXPO_PUBLIC_* name the app reads is in src/config/mobileSwitches.ts, read the way its row
+      # says (switches: only exactly '1' is on), and the registry's formal / staging values are the ones this job sets.
+      - name: Switch registry check (O-29)
+        run: node node_modules/.bin/jest --ci src/services/__tests__/mobileSwitchRegistry.test.ts
+
+      # O-30 (1.5.4): the gradle excludes still match how llama.rn / whisper.rn pick a library, and the old art stays
+      # behind the M0 / four-zone switches (fails when a library upgrade or a PetSpriteImage change breaks either).
+      - name: APK slimming check (O-30)
+        run: node node_modules/.bin/jest --ci src/services/__tests__/apkSlimO30.test.ts
+
       - name: Verify native animation packages
         run: |
           node -e "const p=require('./package.json'); const deps={...(p.dependencies||{}), ...(p.devDependencies||{})}; if (!deps['react-native-reanimated'] || !deps['react-native-worklets']) { console.error('[ci] Expected react-native-reanimated and react-native-worklets to be installed'); process.exit(1) }"
@@ -290,10 +279,32 @@ jobs:
               print(f"[patched] Added !! to {n} occurrence(s) in {filepath}")
           PYEOF
 
+      # Push (FCM, 1.5.4): the Firebase app config of app.agentrix.claw comes from the repository secret GOOGLE_SERVICES_JSON
+      # (the downloaded google-services.json, pasted as is; never committed, see .gitignore). app.json android.googleServicesFile
+      # points at it, so expo prebuild copies it into android/app and applies the google-services Gradle plugin. Without it the
+      # phone cannot get a push token ("Default FirebaseApp is not initialized"), so the job stops instead of building a package
+      # that silently has no push.
+      - name: Firebase config for push (FCM)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::repository secret GOOGLE_SERVICES_JSON is not set (the Firebase config for push)"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          node -e "const g=require('./google-services.json');const p=(g.client||[]).map((c)=>c.client_info&&c.client_info.android_client_info&&c.client_info.android_client_info.package_name);if(!p.includes('app.agentrix.claw')){console.error('[ci] google-services.json has no client for app.agentrix.claw');process.exit(1)}console.log('[ci] FCM config: project '+g.project_info.project_id+', package app.agentrix.claw')"
+
       - name: Expo prebuild
         run: npx expo prebuild --platform android --no-install
         env:
           CI: '1'
+
+      - name: Verify the FCM config is in the Android project
+        run: |
+          test -s android/app/google-services.json || { echo "::error::android/app/google-services.json missing after prebuild"; exit 1; }
+          grep -q 'com.google.gms.google-services' android/app/build.gradle || { echo "::error::google-services Gradle plugin not applied"; exit 1; }
+          echo '[ci] FCM: android/app/google-services.json present, google-services plugin applied'
 
       - name: Verify generated Android config
         run: |
@@ -481,6 +492,23 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon --parallel --build-cache -PreactNativeArchitectures=arm64-v8a
         env:
           GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true'
+
+      # O-30 (1.5.4): the five libraries android/app/build.gradle leaves out are not in the APK and the ones phones load
+      # are. llama.rn's Hexagon NPU assets only get a warning: if ignoreAssetsPattern does not reach the library's
+      # assets, only the saving is lost (llama.rn skips missing ones).
+      - name: Check native libraries in the APK (O-30)
+        run: |
+          APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          [ -n "$APK" ] || { echo "ERROR: no release APK"; exit 1; }
+          LIST=$(unzip -Z1 "$APK")
+          for lib in librnllama_v8_2_i8mm.so librnllama_jni_v8_2_i8mm.so librnllama_v8_2_dotprod_i8mm_hexagon_opencl.so librnllama_jni_v8_2_dotprod_i8mm_hexagon_opencl.so librnwhisper.so; do
+            if grep -qx "lib/arm64-v8a/$lib" <<< "$LIST"; then echo "[ci] $lib is in the APK; the O-30 exclude did not apply"; exit 1; fi
+          done
+          for lib in librnllama.so librnllama_jni.so librnllama_v8_2_dotprod_i8mm.so librnllama_jni_v8_2_dotprod_i8mm.so librnwhisper_v8.so librnwhisper_v8fp16_va_2.so; do
+            grep -qx "lib/arm64-v8a/$lib" <<< "$LIST" || { echo "[ci] $lib is missing from the APK"; exit 1; }
+          done
+          if grep -q '^assets/ggml-hexagon/' <<< "$LIST"; then echo "::warning::assets/ggml-hexagon/ is still in the APK (O-30 saving of about 1.6 MB not made)"; fi
+          echo "[ci] O-30 native library check passed"
 
       # E50: formal builds carry a v3 signing-certificate lineage debug -> aad75099, so
       # installs signed with the public debug certificate (download-page 1.1.0) and with
@@ -866,17 +894,15 @@ jobs:
     # finish inside the job timeout (some flows take many minutes), so we
     # round-robin the sorted flow list across 4 shards (each shard boots its own
     # emulator). fail-fast:false so one shard's failure doesn't cancel the rest.
-    # Four-zone builds run one flow directory on a single shard. Since E45 that
-    # is every ref except build/mobile-baseline-* (same rule as the build job's
-    # EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA), so the formal build is tested against
-    # the IA it actually ships.
+    # O-27 (1.5.4): every ref builds the four-zone IA, the only one left, so
+    # every ref runs the four-zone flow directory on a single shard (the old
+    # top-level flows for the 世界 / 召唤 / 集市 / 我 tabs are deleted).
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(!startsWith(github.ref_name, 'build/mobile-baseline-') && '[0]' || '[0, 1, 2, 3]') }}
+        shard: [0]
     env:
       MOBILE_FOUR_ZONE_BUILD: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-') }}
-      MOBILE_FOUR_ZONE_IA: ${{ !startsWith(github.ref_name, 'build/mobile-baseline-') }}
 
     steps:
       - name: Checkout (for .maestro/ flows)
@@ -1007,21 +1033,13 @@ jobs:
           echo "=== Running Maestro flows ==="
           PASS=0; FAIL=0; ERRORS=""
           MAESTRO_INFRA_FLAKE=false
-          if [ "${MOBILE_FOUR_ZONE_IA:-false}" = "true" ]; then
-            # Top-level flows assert the legacy IA (tab-world) and always fail on a
-            # four-zone build; run only the four-zone smoke flows.
-            mapfile -t ALL_FLOWS < <(find .maestro/four-zone -maxdepth 1 -type f -name "*.yaml" 2>/dev/null | sort || true)
-          else
-            mapfile -t ALL_FLOWS < <(find .maestro -maxdepth 1 -type f -name "*.yaml" | sort 2>/dev/null | grep -Ev '/0[1-4]-' || true)
-          fi
-          # NOTE: flows 01-04 (launch/auth-screen/input-validation/navigation-tabs)
-          # test the PRE-AUTH login UI. This E2E build auto-seeds an authenticated
-          # session (EXPO_PUBLIC_MAESTRO_E2E), so there is no login screen to assert
-          # → they are excluded here and belong to a separate non-seeded login pass.
+          # O-27: the four-zone smoke flows only. The top-level flows 01-04 test the
+          # PRE-AUTH login UI; this E2E build auto-seeds an authenticated session
+          # (EXPO_PUBLIC_MAESTRO_E2E), so they belong to a separate non-seeded pass.
+          mapfile -t ALL_FLOWS < <(find .maestro/four-zone -maxdepth 1 -type f -name "*.yaml" 2>/dev/null | sort || true)
           # Round-robin this shard's slice (SHARD_INDEX of SHARD_TOTAL).
           SHARD_INDEX=${{ matrix.shard }}
-          SHARD_TOTAL=4
-          if [ "${MOBILE_FOUR_ZONE_IA:-false}" = "true" ]; then SHARD_TOTAL=1; fi
+          SHARD_TOTAL=1
           FLOWS=()
           for i in "${!ALL_FLOWS[@]}"; do
             if [ "$(( i % SHARD_TOTAL ))" -eq "$SHARD_INDEX" ]; then

@@ -13,12 +13,17 @@ import * as path from 'path';
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const chat = read('src/screens/agent/AgentChatScreen.tsx');
-const list = chat.slice(chat.indexOf('<FlatList\n        ref={flatListRef}'), chat.indexOf('ListHeaderComponent='));
+// O-33: the list is chat/ChatMessageList.tsx; the screen keeps the refs and scrollToBottom and hands them on.
+const listFile = read('src/screens/agent/chat/ChatMessageList.tsx');
+const list = listFile.slice(listFile.indexOf('<FlatList\n      ref={flatListRef}'), listFile.indexOf('ListHeaderComponent='));
 
 describe('M-12: the chat list keeps the latest message in view when the list itself changes height', () => {
   it('the message list goes back to its end each time its height really changes', () => {
     expect(list.length).toBeGreaterThan(0);
     expect(chat).toContain('  const listHeightRef = useRef(0);\n');
+    expect(chat).toContain('<ChatMessageList');
+    expect(chat).toContain('listHeightRef={listHeightRef}');
+    expect(chat).toContain('scrollToBottom={scrollToBottom}');
     expect(list).toMatch(
       /onLayout=\{\(event\) => \{\n\s+const \{ height \} = event\.nativeEvent\.layout;\n\s+if \(height === listHeightRef\.current\) return;\n\s+listHeightRef\.current = height;\n\s+scrollToBottom\(false, false\);\n\s+\}\}/,
     );

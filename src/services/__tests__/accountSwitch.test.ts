@@ -19,6 +19,27 @@ jest.mock('react-native', () => ({ Platform: { OS: 'android' } }), { virtual: tr
 import { accountKeyOf, conversationMirror, forgetPreviousAccount, watchAccountChanges, type AccountSnapshot } from '../accountSwitch';
 import { clearConversation, consumePendingPrefill, getConversationSnapshot, publishConversation, setPendingPrefill } from '../conversationStore';
 import { __resetMobilePushStateForTests, flushPendingMobilePush, handleMobilePushResponse } from '../mobilePush';
+import { CLOUD_MODELS_NEED_SERVER_LINE, forgetServerModels, modelsWhileServerUnreachable, readServerModels, rememberServerModels } from '../serverModelList';
+import { SUPPORTED_MODELS } from '../../stores/settingsStore';
+
+function memoryStore() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (name: string) => map.get(name) ?? null,
+    setItem: (name: string, value: string) => {
+      map.set(name, value);
+    },
+    removeItem: (name: string) => {
+      map.delete(name);
+    },
+  };
+}
+const NOW = 1_800_000_000_000;
+/** A's own models as the server listed them: an AI account of A's and a pool entry, each with its selectionId. */
+const MODELS_OF_A = [
+  { id: 'gpt-5.6-terra', label: 'A 的 OpenAI 账号 · GPT-5.6 Terra', provider: 'OpenAI', icon: '🔑', availability: 'available' as const, costTier: 'pro', selectionId: 'byo:a-1', billingType: 'api-key' as const },
+  { id: 'claude-haiku-5-5', label: 'A 的账号池 · Claude Haiku 5.5', provider: 'Agentrix', icon: '🔄', availability: 'available' as const, costTier: 'pro', selectionId: 'pool:a-2', billingType: 'subscription' as const },
+];
 
 const read = (relative: string) => fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
 const FRIENDS_KEY = ['twin-huddle', 'friends'];
@@ -59,7 +80,9 @@ describe('who is signed in', () => {
     const notifications = create(() => ({ notifications: [{ id: 'n1' }] as unknown[], unreadCount: 3, approvalCount: 2, pushToken: 'push-1' }));
     const clearSelection = jest.fn();
     const conversation = { clear: jest.fn(), dropPrefill: jest.fn() };
-    forgetPreviousAccount({ queryClient, notifications, agentSelection: { getState: () => ({ clearSelection }) }, conversation });
+    const modelList = { clear: jest.fn() };
+    forgetPreviousAccount({ queryClient, notifications, agentSelection: { getState: () => ({ clearSelection }) }, conversation, modelList });
+    expect(modelList.clear).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(notifications.getState()).toEqual({ notifications: [], unreadCount: 0, approvalCount: 0, pushToken: 'push-1' });
     expect(clearSelection).toHaveBeenCalledTimes(1);
@@ -72,9 +95,29 @@ describe('who is signed in', () => {
     const notifications = create(() => ({ notifications: [] as unknown[], unreadCount: 0, approvalCount: 0 }));
     publishConversation({ sessionId: 's-a', agentName: 'A 的助手', messages: [{ id: 'm1', role: 'user', content: 'A 说的话', createdAt: 1 }], routing: 'cloud', busy: false });
     setPendingPrefill({ text: 'A 还没发出去的话', autoSend: true });
-    forgetPreviousAccount({ queryClient, notifications, agentSelection: { getState: () => ({ clearSelection: () => undefined }) }, conversation: conversationMirror({ clearConversation, setPendingPrefill }) });
+    forgetPreviousAccount({ queryClient, notifications, agentSelection: { getState: () => ({ clearSelection: () => undefined }) }, conversation: conversationMirror({ clearConversation, setPendingPrefill }), modelList: { clear: () => undefined } });
     expect(getConversationSnapshot()).toMatchObject({ sessionId: null, agentName: null, messages: [] });
     expect(consumePendingPrefill()).toBeNull();
+  });
+
+  it("m154 review #1: the kept model list is dropped, so G offline sees on-device models only, none of A's", () => {
+    const store = memoryStore();
+    rememberServerModels(MODELS_OF_A, NOW, store);
+    expect(readServerModels(NOW + 1000, store)?.models.map((m) => m.selectionId)).toEqual(['byo:a-1', 'pool:a-2']);
+    const queryClient = new QueryClient();
+    const notifications = create(() => ({ notifications: [] as unknown[], unreadCount: 0, approvalCount: 0 }));
+    forgetPreviousAccount({
+      queryClient,
+      notifications,
+      agentSelection: { getState: () => ({ clearSelection: () => undefined }) },
+      conversation: { clear: () => undefined, dropPrefill: () => undefined },
+      modelList: { clear: () => forgetServerModels(store) },
+    });
+    expect(readServerModels(NOW + 2000, store)).toBeNull();
+    const offline = modelsWhileServerUnreachable(SUPPORTED_MODELS, NOW + 2000, store);
+    expect(offline.models).toEqual(SUPPORTED_MODELS);
+    expect(offline.line).toBe(CLOUD_MODELS_NEED_SERVER_LINE);
+    expect(JSON.stringify(offline.models)).not.toMatch(/byo:a-1|pool:a-2|A 的/);
   });
 });
 
@@ -90,6 +133,7 @@ describe('wired to the real auth store', () => {
       };
     });
     const queryClient = new QueryClient();
+    const modelStore = memoryStore();
     app.api.setApiConfig({ baseUrl: 'https://api.example/api' });
     watchAccountChanges(app.auth.useAuthStore, () =>
       forgetPreviousAccount({
@@ -97,10 +141,12 @@ describe('wired to the real auth store', () => {
         notifications: app.notices.useNotificationStore,
         agentSelection: app.agents.useMobileAgentSelectionStore,
         conversation: { clear: () => undefined, dropPrefill: () => undefined },
+        modelList: { clear: () => forgetServerModels(modelStore) },
       }),
     );
-    /** What A's pages left behind: A's friend list, A's tab counts, A's Agent picked. */
+    /** What A's pages left behind: A's friend list, A's tab counts, A's Agent picked, A's model list kept offline. */
     const useAsA = () => {
+      rememberServerModels(MODELS_OF_A, Date.now(), modelStore);
       queryClient.setQueryData(FRIENDS_KEY, [{ friendRef: 'rel:a1', label: 'QATwinB' }]);
       app.notices.useNotificationStore.getState().setUnreadCount(4);
       app.notices.useNotificationStore.getState().setApprovalCount(1);
@@ -112,10 +158,11 @@ describe('wired to the real auth store', () => {
       unread: app.notices.useNotificationStore.getState().unreadCount,
       approvals: app.notices.useNotificationStore.getState().approvalCount,
       agent: app.agents.useMobileAgentSelectionStore.getState().selectedAgentId,
+      models: readServerModels(Date.now(), modelStore)?.models.length ?? 0,
     });
     return { app, queryClient, useAsA, left };
   }
-  const nothing = { friends: undefined, queries: 0, unread: 0, approvals: 0, agent: undefined };
+  const nothing = { friends: undefined, queries: 0, unread: 0, approvals: 0, agent: undefined, models: 0 };
 
   it('退出登录 then G signs in: nothing of A is left, and the API client no longer holds A\'s token', async () => {
     const { app, useAsA, left } = phone();
@@ -154,7 +201,7 @@ describe('wired to the real auth store', () => {
     useAsA();
     await app.auth.useAuthStore.getState().setAuth(A, 'tok-a2');
     app.auth.useAuthStore.getState().updateUser({ nickname: 'A 的新名字' });
-    expect(left()).toMatchObject({ queries: 1, unread: 4, approvals: 1, agent: 'agent-of-a' });
+    expect(left()).toMatchObject({ queries: 1, unread: 4, approvals: 1, agent: 'agent-of-a', models: 2 });
   });
 
   it('a guest who then signs in, and the server ending the sign-in, forget too', async () => {
@@ -174,6 +221,7 @@ describe('the app wires it up', () => {
     const app = read('App.tsx');
     expect(app).toContain("import { conversationMirror, forgetPreviousAccount, watchAccountChanges } from './src/services/accountSwitch';");
     expect(app).toContain("import { clearConversation, setPendingPrefill } from './src/services/conversationStore';");
+    expect(app).toContain("import { forgetServerModels } from './src/services/serverModelList';");
     expect(app).toContain(
       [
         'watchAccountChanges(useAuthStore, () =>',
@@ -182,6 +230,7 @@ describe('the app wires it up', () => {
         '    notifications: useNotificationStore,',
         '    agentSelection: useMobileAgentSelectionStore,',
         '    conversation: conversationMirror({ clearConversation, setPendingPrefill }),',
+        '    modelList: { clear: () => forgetServerModels() },',
         '  }),',
         ');',
       ].join('\n'),

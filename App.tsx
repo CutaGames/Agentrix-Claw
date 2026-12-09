@@ -1,11 +1,11 @@
 // First, before any library captures XMLHttpRequest / WebSocket (preview staging switch, I-046).
 import './src/config/stagingGuardBoot';
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { View, ActivityIndicator, Text, AppState, AppStateStatus, Platform, Alert } from 'react-native';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { View, ActivityIndicator, Text, AppState, AppStateStatus, Platform, Alert, Image } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { endExpiredSession, renewSessionIfDue, useAuthStore } from './src/stores/authStore';
@@ -13,6 +13,13 @@ import { useSoulBirthStore } from './src/stores/soulBirthStore';
 import { getApiConfig, setApiConfig, loadTokenFromStorage, apiFetch } from './src/services/api';
 import { guestTokenUsable } from './src/services/guestSession';
 import { buildPushRegistrationBody } from './src/services/pushRegistration';
+import {
+  onPushRetry,
+  pushRegisterFailureReason,
+  pushTokenFailureReason,
+  recordPushFailed,
+  recordPushRegistered,
+} from './src/services/pushRegistrationStatus';
 import { getCurrentLanguage } from './src/stores/i18nStore';
 import { authUserFromMe } from './src/services/auth';
 import { SESSION_PROBE_STARTUP_WAIT_MS, startSessionProbe, startupSessionAction } from './src/services/sessionGuard';
@@ -25,7 +32,6 @@ import { useSettingsStore } from './src/stores/settingsStore';
 import { NOTIFICATIONS_DENIED_TEXT } from './src/services/notificationPrompt';
 import { useNotificationStore } from './src/stores/notificationStore';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
-import { onUnlessSwitchedOff } from './src/services/buildSwitchDefaults';
 import { migrateFromAsyncStorage } from './src/stores/mmkvStorage';
 import { applyVoiceUiE2EBootstrap, isVoiceUiE2EEnabled } from './src/testing/e2e';
 import { applyPetSoulE2EBootstrap, isPetSoulE2EEnabled } from './src/testing/petSoulE2E';
@@ -40,9 +46,7 @@ import { initLlamaBridge } from './src/services/llamaRnBridge';
 import { initCrashReport, setUser as setCrashUser } from './src/services/crashReport';
 import { bootPetModeBus } from './src/services/petMode';
 import { bootPetModeAdapters } from './src/services/petModeAdapters';
-import { bootVoiceGreetScheduler } from './src/services/voiceGreetScheduler.service';
 import { bootFormVariantWatcher } from './src/services/formVariant.service';
-import { bootCompanionHealthWatcher } from './src/services/companionHealth.service';
 import { initIap, setUser as setIapUser } from './src/services/iap.service';
 import {
   initAnalytics,
@@ -52,8 +56,6 @@ import {
 import { OtaModelDownloadService } from './src/services/otaModelDownload.service';
 import { WatchDataLayerService } from './src/services/wearables/watchDataLayerBridge.service';
 import { AxpToastHost } from './src/components/AxpToastHost';
-import { MobilePetProactiveBanner } from './src/components/pet/MobilePetProactiveBanner';
-import { CompanionLayer } from './src/components/companion/CompanionLayer';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StagingBadge } from './src/components/StagingBadge';
@@ -61,12 +63,8 @@ import { SessionNoticeBanner } from './src/components/SessionNoticeBanner';
 import { onReconnect } from './src/services/connectivity';
 import { conversationMirror, forgetPreviousAccount, watchAccountChanges } from './src/services/accountSwitch';
 import { clearConversation, setPendingPrefill } from './src/services/conversationStore';
+import { forgetServerModels } from './src/services/serverModelList';
 import { useMobileAgentSelectionStore } from './src/stores/mobileAgentSelectionStore';
-import { resolveLegacyPath } from './src/navigation/legacyRouteTable';
-import {
-  isMobileV7RouteCandidate,
-  normalizeMobileV7Route,
-} from './src/navigation/v7/routeContract';
 import { navigationRef as sharedNavigationRef } from './src/navigation/navigationRef';
 import { NAV_F4_PROBE, navF4TouchLogProps } from './src/navigation/navF4Probe';
 import { getStateFromPath as defaultGetStateFromPath } from '@react-navigation/native';
@@ -76,8 +74,8 @@ import { flushPendingMobilePush, handleMobilePushResponse, setupMobilePushChanne
 import { describeLinkState } from './src/navigation/four-zone/fourZoneLinking';
 import { resolveFourZoneLinkState } from './src/navigation/four-zone/fourZoneLegacyLinks';
 import { ownWalletMobileEnabledV1, WALLET_VERIFIED_PATH_V1 } from './src/services/ownWallet';
+import { MOBILE_M0_ENABLED } from './src/services/mobileM0';
 import { syncAppearanceNow } from './src/services/appearanceSyncRuntime';
-import { globalLayerPolicy } from './src/navigation/four-zone/globalLayerPolicy';
 import { bootSystemAppearance } from './src/theme/systemAppearance';
 import { installLocalizedAlertDefault } from './src/utils/localizedAlertDefault';
 
@@ -116,6 +114,14 @@ onReconnect(() => {
   void queryClient.refetchQueries({ type: 'active' });
 });
 
+// m154 fix 8: React Native has no window focus, so coming back to the app never counted as focus and pages on screen
+// (需要你 among them) kept what they read before. Back in the foreground, stale queries on screen read again; with no
+// push on most phones this is how new things show up.
+focusManager.setEventListener((handleFocus) => {
+  const sub = AppState.addEventListener('change', (state) => handleFocus(state === 'active'));
+  return () => sub.remove();
+});
+
 // C-105 #8: signing out or in as someone else forgets every cached answer, so the next account never sees the last one's.
 watchAccountChanges(useAuthStore, () =>
   forgetPreviousAccount({
@@ -123,19 +129,15 @@ watchAccountChanges(useAuthStore, () =>
     notifications: useNotificationStore,
     agentSelection: useMobileAgentSelectionStore,
     conversation: conversationMirror({ clearConversation, setPendingPrefill }),
+    modelList: { clear: () => forgetServerModels() },
   }),
 );
 
 const isMaestroE2E = process.env.EXPO_PUBLIC_MAESTRO_E2E === '1';
-const isAgentFirstBuild = process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === 'true'
-  || process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA === '1';
-// M1 four-zone IA (伙伴 / 事项 / 分身 / 我的). Literal env read so Babel inlines it. O-05: on unless the build says '0'
-// (only the baseline fixtures do), the same rule as the navigator's flag (buildSwitchDefaults.ts).
-const isFourZoneBuild = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);
-// M1-d: the global pet layer follows the IA switch (5.1 / 5.5).
-const globalLayers = globalLayerPolicy(isFourZoneBuild);
+// O-27 (1.5.4): the four-zone IA (伙伴 / 事项 / 分身 / 我的) is the only navigator, in every build. The global pet layer
+// (floating ball, proactive bubble, voice greetings, health nudges) stays off, as it always was under four-zone (5.1 / 5.5).
 // M1-e: "跟随系统" needs the OS scheme before the first screen renders.
-if (isFourZoneBuild) bootSystemAppearance();
+bootSystemAppearance();
 
 /**
  * Maestro E2E auto-login seed (native, device-side).
@@ -213,11 +215,16 @@ function SplashScreen() {
   // P-9 wave 12 (T23.1): brand the splash with the active pet sprite
   // instead of the placeholder "AX" tile. Pure require — no network.
   // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
-  const { PetSpriteImage } = require('./src/components/PetSpriteImage') as typeof import('./src/components/PetSpriteImage');
+  const { PetSpriteImage, PET_SPRITES_BUNDLED } = require('./src/components/PetSpriteImage') as typeof import('./src/components/PetSpriteImage');
   return (
     <View style={{ flex: 1, backgroundColor: colors.bgPrimary, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 96, height: 96, borderRadius: 24, backgroundColor: colors.bgCard, alignItems: 'center', justifyContent: 'center', marginBottom: 16, borderColor: colors.accent, borderWidth: 2 }}>
-        <PetSpriteImage sprite="idle" size={72} testID="splash-pet-sprite" />
+        {/* O-30: builds without the pet sheets (M0 four-zone) show the logo the login screen uses. */}
+        {PET_SPRITES_BUNDLED ? (
+          <PetSpriteImage sprite="idle" size={72} testID="splash-pet-sprite" />
+        ) : (
+          <Image source={require('./Agentrix Logo/agentrix_logo_square_transparent.png')} style={{ width: 72, height: 72 }} resizeMode="contain" testID="splash-logo" />
+        )}
       </View>
       <ActivityIndicator size="large" color={colors.accent} />
       <Text style={{ color: colors.textMuted, marginTop: 16, fontSize: 14 }}>Agentrix</Text>
@@ -267,13 +274,18 @@ async function registerForPushNotifications(): Promise<string | null> {
       finalStatus = status;
     }
     if (finalStatus === 'denied') afterPushPermissionDenied();
-    if (finalStatus !== 'granted') return null;
+    if (finalStatus !== 'granted') {
+      recordPushFailed('permission_denied');
+      return null;
+    }
     const tokenData = await Notifications.getExpoPushTokenAsync({
       projectId: '96a641e0-ce03-45ff-9de7-2cd89c488236',
     });
     return tokenData.data;
   } catch (e) {
-    console.warn('Push token registration failed:', e);
+    // m154 fix 8: keep only a reason code (an Android build without Firebase config lands here), never the error text.
+    recordPushFailed(pushTokenFailureReason(e));
+    console.warn('Push token registration failed');
     return null;
   }
 }
@@ -288,6 +300,9 @@ function AppNavigator() {
   const wakeWordSettings = useSettingsStore((s) => s.wakeWordConfig);
   const { setAuth, setInitialized, clearAuth } = useAuthStore.getState();
   const notifSubRef = useRef<Notifications.Subscription | null>(null);
+  // m154 fix 8: 设置 → 通知 「重试」 runs the push registration again.
+  const [pushAttempt, setPushAttempt] = useState(0);
+  useEffect(() => onPushRetry(() => setPushAttempt((n) => n + 1)), []);
   const isVoiceUiE2E = isVoiceUiE2EEnabled();
   const isPetSoulE2E = isPetSoulE2EEnabled();
   const skipStartupIntegrations = isVoiceUiE2E || isPetSoulE2E || isMaestroE2E;
@@ -602,21 +617,13 @@ function AppNavigator() {
       }
       if (cancelled) return;
       dispose = bootPetModeAdapters({ token, deviceId });
-      // P-9 wave 6 — Voice_Greet scheduler hooks AppState transitions
-      // for morning / evening / comeback windows. We compose the
-      // scheduler disposer with the adapters disposer so the cleanup
-      // path stays single-source.
-      const disposeGreet = globalLayers.voiceGreeting ? bootVoiceGreetScheduler() : () => undefined;
       // P-9 wave 9 — Form_Variant watcher (15min poll + AppState foreground).
+      // O-27: the voice greetings and health nudges were off under the four-zone IA (5.1 / 5.5) and are gone.
       const disposeVariant = bootFormVariantWatcher();
-      // P-9 wave 12 — Health/movement nudges (steps + sitting + late reminder).
-      const disposeHealth = globalLayers.healthNudges ? bootCompanionHealthWatcher() : () => undefined;
       const composed = dispose;
       dispose = () => {
         try { composed?.(); } catch { /* noop */ }
-        try { disposeGreet(); } catch { /* noop */ }
         try { disposeVariant(); } catch { /* noop */ }
-        try { disposeHealth(); } catch { /* noop */ }
       };
     })();
 
@@ -725,7 +732,7 @@ function AppNavigator() {
         canNavigate: useAuthStore.getState().isAuthenticated,
         // F-11 (FR-30 ③): a tap while signed out is not kept for whoever signs in next.
         nobodySignedIn: useAuthStore.getState().isInitialized && !useAuthStore.getState().isAuthenticated,
-        fourZone: isFourZoneBuild,
+        fourZone: true,
       });
     };
     const sub = Notifications.addNotificationResponseReceivedListener(onResponse);
@@ -742,9 +749,9 @@ function AppNavigator() {
   }, [isInitialized, isAuthenticated]);
 
   // 外观偏好 (REQ-backend-014): after sign-in, pull the choice made on another
-  // surface or upload a local one made while signed out. No-op unless four-zone.
+  // surface or upload a local one made while signed out.
   useEffect(() => {
-    if (isFourZoneBuild && isInitialized && isAuthenticated && token) void syncAppearanceNow();
+    if (isInitialized && isAuthenticated && token) void syncAppearanceNow();
   }, [isInitialized, isAuthenticated, token]);
 
   useEffect(() => {
@@ -772,8 +779,10 @@ function AppNavigator() {
                 }),
               ),
             });
+            recordPushRegistered();
           } catch (e) {
-            console.warn('Failed to register push token with backend:', e);
+            recordPushFailed(pushRegisterFailureReason(e));
+            console.warn('Failed to register push token with backend');
           }
         }
       }
@@ -782,7 +791,7 @@ function AppNavigator() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isInitialized, skipStartupIntegrations, notificationsEnabled, token]);
+  }, [isAuthenticated, isInitialized, skipStartupIntegrations, notificationsEnabled, token, pushAttempt]);
 
   if (!isInitialized) return <SplashScreen />;
 
@@ -800,45 +809,11 @@ function AppNavigator() {
   return <RootNavigator />;
 }
 
-/**
- * Wave 17 hotfix — gate CompanionLayer mount on isInitialized so we don't
- * call useNavigationState before AppNavigator has had a chance to mount
- * RootNavigator (the registered Navigator subtree). Without this gate,
- * the SplashScreen render → CompanionBall mount → useNavigationState
- * happens with no Navigator in the tree, throwing "Couldn't get the
- * navigation state. Is your component inside a navigator?".
- *
- * Also waits for `isAuthenticated` because CompanionBall + sheets only
- * make sense after login; the legacy floating ball does the same.
- */
-function CompanionLayerGate() {
-  const isInitialized = useAuthStore((s) => s.isInitialized);
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const isPetSoulE2EOnce = isPetSoulE2EEnabled();
-  const isVoiceUiE2EOnce = isVoiceUiE2EEnabled();
-  if (!isInitialized) return null;
-  // Don't mount during the E2E surrogate apps either — they swap
-  // AppNavigator for a stripped-down PetSoulE2EApp / VoiceUiE2EApp that
-  // doesn't expose Main / World / Plaza routes.
-  if (isPetSoulE2EOnce || isVoiceUiE2EOnce) return null;
-  // Keep the Companion mounted in the normal Maestro baseline so the same
-  // authenticated APK can verify the user-visible floating entry. Extremely
-  // constrained CI emulators may opt out explicitly; hiding it merely because
-  // Maestro auto-login is enabled created a permanent false-green blind spot.
-  if (isMaestroE2E && process.env.EXPO_PUBLIC_MAESTRO_DISABLE_COMPANION === '1') return null;
-  if (!isAuthenticated) return null;
-  if (!globalLayers.companionBall) return null;
-  return <CompanionLayer navigationRef={navigationRef} />;
-}
-
 // Deep link config
 //
-// MOBILE_REFACTOR_AND_ECOSYSTEM_PLAN_2026-05 Sprint A:
-//   - 4-tab IA: Home / Summon / Plaza / Me (canonical)
-//   - Legacy tab names (Agent/Discover/Team/Pet/Wallet/Today) kept as
-//     hidden aliases so existing deep links keep working.
-//   - `resolveLegacyPath()` rewrites incoming paths from the old IA to
-//     the new canonical paths before React Navigation parses them.
+// O-27 (1.5.4): only the four-zone IA. A zone link opens its zone; an old link goes through
+// `resolveFourZoneLinkState` (fourZoneLegacyLinks.ts): its four-zone page, a hidden legacy route still registered
+// under Main (the config below), or the "link no longer works" notice.
 const linking = {
   // Production: Linking.createURL('/') resolves to "agentrix://" (scheme from app.json).
   // Development (Expo Go): resolves to "exp://...". Both are included so QR pairing
@@ -849,30 +824,12 @@ const linking = {
     ? { filter: () => { console.log('[maestro-e2e] link received'); return true; } }
     : {}),
   getStateFromPath: (path: string, options: any) => {
-    if (isFourZoneBuild) {
-      // M1-c: a zone link first. M1-i: an old link opens its four-zone
-      // equivalent, a hidden legacy route (D7), or the "link no longer
-      // works" notice; never nothing, and never an exception.
-      const state = resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options));
-      if (isMaestroE2E) console.log('[maestro-e2e] link resolved to', describeLinkState(state as any));
-      return state as any;
-    }
-    // React Navigation calls this from its `url` listener without a
-    // try/catch, and its parser throws URIError on a malformed escape in a
-    // path param: ignore such a link instead of closing the app.
-    try {
-      if (isAgentFirstBuild && isMobileV7RouteCandidate(path)) {
-        const result = normalizeMobileV7Route(path);
-        const strictPath = result.ok === true
-          ? result.path
-          : `/destination-error?reason=${encodeURIComponent(result.error.code)}`;
-        return defaultGetStateFromPath(strictPath, options);
-      }
-      const normalized = resolveLegacyPath(path);
-      return defaultGetStateFromPath(normalized, options);
-    } catch {
-      return undefined;
-    }
+    // M1-c: a zone link first. M1-i: an old link opens its four-zone
+    // equivalent, a hidden legacy route (D7), or the "link no longer
+    // works" notice; never nothing, and never an exception.
+    const state = resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options));
+    if (isMaestroE2E) console.log('[maestro-e2e] link resolved to', describeLinkState(state as any));
+    return state as any;
   },
   config: {
     screens: {
@@ -882,50 +839,10 @@ const linking = {
           AuthCallback: 'auth/callback',
         },
       },
-      InvitationGate: 'invitation-gate',
-      Onboarding: {
-        screens: {
-          DeploySelect: 'onboarding/deploy',
-          CloudDeploy: 'onboarding/cloud',
-          ConnectExisting: 'onboarding/connect',
-          LocalDeploy: 'onboarding/local',
-          SocialBind: 'onboarding/social/:instanceId',
-        },
-      },
+      // O-27: the old root routes InvitationGate and Onboarding (and the agent-first Agent / Actions / Creation tabs)
+      // are not registered; their links open the "link no longer works" notice (FOUR_ZONE_RETIRED_LEGACY_PATHS).
       Main: {
         screens: {
-          ...(isAgentFirstBuild ? {
-            Agent: {
-              screens: {
-                AgentHome: 'agents',
-                GoalComposer: 'actions/new',
-                CandidateCompare: 'actions/compare',
-                AuthorityReview: 'actions/:actionId/authority',
-                ActionTracking: 'agents/:agentId/actions/:actionId',
-                Companion: 'agent/companion',
-                HardwareAssurance: 'agents/:agentId/assurance',
-                AgentSoulCore: 'agents/:agentId/soul-core',
-                DestinationError: 'destination-error',
-              },
-            },
-            Actions: {
-              screens: {
-                ActionsHome: 'actions',
-              },
-            },
-            Creation: {
-              screens: {
-                CreationHome: 'creation',
-                CreationFeed: 'creation/feed',
-                CreationCreator: 'creation/new',
-                CreationExperience: 'creation/experience/:creationId',
-                CreationDetail: 'creation/:creationId',
-                MyWorld: 'creation/mine',
-                UnifiedWorldMap: 'creation/map',
-                WorldCreationMarketplace: 'creation/market',
-              },
-            },
-          } : {}),
           // AI World Creation Platform (v6) — World tab deep links. The World
           // stack previously had NO linking entries, so its v6 surfaces
           // (map / land / market / creator / experience / task) were only
@@ -980,22 +897,30 @@ const linking = {
               ToyCustom: 'plaza/toy/custom',
             },
           },
-          [isAgentFirstBuild ? 'My' : 'Me']: {
+          // O-22: the old `me/...` paths open the one 我的 stack (`My`, home MyHome underneath); the hidden `Me` tab that
+          // mounted a second copy is gone. In M0 builds the old 我的 menu and the pages only it opened are not
+          // registered (mobileM0.ts MOBILE_M0_MERGED_ME_SCREENS): their links go where FOUR_ZONE_MERGED_LEGACY_LINKS says.
+          My: {
+            initialRouteName: 'MyHome',
             screens: {
-              Profile: 'me',
-              Account: 'me/account',
+              ...(MOBILE_M0_ENABLED
+                ? {}
+                : {
+                    Profile: 'me',
+                    Account: 'me/account',
+                    ReferralDashboard: 'me/promote',
+                    WalletSetup: 'me/wallet/setup',
+                    WalletBackup: 'me/wallet/backup',
+                    NotificationCenter: 'me/notifications',
+                    MySkills: 'me/skills',
+                    MyOrders: 'me/orders',
+                    SocialListener: 'me/advanced/social-listener',
+                    Scan: 'me/scan',
+                  }),
               Settings: 'me/settings',
-              ReferralDashboard: 'me/promote',
               ApiKeys: 'me/advanced/api-keys',
               LocalAiModel: 'me/advanced/local-ai',
               WalletConnect: 'me/wallet/connect',
-              WalletSetup: 'me/wallet/setup',
-              WalletBackup: 'me/wallet/backup',
-              NotificationCenter: 'me/notifications',
-              MySkills: 'me/skills',
-              MyOrders: 'me/orders',
-              SocialListener: 'me/advanced/social-listener',
-              Scan: 'me/scan',
               WearableHub: 'me/devices/wearable',
               Subscribe: 'me/subscribe',
               AxpCenter: 'me/axp',
@@ -1056,31 +981,8 @@ export default function App() {
                 {/* Global AXP toast — surfaces +N AXP when earns happen anywhere. */}
                 <AxpToastHost />
 
-                {/* Pet companion proactive bubble — surfaces pet greetings/
-                    suggestions globally (Phase C). Same backend channel as desktop. */}
-                {globalLayers.proactiveBanner ? <MobilePetProactiveBanner /> : null}
-
-                {/* P-9 Companion Redesign T4: global ball + bottom-sheet
-                    layer. Mounts INSIDE NavigationContainer so children can
-                    call useNavigation(), but OUTSIDE the tab navigator so
-                    it persists across tab switches.
-
-                    Wave 17 hotfix v1: gate by isInitialized to prevent the
-                    SplashScreen ≠ "navigator state not ready" crash.
-
-                    Wave 17 hotfix v2 (2026-05-23): even with the gate,
-                    useNavigationState is unsafe here because its
-                    NavigationStateListenerContext is provided by
-                    individual Navigators (Stack/Tab), NOT by
-                    NavigationContainer. CompanionLayer is a sibling of
-                    AppNavigator, so no listener context exists and the
-                    hook throws "Couldn't get the navigation state. Is
-                    your component inside a navigator?" on cold launch.
-                    CompanionBall + GlobalFloatingBall now read root
-                    state via the module-scope navigationRef instead, so
-                    they no longer depend on a navigator subtree being
-                    in scope. */}
-                <CompanionLayerGate />
+                {/* O-27: no pet proactive bubble and no global companion ball (CompanionLayer); both were off under
+                    the four-zone IA (5.1 / 5.5), which is now the only IA. */}
               </NavigationContainer>
             </BottomSheetModalProvider>
           </QueryClientProvider>

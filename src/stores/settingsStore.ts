@@ -31,14 +31,19 @@ export interface ModelOption {
   availability: 'available' | 'coming_soon' | 'requires_key';
   costTier: string;
   selectionId?: string;
+  /** How the server bills it; kept with the offline copy so the picker's billing tag survives (m154). */
+  billingType?: 'platform' | 'subscription' | 'api-key';
+  providerName?: string;
 }
 
-/** Hardcoded fallback models — used only when backend is unreachable */
+/**
+ * The models on this phone. Cloud models come only from the server (or the copy of its last list kept by
+ * `services/serverModelList.ts`); the phone no longer carries a built-in cloud list (m154 fix 2).
+ */
 export const SUPPORTED_MODELS: ModelOption[] = [
   { id: 'gemma-4-2b',       label: 'Gemma 4 E2B (端侧本地)',         provider: 'On-device',         icon: '📱', badge: 'Local', availability: 'available', costTier: 'free' },
   { id: 'qwen3.5-omni-light', label: 'Qwen 3.5 Omni Light (测试)',   provider: 'On-device',         icon: '🎙️', badge: 'Local Audio', availability: 'coming_soon', costTier: 'free' },
   { id: 'qwen2.5-omni-3b',  label: 'Qwen 2.5 Omni 3B (端侧音频)',   provider: 'On-device',         icon: '🎙️', badge: 'Local Audio', availability: 'available', costTier: 'free' },
-  { id: 'claude-haiku-4-5',  label: 'Claude Haiku 4.5 (平台默认 API)',    provider: 'Agentrix Platform', icon: '🤖', badge: 'Default', availability: 'available', costTier: 'free_trial' },
 ];
 
 export type LocalAiStatus = 'not_downloaded' | 'downloading' | 'ready' | 'error';
@@ -154,6 +159,7 @@ export const useSettingsStore = create<SettingsState>()(
         customApiKeys: { ...state.customApiKeys, [provider]: key },
       })),
       
+      // Means "not picked": the chat page then sends the Agent's own model, and the bar names the server's choice.
       selectedModelId: 'claude-haiku-4-5' as ModelId,
 
       executionMode: 'auto' as ExecutionMode,

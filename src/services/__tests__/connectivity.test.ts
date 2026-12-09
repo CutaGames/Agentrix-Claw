@@ -151,6 +151,12 @@ describe('withRequestDeadline', () => {
     expect(mod.getConnectivity()).toBe('online');
   });
 
+  it('says the server is out of reach, not that the phone has no network (12-08: the phone had network)', () => {
+    const mod = freshModule();
+    expect(mod.OFFLINE_TEXT).toEqual({ zh: '连不上服务器，稍后再试。', en: "Can't reach the server. Try again in a moment." });
+    expect(mod.OFFLINE_TEXT.zh).not.toContain('网络');
+  });
+
   it('a read with no answer after 15 seconds fails as "no connection"', async () => {
     jest.useFakeTimers();
     const mod = freshModule();

@@ -57,13 +57,40 @@ export const MOBILE_M0_RETIRED_ME_SCREENS = [
   'PetSkinMarketplace',
 ] as const;
 
+/**
+ * O-22 (1.5.4): the old 我的 menu (`Profile`) and the pages only it opened, plus the second copies of pages the four
+ * zones already have. An M0 build does not register them; their old links open the page that replaced them or the
+ * notice (fourZoneLegacyLinks.ts `FOUR_ZONE_MERGED_LEGACY_LINKS`):
+ * - `NotificationCenter` → the one notice list, `Inbox` (it renders the same NotificationCenterScreen);
+ * - `Scan` → the root `Scan` (GlobalScanScreen wraps the same ScanScreen);
+ * - `MyOrders` (the old /user/orders list) → 分身 → 我下的单 (`BuyerOrders`, /order-escrow/orders);
+ * - `Account` → 我的 → 设置与隐私; `WalletSetup`, `WalletBackup` (the old MPC wallet) → 我的 → 钱包与预算;
+ * - `ReferralDashboard` (the old referral page, 「分享…，赚取 30%」), `MySkills`, `SocialListener` → the notice.
+ */
+export const MOBILE_M0_MERGED_ME_SCREENS = [
+  'Profile',
+  'NotificationCenter',
+  'Scan',
+  'MyOrders',
+  'Account',
+  'WalletSetup',
+  'WalletBackup',
+  'ReferralDashboard',
+  'MySkills',
+  'SocialListener',
+] as const;
+
 /** Notification types that only ever opened an old direction (airdrops). */
 export const MOBILE_M0_RETIRED_NOTIFICATION_TYPES = ['airdrop_available', 'airdrop_claimed'] as const;
 
 /** False for a retired route in an M0 build; every route stays registered in other builds. */
 export function mobileM0Registers(route: string, m0: boolean = MOBILE_M0_ENABLED): boolean {
   if (!m0) return true;
-  return !(MOBILE_M0_RETIRED_HIDDEN_TABS as readonly string[]).includes(route) && !(MOBILE_M0_RETIRED_ME_SCREENS as readonly string[]).includes(route);
+  return (
+    !(MOBILE_M0_RETIRED_HIDDEN_TABS as readonly string[]).includes(route) &&
+    !(MOBILE_M0_RETIRED_ME_SCREENS as readonly string[]).includes(route) &&
+    !(MOBILE_M0_MERGED_ME_SCREENS as readonly string[]).includes(route)
+  );
 }
 
 export function mobileM0RetiresNotification(type: unknown, m0: boolean = MOBILE_M0_ENABLED): boolean {

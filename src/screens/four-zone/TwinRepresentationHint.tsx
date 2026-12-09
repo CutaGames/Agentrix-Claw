@@ -2,14 +2,16 @@
  * Under 「朋友问我时，分身先替我答」 and 「让分身替我商量」 (M-29, M-31): why the twin will not answer although the switch is
  * on, and the one place that fixes it.
  * - TwinRepresentationHint: friends' questions and plans pass the twin's 代表范围 first, and a one-tap twin's only covers
- *   visitors on its web page. It names each missing box as the web form does and opens 公开状态 on the web, where widening
- *   happens (the phone can only narrow). The mandate is read again when the app comes back to the front, so the hint goes
- *   once the owner has widened it there.
+ *   visitors on its web page. It names each missing box as the web form does. O-16: when the phone can add every missing
+ *   box itself (no money, no answer modes), it opens the phone's 公开状态, whose 代表范围 widens; otherwise 公开状态 on the
+ *   web. The mandate is read again when the app comes back to the front (and shares TwinMandateSection's query key), so
+ *   the hint goes once the owner has widened it.
  * - TwinHintBox: the box itself, also used when no tier has a topic open.
  */
 import React, { useEffect } from 'react';
 import { AppState, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigation } from '@react-navigation/native';
 import { useI18n } from '../../stores/i18nStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -36,6 +38,7 @@ export function TwinHintBox({ title, body, action, onPress, testID }: { title?: 
 
 export function TwinRepresentationHint({ use, on }: { use: TwinRepresentationUse; on: boolean }) {
   const queryClient = useQueryClient();
+  const navigation = useNavigation<any>();
   const signedIn = useAuthStore((state) => state.isAuthenticated);
   const activeInstance = useAuthStore((state) => state.activeInstance);
   const agentAccountId: string = activeInstance?.agentAccountId ?? activeInstance?.metadata?.agentAccountId ?? '';
@@ -60,7 +63,11 @@ export function TwinRepresentationHint({ use, on }: { use: TwinRepresentationUse
       title={words.title}
       body={words.detail}
       action={words.action}
-      onPress={() => void Linking.openURL(getTwinStatusWebUrl(agentAccountId) ?? getTwinWebUrl(agentAccountId)).catch(() => undefined)}
+      onPress={() =>
+        words.onPhone
+          ? navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinStatus', params: { tab: 'status' }, initial: false } })
+          : void Linking.openURL(getTwinStatusWebUrl(agentAccountId) ?? getTwinWebUrl(agentAccountId)).catch(() => undefined)
+      }
       testID={`twin-representation-hint-${use}`}
     />
   );

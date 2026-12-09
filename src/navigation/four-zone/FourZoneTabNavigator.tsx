@@ -1,6 +1,6 @@
 /**
  * FourZoneTabNavigator — M1 skeleton of the 伙伴 / 事项 / 分身 / 我的 IA
- * (D3 / D14, product doc 5.3). Behind `mobile.four_zone_ia`, default off.
+ * (D3 / D14, product doc 5.3). The only navigator since 1.5.4 (O-27; no switch).
  *
  * - Tab and screen names match `fourZoneRoutes.ts` (tests check it).
  * - Labels come from the navigation catalog so every surface uses the same
@@ -46,6 +46,7 @@ import { TwinEveryoneEditScreen } from '../../screens/four-zone/TwinEveryoneEdit
 import { TwinEveryoneReviewScreen } from '../../screens/four-zone/TwinEveryoneReviewScreen';
 import { TwinEveryonePublishScreen } from '../../screens/four-zone/TwinEveryonePublishScreen';
 import { TwinLeadsScreen } from '../../screens/four-zone/TwinLeadsScreen';
+import { TwinBookingsScreen } from '../../screens/four-zone/TwinBookingsScreen';
 import {
   MOBILE_M0_ENABLED,
   MOBILE_M0_NEEDS_YOU_LABEL,
@@ -106,7 +107,6 @@ type FourZoneTabParamList = {
   World: undefined;
   Summon: undefined;
   Plaza: undefined;
-  Me: undefined;
 };
 type CompanionStackParamList = { CompanionHome: undefined };
 type MattersStackParamList = {
@@ -123,6 +123,7 @@ type TwinStackParamList = {
   TwinEveryoneReview: { back?: TwinBackTo } | undefined;
   TwinEveryonePublish: undefined;
   TwinLeads: { back?: TwinBackTo } | undefined;
+  TwinBookings: { tab?: string; ref?: string; back?: TwinBackTo } | undefined;
   TwinVoice: undefined;
   TwinMailbox: undefined;
   TwinRelationships: undefined;
@@ -228,6 +229,8 @@ function TwinNavigator() {
       <TwinStack.Screen name="TwinEveryonePublish" component={TwinEveryonePublishScreen} options={{ title: t({ en: 'Public card', zh: '公开名片' }) }} />
       {/* M-15: the contacts Visitors left, for every twin (one-tap or professional). */}
       <TwinStack.Screen name="TwinLeads" component={TwinLeadsScreen} options={{ title: t({ en: 'Contacts left for you', zh: '留言' }) }} />
+      {/* O-24: the bookings received, read only, in every build; the server decides whether there are any (404 = not open). */}
+      <TwinStack.Screen name="TwinBookings" component={TwinBookingsScreen} options={{ title: t({ en: 'Bookings', zh: '收到的预约' }) }} />
       {/* A2 channel inbox (E98): registered only in builds with EXPO_PUBLIC_CHANNEL_INBOX=1. */}
       {CHANNEL_INBOX_ENABLED ? (
         <>
@@ -333,7 +336,7 @@ function TwinNavigator() {
   );
 }
 
-/** 我的 opens the catalog-driven MyHome; every Me route stays registered (M1-d). */
+/** 我的 opens the catalog-driven MyHome (M1-d). Since O-22 it is the only mount of MeStackNavigator. */
 function FourZoneMyNavigator() {
   return <MeStackNavigator initialRouteName="MyHome" />;
 }
@@ -486,7 +489,7 @@ export function FourZoneTabNavigator() {
         {mobileM0Registers('World') ? <Tab.Screen name="World" component={WorldStackNavigator} options={hiddenTabOptions} /> : null}
         <Tab.Screen name="Summon" component={SummonStackNavigator} options={hiddenTabOptions} />
         {mobileM0Registers('Plaza') ? <Tab.Screen name="Plaza" component={PlazaStackNavigator} options={hiddenTabOptions} /> : null}
-        <Tab.Screen name="Me" component={MeStackNavigator} options={hiddenTabOptions} />
+        {/* O-22: no second copy of the 我的 stack (the hidden legacy `Me` tab); old `Me` calls and links go to 我的. */}
       </Tab.Navigator>
       {/* No mic for a guest on any tab (b14): it has no Agent to send the words to. */}
       {GLOBAL_PTT_ENABLED && signedIn && activeTab !== 'Companion' ? <GlobalPushToTalk bottomOffset={contentHeight + bottomInset + 16} /> : null}

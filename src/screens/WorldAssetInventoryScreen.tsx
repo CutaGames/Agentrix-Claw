@@ -320,7 +320,7 @@ export default function WorldAssetInventoryScreen() {
     // routes — avoids the false-positive "功能开发中" pattern.
     Alert.alert(
       '赠送',
-      '赠送功能后端尚未开放。如果想转手,可以先「上架出售」并把链接给好友。',
+      '赠送功能还没开放。如果想转手,可以先「上架出售」并把链接给好友。',
     );
   };
 

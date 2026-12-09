@@ -1,22 +1,20 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
-  FlatList, Platform, ActivityIndicator, Alert, Modal, ScrollView, Linking,
-  Dimensions, Animated,
+  FlatList, Platform, ActivityIndicator, Alert,
 } from 'react-native';
 import { useRoute, useNavigation, useFocusEffect, RouteProp } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Swipeable } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/authStore';
 import { useOpenSignIn } from '../../components/SignInRequired';
 import { useSettingsStore, SUPPORTED_MODELS, type ModelOption, type LocalAiStatus } from '../../stores/settingsStore';
 import { modelDisplayLabel } from '../../utils/modelDisplayLabel';
+import { PLATFORM_DEFAULT_MODEL_LABEL, chatBarModelId, modelsWhileServerUnreachable } from '../../services/serverModelList';
 import { agentGreeting, agentTitleName } from '../../utils/agentDisplayName';
 import { streamProxyChatSSE, streamDirectClaude } from '../../services/realtime.service';
-import { findOwnCloudInstance, getInstanceStatus, hasOwnAgentAccount, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
+import { findOwnCloudInstance, getInstanceStatus, hasOwnAgentAccount, sendAgentMessage } from '../../services/openclaw.service';
 import { DeviceBridgingService } from '../../services/deviceBridging.service';
 import { buildCompanionChatContext } from '../../services/companionContext';
 import { API_BASE } from '../../config/env';
@@ -24,27 +22,37 @@ import { useTokenQuota } from '../../hooks/useTokenQuota';
 import { useVoiceSession } from '../../hooks/useVoiceSession';
 import { ChatKeyboardShell } from '../../components/ChatKeyboardShell';
 import type { AgentStackParamList } from '../../navigation/types';
-import * as Haptics from 'expo-haptics';
+import { runSelectionHaptic, type Message } from './chat/chatShared';
+import { MessageBubble } from './chat/MessageBubble';
+import { MessageCards } from './chat/MessageCards';
+import { ChatMessageList } from './chat/ChatMessageList';
+import { ChatVoiceStatus } from './chat/ChatVoiceStatus';
+import { ChatVoiceTalkButton } from './chat/ChatVoiceTalkButton';
+import { ChatSettingsSheet, VoiceDiagnosticsModal } from './chat/ChatSettingsSheet';
+import { applyCardStreamEvent } from './chat/messageCardEvents';
+import { buildOutgoingMessageContent, serializeMessageForModel, transcribeAudioAttachments } from './chat/chatAttachments';
+import { AttachToolbar, ChatCameraModal, ImagePreviewModal, PendingAttachmentRow } from './chat/ChatAttachmentViews';
+import { useChatAttachmentActions } from './chat/useChatAttachmentActions';
+import { estimateTokens, getLocalModelLabel, isLocalOnlyModelId, trimHistoryToTokenBudget } from './chat/chatModels';
+import { useChatModelList } from './chat/useChatModelList';
+import { ChatModelPicker } from './chat/ChatModelPicker';
 import { mmkv } from '../../stores/mmkvStorage';
 import { useI18n } from '../../stores/i18nStore';
 import DesktopDiscoveryBanner from '../../components/DesktopDiscoveryBanner';
 import { VoiceOnboardingTooltip } from '../../components/VoiceOnboardingTooltip';
 import { ChatSessionTabs, loadSessions, saveSessions, MAX_SESSIONS, type ChatSession } from '../../components/ChatSessionTabs';
-import { ModelCatalogSheet, type ModelCatalogEntry } from '../../components/common/ModelCatalogSheet';
-import { uploadChatAttachment, apiFetch, syncLocalConversation, type UploadedChatAttachment } from '../../services/api';
+import { apiFetch, syncLocalConversation, type UploadedChatAttachment } from '../../services/api';
 import { isNetworkFailure, withRequestDeadline } from '../../services/connectivity';
 import { mapRawInstance } from '../../services/auth';
 import { refreshResolvedModel } from '../../services/instanceResolvedModel';
 import { fetchLatestDesktopClipboard, type MobileDesktopClipboardSnapshot } from '../../services/desktopSync';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { addVoiceDiagnostic } from '../../services/voiceDiagnostics';
-import { getVoiceDiagnosticsText, clearVoiceDiagnostics } from '../../services/voiceDiagnostics';
 import { MobileLocalInferenceService, StreamThinkingFilter } from '../../services/mobileLocalInference.service';
 import { planLocalVoiceCapabilitySplit } from '../../services/localVoiceCapabilityPlanner.service';
 import {
   buildLocalUserContent,
   resolveLocalTurnExecution,
-  type LocalTurnExecutionDecision,
 } from '../../services/mobileLocalMultimodalRouting.service';
 import {
   resolveExecutionTier,
@@ -64,348 +72,21 @@ import {
 // create_shop/create_place 的 tool_result（流式）或 toolCalls（非流式）经**跨端单一来源**
 // `extractConversationalCreate` 解析为 4-state ConversationalCreateResult，挂到助手气泡内联
 // 渲染 ConversationalCreateCard；两条 chat 路径 envelope 一致，故渲染完全一致（AGENTS.md 硬规则 2）。
-import { ConversationalCreateCard } from '../../components/agent/ConversationalCreateCard';
-// D2：付款批准卡（spend-budget.ts v0）。只在 EXPO_PUBLIC_SPEND_APPROVAL_CARD=1 的构建里出现。
-import { SpendApprovalCard } from '../../components/SpendApprovalCard';
-import { SPEND_APPROVAL_CARD_ENABLED, spendApprovalFromStreamEvent } from '../../services/spendApproval';
-import type { SpendApprovalSummaryV0 } from '../../../shared/types/spend-budget';
-// E1 / E2 第 4 片：Agent 在对话里提议的自动化确认卡。和自动化列表同一个开关，只在 EXPO_PUBLIC_AGENT_AUTOMATIONS=1 的构建里出现。
-import { AutomationProposalCard } from '../../components/AutomationProposalCard';
-import { collectAutomationProposal } from '../../services/automationProposal';
+// O-33: the cards (create result, spend approval, automation proposal, risk labels, machine compare, plan decision)
+// render in chat/MessageCards.tsx; the stream events that add them are read in chat/messageCardEvents.ts.
 import { readChatRiskLabels, withTurnRiskLabels, type ChatRiskLabels as ChatRiskLabelsData } from '../../services/chatRiskLabels';
-import { ChatRiskLabels } from '../../components/ChatRiskLabels';
-import { MachineCompareCard } from '../../components/agent/MachineCompareCard';
-import { MACHINE_MARKET_MOBILE_ENABLED, readMachineCompareMeta, withMachineCompareCard } from '../../services/machineMarket';
+import { readMachineCompareMeta, withMachineCompareCard } from '../../services/machineMarket';
 import type { MachineCompareCardV1 } from '../../../shared/types/machine-market';
 import { GLOBAL_PTT_ENABLED } from '../../services/pushToTalk';
 import { chatFailureText } from '../../../shared/types/chat-failure-text';
-import type { AutomationProposalV0 } from '../../../shared/types/agent-automation';
-import {
-  extractConversationalCreate,
-  type ParsedConversationalCreate,
-} from '../../../shared/types/conversational-create';
-
-// expo-av: graceful degrade if missing
-let Audio: any = null;
-try { Audio = require('expo-av').Audio; } catch (_) {}
-
-async function runSelectionHaptic() {
-  if (typeof Haptics.selectionAsync !== 'function') return;
-  try {
-    await Haptics.selectionAsync();
-  } catch {}
-}
-
-async function runImpactHaptic(style: Haptics.ImpactFeedbackStyle) {
-  if (typeof Haptics.impactAsync !== 'function') return;
-  try {
-    await Haptics.impactAsync(style);
-  } catch {}
-}
 
 type RouteT = RouteProp<AgentStackParamList, 'AgentChat'>;
 
-const LOCAL_ONLY_MODEL_IDS = new Set([
-  MobileLocalInferenceService.modelId,
-  'gemma-4-2b',
-  'gemma-4-4b',
-  'qwen3.5-omni-light', // placeholder for future official release or community 3B
-  'qwen2.5-omni-3b',
-  'gemma-nano-2b',
-  'gemma-nano-2b-local',
-]);
-
-// ── Token budget estimation for local context management ──
-const LOCAL_CONTEXT_WINDOW = 4096;
-const LOCAL_RESPONSE_RESERVE = 2048; // n_predict default
-const LOCAL_SYSTEM_PROMPT_ESTIMATE = 400; // tokens for enriched system prompt (capped at 600 chars ≈ 150 tokens + safety margin)
-
-/** Rough token estimate: ~2 chars/token for mixed CJK/Latin text */
-function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.ceil(text.length / 2);
-}
-
-/** Trim history to fit within token budget, keeping most recent messages */
-function trimHistoryToTokenBudget(
-  history: Array<{ role: string; content: string }>,
-  userMessageTokens: number,
-): Array<{ role: string; content: string }> {
-  const budget = LOCAL_CONTEXT_WINDOW - LOCAL_RESPONSE_RESERVE - LOCAL_SYSTEM_PROMPT_ESTIMATE - userMessageTokens;
-  if (budget <= 0) return [];
-
-  const result: Array<{ role: string; content: string }> = [];
-  let used = 0;
-
-  // Walk from newest to oldest, accumulate until budget exceeded
-  for (let i = history.length - 1; i >= 0; i--) {
-    const tokens = estimateTokens(history[i].content);
-    if (used + tokens > budget) break;
-    result.unshift(history[i]);
-    used += tokens;
-  }
-
-  return result;
-}
 const MOBILE_AUTO_CONTINUE_LIMIT = 3;
 const MOBILE_STREAM_CHUNK_FLUSH_MS = 50;
 /** 36 px header icons + 4 px on each side = 44 px touch targets (T7 r1). */
 const CHAT_BAR_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 const MOBILE_CONTINUE_PROMPT = 'Continue from exactly where you stopped. Do not repeat completed content. Preserve the same language, structure, and formatting. If you were in the middle of a tool-driven task, resume the unfinished steps first and only summarize after the task is complete.';
-
-function isLocalOnlyModelId(modelId?: string | null) {
-  return !!modelId && LOCAL_ONLY_MODEL_IDS.has(modelId);
-}
-
-function getLocalModelLabel(modelId: string) {
-  switch (modelId) {
-    case 'qwen3.5-omni-light':
-      return 'Qwen 3.5 Omni Light (Local)';
-    case 'qwen2.5-omni-3b':
-      return 'Qwen 2.5 Omni 3B (Local)';
-    case 'gemma-4-4b':
-      return 'Gemma 4 E4B (Local)';
-    case 'gemma-nano-2b-local':
-      return 'Gemma Nano 2B (Local)';
-    case 'gemma-nano-2b':
-      return 'Gemma Nano 2B (Local)';
-    case 'gemma-4-2b':
-    default:
-      return 'Gemma 4 E2B (Local)';
-  }
-}
-
-type TranslateFn = ReturnType<typeof useI18n>['t'];
-
-function formatLocalTurnBlockedMessage({
-  t,
-  modelLabel,
-  decision,
-}: {
-  t: TranslateFn;
-  modelLabel: string;
-  decision: Extract<LocalTurnExecutionDecision, { mode: 'blocked' }>;
-}) {
-  const attachmentName = decision.attachment?.originalName || t({ en: 'This attachment', zh: '这个附件' });
-
-  switch (decision.reason) {
-    case 'runtime-unavailable':
-    case 'text-generation-unavailable':
-      return t({
-        en: `${modelLabel} is selected, but on-device inference is not ready on this device. Agentrix will not silently fall back to the cloud. Finish the local runtime/package setup or switch to a cloud model manually.`,
-        zh: `当前已选 ${modelLabel}，但这台设备上的端侧推理还没有就绪。Agentrix 不会再偷偷回退到云端。请先确认本地运行时和模型包已准备好，或手动切换到云端模型。`,
-      });
-    case 'projector-required':
-      return t({
-        en: `${modelLabel} is still text-only on this device. Image turns need the multimodal projector add-on, and Agentrix will block them instead of auto-switching to the cloud. Open Local AI Models and finish the full package download first.`,
-        zh: `当前设备上的 ${modelLabel} 仍是纯文本模式。要看图片，得先把这个模型的看图组件下载完整；在那之前带图片的消息不会发出，也不会自动改用云端。请先到“本地 AI 模型”页下载完整包。`,
-      });
-    case 'audio-input-unavailable':
-      return t({
-        en: `${modelLabel} does not expose on-device audio file input yet. This turn was blocked instead of falling back to the cloud. Use text input for the local model, or switch models manually.`,
-        zh: `当前 ${modelLabel} 还没有暴露端侧音频文件输入能力。本轮已被拦截，不会再自动回退到云端。请改用文本输入，或手动切换模型。`,
-      });
-    case 'audio-format-unsupported':
-      return t({
-        en: `${modelLabel} currently accepts local wav/mp3 audio files only. ${attachmentName} will not auto-fallback to the cloud. Re-upload it as wav/mp3, or switch models manually.`,
-        zh: `当前 ${modelLabel} 仅接受本地 wav/mp3 音频文件。${attachmentName} 不会自动回退到云端。请改传 wav/mp3，或手动切换模型。`,
-      });
-    case 'attachment-not-local':
-      return t({
-        en: `${attachmentName} is missing a device-local file path, so ${modelLabel} cannot read it. Agentrix will not silently send it to the cloud. Re-attach the original local file, or switch models manually.`,
-        zh: `${attachmentName} 缺少设备本地文件路径，${modelLabel} 无法读取，Agentrix 也不会再偷偷发到云端。请重新选择原始本地文件，或手动切换模型。`,
-      });
-    case 'attachment-unsupported':
-      return t({
-        en: `${modelLabel} currently supports short text plus supported local image/audio inputs. ${attachmentName} cannot run on-device and will not auto-fallback to the cloud. Switch to a cloud model for this turn.`,
-        zh: `${modelLabel} 当前只支持简短文本，以及受支持的本地图片和音频输入。${attachmentName} 这类内容暂不支持端侧处理，也不会自动回退到云端。请切到云端模型后再发送。`,
-      });
-    case 'complex-turn':
-    default:
-      return t({
-        en: `${modelLabel} is limited to short on-device turns. Long prompts, code/tool orchestration, and complex tasks are blocked instead of auto-falling back to the cloud. Switch to a cloud model to continue this request.`,
-        zh: `${modelLabel} 目前只处理简短端侧轮次。长文本、代码或工具编排、复杂任务都会被直接拦截，不再自动回退到云端。请切换到云端模型后再继续这次请求。`,
-      });
-  }
-}
-
-interface Message {
-  id: string;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-  attachments?: UploadedChatAttachment[];
-  streaming?: boolean;
-  error?: boolean;
-  createdAt: number;
-  thoughts?: string[]; // Added for Thought Chain UI
-  /**
-   * task 8.2 —— 对话内「会话式创作（create_shop/create_place）」结果卡片
-   * （已开店🎉 + 分享链接 / 追问缺失槽位 / 可读失败理由）。
-   */
-  conversationalCreate?: ParsedConversationalCreate;
-  /** D2：这一轮里要主人批准的付款（按 approvalRef 去重）；卡片自己去读服务端记录。 */
-  spendApprovals?: Array<{ approvalRef: string; spend: SpendApprovalSummaryV0; expiresAt: string }>;
-  /** E1 / E2 第 4 片：这一轮里 Agent 提议的自动化（按 proposalRef 去重），主人确认了才建。 */
-  automationProposals?: AutomationProposalV0[];
-  /** L8 1b A3 / A4：服务端 meta 里的「已隐去 N 条」和「已锁定 / 已收紧」。 */
-  riskLabels?: ChatRiskLabelsData;
-  /** Machine economy stage 1: the compare card after `machine_market_compare` (meta `machine_compare`). */
-  machineCompare?: MachineCompareCardV1;
-}
-
-function formatAttachmentSize(size?: number | null) {
-  if (!size) return 'Unknown size';
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-
-/**
- * Transcribe audio attachments server-side before sending to the model.
- * Returns a new attachments array where audio files have been replaced with
- * text-only pseudo-attachments containing the transcript.
- */
-async function transcribeAudioAttachments(
-  attachments: UploadedChatAttachment[],
-  token: string,
-): Promise<{ attachments: UploadedChatAttachment[]; transcribedTexts: string[] }> {
-  const transcribedTexts: string[] = [];
-  const result = await Promise.all(
-    attachments.map(async (att) => {
-      const isAudio = att.mimetype?.startsWith('audio/')
-        || att.originalName.match(/\.(mp3|wav|m4a|ogg|aac|flac|opus)$/i);
-      if (!isAudio) return att;
-
-      const audioUri = att.publicUrl || att.localUri;
-      if (!audioUri) return att;
-
-      let transcribeErrorDetail = '';
-      try {
-        const formData = new FormData();
-        if (audioUri.startsWith('http')) {
-          const audioResp = await fetch(audioUri);
-          const blob = await audioResp.blob();
-          formData.append('audio', blob, att.originalName || 'voice.m4a');
-        } else {
-          formData.append('audio', { uri: audioUri, name: att.originalName || 'voice.m4a', type: att.mimetype || 'audio/m4a' } as any);
-        }
-        const ac = new AbortController();
-        // Mirror the hard timeout used in useVoiceSession to survive worst-case
-        // Gemini STT chain + AWS fallback, and race an independent timer because
-        // AbortController does not always reject the in-flight fetch on RN.
-        const TRANSCRIBE_TIMEOUT_MS = 45_000;
-        const timeout = setTimeout(() => ac.abort(), TRANSCRIBE_TIMEOUT_MS);
-        try {
-          const resp = await Promise.race([
-            fetch(`${API_BASE}/voice/transcribe`, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${token}` },
-              body: formData,
-              signal: ac.signal,
-            }),
-            new Promise<never>((_, reject) =>
-              setTimeout(
-                () => reject(new Error('transcribe-timeout')),
-                TRANSCRIBE_TIMEOUT_MS + 1_000,
-              ),
-            ),
-          ]);
-          if (resp.ok) {
-            const data = await resp.json();
-            const transcript = data?.text || data?.transcript || '';
-            if (transcript) {
-              transcribedTexts.push(transcript);
-              return {
-                ...att,
-                kind: 'text' as any,
-                mimetype: 'text/plain',
-                originalName: `${att.originalName} (transcribed)`,
-                _transcriptText: transcript,
-              };
-            }
-          } else {
-            try { transcribeErrorDetail = await resp.text(); } catch { /* ignore */ }
-          }
-        } finally {
-          clearTimeout(timeout);
-          try { ac.abort(); } catch {}
-        }
-      } catch (err) {
-        console.warn('[transcribeAudioAttachments] failed:', err);
-        return {
-          ...att,
-          _transcribeErrorDetail: String((err as any)?.message || err || '').slice(0, 240),
-        } as any;
-      }
-      return transcribeErrorDetail
-        ? ({ ...att, _transcribeErrorDetail: transcribeErrorDetail.slice(0, 240) } as any)
-        : att;
-    }),
-  );
-  return { attachments: result, transcribedTexts };
-}
-
-function buildOutgoingMessageContent(text: string, attachments: UploadedChatAttachment[]) {
-  const trimmed = text.trim();
-  if (attachments.length === 0) return trimmed;
-
-  const multimodalContent: any[] = [];
-  if (trimmed) {
-    multimodalContent.push({ type: 'text', text: trimmed });
-  }
-
-  attachments.forEach((attachment, index) => {
-    const attachmentUrl = attachment.publicUrl || attachment.localUri || '';
-
-    if (attachment.kind === 'image') {
-      multimodalContent.push({
-        type: 'image',
-        source: { type: 'url', url: attachmentUrl },
-      });
-    } else if (attachment.kind === 'video' || attachment.isVideo || attachment.mimetype?.startsWith('video/')) {
-      multimodalContent.push({
-        type: 'text',
-        text: `[Video Attachment ${index + 1}: ${attachment.originalName}] URL: ${attachmentUrl}`,
-      });
-    } else if (attachment.mimetype?.startsWith('audio/') || attachment.originalName.match(/\.(mp3|wav|m4a|ogg)$/i)) {
-      // If already transcribed by transcribeAudioAttachments(), use the transcript text
-      if ((attachment as any)._transcriptText) {
-        multimodalContent.push({
-          type: 'text',
-          text: `[Voice Message Transcript]: ${(attachment as any)._transcriptText}`,
-        });
-      } else if (attachmentUrl.startsWith('http')) {
-        multimodalContent.push({
-          type: 'text',
-          text: `[Voice Message: ${attachment.originalName}] ${attachmentUrl}`,
-        });
-      } else {
-        multimodalContent.push({
-          type: 'text',
-          text: `[Voice Message from user]`,
-        });
-      }
-    } else {
-      multimodalContent.push({
-        type: 'text',
-        text: `[Attachment ${index + 1}: ${attachment.originalName}] URL: ${attachmentUrl}`
-      });
-    }
-  });
-
-  return multimodalContent;
-}
-
-function serializeMessageForModel(message: Message) {
-  const content = buildOutgoingMessageContent(message.content, message.attachments || []);
-  if (typeof content === 'string') return content;
-  // If array (multimodal), we try to format as text for direct claude fallback
-  // The SSE proxy can handle the array directly.
-  return typeof message.content === 'string' ? message.content 
-    + (message.attachments ? '\n' + message.attachments.map(a => `[Attachment: ${a.publicUrl}]`).join('\n') : '')
-    : '[Multimodal Message]';
-}
 
 function dedupeUrls(urls: string[]) {
   return [...new Set(urls)];
@@ -414,492 +95,21 @@ function dedupeUrls(urls: string[]) {
 // 2026-05-10 A5 minimal extraction: these 4 helpers moved to
 // `chatMessage.utils.ts` for unit-test coverage & main-file size reduction.
 // Re-exported locally so the rest of this 4000+ line file doesn't change.
+// (O-33: the message bubble that used the rest now lives in chat/MessageBubble.tsx.)
 import {
-  extractUrlsFromMessage as _extractUrlsFromMessage,
   getCopyableMessageText as _getCopyableMessageText,
   buildDisplayMessageText as _buildDisplayMessageText,
   stripInlineMarkdown as _stripInlineMarkdown,
   readablePlanText,
   chatModelUnavailable,
-  CHAT_STILL_WAITING_AFTER_MS,
-  CHAT_STILL_WAITING_TEXT,
   latestPlanMessageIdOf,
 } from './chatMessage.utils';
 import { MOBILE_PLAN_DECISION_ENABLED } from '../../services/planDecision';
-import { PlanDecisionCard } from '../../components/PlanDecisionCard';
 import { themedStyles } from '../../theme/useTheme';
 import { chatExecutionModeVisible } from '../../services/chatChrome';
-const extractUrlsFromMessage = _extractUrlsFromMessage;
 const getCopyableMessageText = _getCopyableMessageText;
 const buildDisplayMessageText = _buildDisplayMessageText;
 const renderContent = _stripInlineMarkdown;
-
-// Inline audio player for audio URLs in messages
-const InlineAudioPlayer = ({ uri }: { uri: string }) => {
-  const { t } = useI18n();
-  const [playing, setPlaying] = useState(false);
-  const soundRef = useRef<any>(null);
-
-  const togglePlay = useCallback(async () => {
-    if (!Audio) {
-      Alert.alert(t({ en: 'Audio Unavailable', zh: '音频不可用' }));
-      return;
-    }
-    try {
-      if (playing && soundRef.current) {
-        await soundRef.current.stopAsync();
-        await soundRef.current.unloadAsync();
-        soundRef.current = null;
-        setPlaying(false);
-        return;
-      }
-      const { sound } = await Audio.Sound.createAsync({ uri }, { shouldPlay: true });
-      soundRef.current = sound;
-      setPlaying(true);
-      sound.setOnPlaybackStatusUpdate((status: any) => {
-        if (status.didJustFinish) {
-          sound.unloadAsync();
-          soundRef.current = null;
-          setPlaying(false);
-        }
-      });
-    } catch (e: any) {
-      setPlaying(false);
-      Alert.alert(t({ en: 'Playback Error', zh: '播放错误' }), e?.message || '');
-    }
-  }, [playing, uri, t]);
-
-  useEffect(() => {
-    return () => {
-      soundRef.current?.unloadAsync().catch(() => {});
-    };
-  }, []);
-
-  return (
-    <TouchableOpacity style={styles.audioPlayerCard} onPress={togglePlay} activeOpacity={0.7}>
-      <Text style={styles.audioPlayerIcon}>{playing ? '⏹️' : '▶️'}</Text>
-      <View style={styles.audioPlayerMeta}>
-        <Text style={styles.audioPlayerLabel}>{playing ? t({ en: 'Playing...', zh: '播放中…' }) : t({ en: 'Audio message', zh: '音频消息' })}</Text>
-        <Text style={styles.audioPlayerUrl} numberOfLines={1}>{uri}</Text>
-      </View>
-    </TouchableOpacity>
-  );
-};
-
-// ─── Long-press context menu for messages ──────────────────────────────────
-const MessageContextMenu = ({
-  visible, onClose, message, onQuote, onExportNote, onDeepSearch, onCrossDevice, onCopy,
-}: {
-  visible: boolean; onClose: () => void; message: Message | null;
-  onQuote: () => void; onExportNote: () => void; onDeepSearch: () => void;
-  onCrossDevice: () => void; onCopy: () => void;
-}) => {
-  const { t } = useI18n();
-  if (!visible || !message) return null;
-  const actions = [
-    { icon: '📋', label: t({ en: 'Copy', zh: '复制' }), onPress: onCopy },
-    { icon: '💬', label: t({ en: 'Quote & Ask', zh: '引用追问' }), onPress: onQuote },
-    { icon: '📝', label: t({ en: 'Save as Note', zh: '导出笔记' }), onPress: onExportNote },
-    { icon: '🔍', label: t({ en: 'Deep Search', zh: '深度搜索' }), onPress: onDeepSearch },
-    { icon: '💻', label: t({ en: 'Send to Desktop', zh: '发到电脑' }), onPress: onCrossDevice },
-  ];
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={sf.ctxOverlay} onPress={onClose} activeOpacity={1}>
-        <BlurView intensity={30} tint="dark" style={sf.ctxMenuWrap}>
-          <View style={sf.ctxMenu}>
-            <Text style={sf.ctxPreview} numberOfLines={2}>{message.content?.slice(0, 80)}</Text>
-            <View style={sf.ctxDivider} />
-            {actions.map((a, i) => (
-              <TouchableOpacity key={i} style={sf.ctxItem} onPress={() => { a.onPress(); onClose(); }}>
-                <Text style={sf.ctxIcon}>{a.icon}</Text>
-                <Text style={sf.ctxLabel}>{a.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </BlurView>
-      </TouchableOpacity>
-    </Modal>
-  );
-};
-
-// ─── Thought Ribbon (animated light strip for thinking chain) ───────────────
-const ThoughtRibbon = ({ thoughts, streaming }: { thoughts: string[]; streaming?: boolean }) => {
-  const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
-  const shimmerAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (streaming) {
-      const loop = Animated.loop(
-        Animated.timing(shimmerAnim, { toValue: 1, duration: 2000, useNativeDriver: true }),
-      );
-      loop.start();
-      return () => loop.stop();
-    }
-  }, [streaming, shimmerAnim]);
-
-  const shimmerTranslate = shimmerAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-200, 200],
-  });
-
-  return (
-    <View style={sf.ribbonWrap}>
-      <TouchableOpacity
-        style={sf.ribbonHeader}
-        onPress={() => setExpanded(!expanded)}
-        activeOpacity={0.7}
-      >
-        <View style={sf.ribbonHeaderLeft}>
-          {streaming ? (
-            <View style={sf.ribbonShimmerWrap}>
-              <Animated.View style={[sf.ribbonShimmer, { transform: [{ translateX: shimmerTranslate }] }]} />
-              <ActivityIndicator size="small" color={colors.accent} style={{ transform: [{ scale: 0.55 }] }} />
-            </View>
-          ) : (
-            <Text style={sf.ribbonDoneIcon}>⚡</Text>
-          )}
-          <Text style={sf.ribbonTitle} numberOfLines={1}>
-            {streaming
-              ? (thoughts[thoughts.length - 1]?.replace('[Tool Call]', '').trim().slice(0, 40) || t({ en: 'Processing…', zh: '处理中…' }))
-              : t({ en: `${thoughts.length} steps`, zh: `${thoughts.length} 步` })}
-          </Text>
-        </View>
-        <Text style={sf.ribbonChevron}>{expanded ? '▾' : '›'}</Text>
-      </TouchableOpacity>
-
-      {expanded && (
-        <ScrollView style={sf.ribbonBody} nestedScrollEnabled showsVerticalScrollIndicator={false}>
-          {thoughts.map((thought, idx) => {
-            const isTool = thought.includes('[Tool Call]') || thought.includes('Using skill:') || thought.includes('Searching');
-            const isError = thought.includes('Error') || thought.includes('Failed');
-            return (
-              <View key={idx} style={sf.ribbonStep}>
-                <View style={[sf.ribbonStepDot, isTool && { backgroundColor: colors.primary }, isError && { backgroundColor: colors.error }]} />
-                <Text style={[sf.ribbonStepText, isError && { color: colors.error }]}>
-                  {thought.replace('[Tool Call]', '').trim()}
-                </Text>
-              </View>
-            );
-          })}
-        </ScrollView>
-      )}
-    </View>
-  );
-};
-
-// ─── MessageBubble — Spatial Flow borderless design with swipe actions ──────
-const MessageBubble = React.memo(({ 
-  item,
-  onSpeak,
-  onStopSpeaking,
-  speakingMessageId,
-  onPreviewImage,
-  onQuoteMessage,
-  onExportNote,
-}: {
-  item: Message;
-  onSpeak: (message: Message) => void;
-  onStopSpeaking: () => void;
-  speakingMessageId: string | null;
-  onPreviewImage: (uri: string) => void;
-  onQuoteMessage?: (msg: Message) => void;
-  onExportNote?: (msg: Message) => void;
-}) => {
-  const { t, language } = useI18n();
-  const isUser = item.role === 'user';
-  const hasThoughts = item.thoughts && item.thoughts.length > 0;
-  // QA-3 ②: a finished answer that is a Plan-mode plan reads as a list, not raw JSON.
-  const shownContent = isUser || item.streaming ? item.content : readablePlanText(item.content || '', language);
-  // QA-24: an answer with nothing in it yet says so after a while, instead of 「...」 for as long as it takes.
-  const waitingForFirstWord = !isUser && !!item.streaming && !item.content;
-  const [waitingLong, setWaitingLong] = useState(false);
-  useEffect(() => {
-    if (!waitingForFirstWord) {
-      setWaitingLong(false);
-      return undefined;
-    }
-    const left = CHAT_STILL_WAITING_AFTER_MS - (Date.now() - item.createdAt);
-    if (left <= 0) {
-      setWaitingLong(true);
-      return undefined;
-    }
-    const timer = setTimeout(() => setWaitingLong(true), left);
-    return () => clearTimeout(timer);
-  }, [waitingForFirstWord, item.createdAt]);
-  const bubbleText = buildDisplayMessageText(shownContent) || (item.streaming ? (waitingLong ? t(CHAT_STILL_WAITING_TEXT) : '...') : '');
-  const { imageUrls, audioUrls, videoUrls, fileUrls } = extractUrlsFromMessage(item.content || '');
-  const canSpeak = !isUser && !!bubbleText && !item.streaming && !item.error;
-  const isThisMessageSpeaking = speakingMessageId === item.id;
-  const [ctxVisible, setCtxVisible] = useState(false);
-  const swipeableRef = useRef<Swipeable>(null);
-
-  const handleCopy = useCallback(async () => {
-    const text = getCopyableMessageText(item);
-    if (!text) return;
-    await DeviceBridgingService.writeClipboard(text);
-    void runSelectionHaptic();
-    Alert.alert(t({ en: 'Copied', zh: '已复制' }), t({ en: 'Message copied to clipboard.', zh: '消息已复制到剪贴板。' }));
-  }, [item, t]);
-
-  const openExternalUrl = useCallback(async (url: string) => {
-    try { await Linking.openURL(url); } catch { Alert.alert(t({ en: 'Open Failed', zh: '打开失败' }), url); }
-  }, [t]);
-
-  const handleLongPress = useCallback(() => {
-    void runImpactHaptic(Haptics.ImpactFeedbackStyle.Medium);
-    setCtxVisible(true);
-  }, []);
-
-  // Swipe left → Quote & Ask
-  const renderLeftActions = useCallback(() => (
-    <View style={sf.swipeAction}>
-      <Text style={sf.swipeActionIcon}>💬</Text>
-      <Text style={sf.swipeActionLabel}>{t({ en: 'Quote', zh: '引用' })}</Text>
-    </View>
-  ), [t]);
-
-  // Swipe right → Export as note
-  const renderRightActions = useCallback(() => (
-    <View style={[sf.swipeAction, sf.swipeActionRight]}>
-      <Text style={sf.swipeActionIcon}>📝</Text>
-      <Text style={sf.swipeActionLabel}>{t({ en: 'Note', zh: '笔记' })}</Text>
-    </View>
-  ), [t]);
-
-  const handleSwipeLeft = useCallback(() => {
-    onQuoteMessage?.(item);
-    swipeableRef.current?.close();
-  }, [item, onQuoteMessage]);
-
-  const handleSwipeRight = useCallback(() => {
-    onExportNote?.(item);
-    swipeableRef.current?.close();
-  }, [item, onExportNote]);
-
-  const messageContent = (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onLongPress={handleLongPress}
-      delayLongPress={400}
-      style={[sf.msgContainer, isUser ? sf.msgContainerUser : sf.msgContainerBot]}
-    >
-      {/* AI avatar */}
-      {!isUser && (
-        <View style={sf.botAvatarCol}>
-          <LinearGradient
-            colors={['#6C5CE7', '#a78bfa']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={sf.avatarGradient}
-          >
-            <Text style={sf.avatarText}>AX</Text>
-          </LinearGradient>
-        </View>
-      )}
-
-      <View style={{ flex: 1, maxWidth: '100%' }}>
-        {/* Thought Ribbon — replaces static thought chain */}
-        {!isUser && hasThoughts && (
-          <ThoughtRibbon thoughts={item.thoughts!} streaming={item.streaming} />
-        )}
-
-        {/* Main message body — borderless */}
-        {(bubbleText || item.streaming) && (
-          <View
-            testID={`chat-message-${item.role}`}
-            accessibilityLabel={`chat-message-${item.role}`}
-            style={[
-              sf.msgBody,
-              isUser ? sf.msgBodyUser : sf.msgBodyBot,
-              item.error && sf.msgBodyError,
-            ]}
-          >
-            {/* Subtle gradient background for bot messages */}
-            {!isUser && !item.error && (
-              <LinearGradient
-                colors={['rgba(108,92,231,0.06)', 'rgba(0,212,255,0.03)', 'transparent']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[StyleSheet.absoluteFill, { borderRadius: 16 }]}
-              />
-            )}
-
-            <Text
-              testID={`chat-message-text-${item.role}`}
-              accessibilityLabel={`chat-message-text-${item.role}`}
-              style={[
-                sf.msgText,
-                isUser && sf.msgTextUser,
-                item.streaming && !item.content && { opacity: 0.6 },
-              ]}
-              selectable
-            >
-              {bubbleText}
-            </Text>
-            {item.streaming && (
-              <ActivityIndicator size="small" color={colors.accent} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
-            )}
-
-            {/* Inline actions row */}
-            {!item.streaming && (canSpeak || !!getCopyableMessageText(item)) && (
-              <View style={sf.msgActions}>
-                {canSpeak && (
-                  <TouchableOpacity style={sf.actionChip} onPress={() => (isThisMessageSpeaking ? onStopSpeaking() : onSpeak(item))}>
-                    <Text style={sf.actionChipText}>
-                      {isThisMessageSpeaking ? t({ en: '⏹ Stop', zh: '⏹ 停止' }) : t({ en: '▶ Play', zh: '▶ 播放' })}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-                {!!getCopyableMessageText(item) && (
-                  <TouchableOpacity style={sf.actionChip} onPress={handleCopy}>
-                    <Text style={sf.actionChipText}>{t({ en: 'Copy', zh: '复制' })}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-          </View>
-        )}
-
-        {/* Attachments, images, audio, files — same structure, updated styles */}
-        {!!item.attachments?.length && (
-          <View style={sf.mediaList}>
-            {item.attachments.map((attachment) => (
-              <TouchableOpacity
-                key={`${item.id}-${attachment.fileName}`}
-                style={sf.mediaCard}
-                activeOpacity={0.8}
-                onPress={() => {
-                  const attachmentUri = attachment.localUri || attachment.publicUrl;
-                  if (!attachmentUri) return;
-                  if (attachment.isImage) {
-                    onPreviewImage(attachmentUri);
-                    return;
-                  }
-                  openExternalUrl(attachmentUri);
-                }}
-              >
-                {attachment.isImage ? (
-                  <Image source={{ uri: attachment.localUri || attachment.publicUrl }} style={sf.mediaThumb} resizeMode="cover" />
-                ) : attachment.isVideo ? (
-                  <View style={sf.mediaFileIcon}><Text style={{ fontSize: 20 }}>🎬</Text></View>
-                ) : attachment.isAudio ? (
-                  <View style={sf.mediaFileIcon}><Text style={{ fontSize: 20 }}>🎵</Text></View>
-                ) : (
-                  <View style={sf.mediaFileIcon}><Text style={{ fontSize: 20 }}>📎</Text></View>
-                )}
-                <View style={sf.mediaMeta}>
-                  <Text style={sf.mediaName} numberOfLines={1}>{attachment.originalName}</Text>
-                  <Text style={sf.mediaSub} numberOfLines={1}>{attachment.mimetype} · {formatAttachmentSize(attachment.size)}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        {!!imageUrls.length && (
-          <View style={sf.mediaList}>
-            {imageUrls.map((url) => (
-              <TouchableOpacity key={`${item.id}-${url}`} style={sf.mediaCard} activeOpacity={0.8} onPress={() => onPreviewImage(url)}>
-                <Image source={{ uri: url }} style={sf.mediaThumb} resizeMode="cover" />
-                <View style={sf.mediaMeta}>
-                  <Text style={sf.mediaName} numberOfLines={1}>{t({ en: 'Generated image', zh: '生成图片' })}</Text>
-                  <Text style={sf.mediaSub} numberOfLines={1}>{url}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        {!!audioUrls.length && (
-          <View style={sf.mediaList}>
-            {audioUrls.map((url) => (
-              <InlineAudioPlayer key={`${item.id}-audio-${url}`} uri={url} />
-            ))}
-          </View>
-        )}
-        {!!videoUrls.length && (
-          <View style={sf.mediaList}>
-            {videoUrls.map((url) => (
-              <TouchableOpacity key={`${item.id}-video-${url}`} style={sf.mediaCard} activeOpacity={0.8} onPress={() => openExternalUrl(url)}>
-                <View style={sf.mediaFileIcon}><Text style={{ fontSize: 20 }}>🎬</Text></View>
-                <View style={sf.mediaMeta}>
-                  <Text style={sf.mediaName} numberOfLines={1}>{t({ en: 'Generated video', zh: '生成视频' })}</Text>
-                  <Text style={sf.mediaSub} numberOfLines={1}>{url}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        {!!fileUrls.length && (
-          <View style={sf.mediaList}>
-            {fileUrls.map((url) => (
-              <TouchableOpacity key={`${item.id}-${url}`} style={sf.mediaCard} activeOpacity={0.8} onPress={() => openExternalUrl(url)}>
-                <View style={sf.mediaFileIcon}><Text style={{ fontSize: 20 }}>📎</Text></View>
-                <View style={sf.mediaMeta}>
-                  <Text style={sf.mediaName} numberOfLines={1}>{t({ en: 'Generated file', zh: '生成文件' })}</Text>
-                  <Text style={sf.mediaSub} numberOfLines={1}>{url}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-      </View>
-
-      {/* Context menu */}
-      <MessageContextMenu
-        visible={ctxVisible}
-        onClose={() => setCtxVisible(false)}
-        message={item}
-        onCopy={handleCopy}
-        onQuote={() => onQuoteMessage?.(item)}
-        onExportNote={() => onExportNote?.(item)}
-        onDeepSearch={() => {
-          const q = item.content?.slice(0, 200);
-          if (q) Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(q)}`).catch(() => {});
-        }}
-        onCrossDevice={async () => {
-          const text = getCopyableMessageText(item);
-          if (text) {
-            try {
-              await DeviceBridgingService.writeClipboard(text);
-              Alert.alert(t({ en: 'Sent', zh: '已发送' }), t({ en: 'Copied to shared clipboard for desktop pickup.', zh: '已复制到共享剪贴板，电脑端可接收。' }));
-            } catch {}
-          }
-        }}
-      />
-    </TouchableOpacity>
-  );
-
-  return (
-    <Swipeable
-      ref={swipeableRef}
-      renderLeftActions={renderLeftActions}
-      renderRightActions={renderRightActions}
-      onSwipeableOpen={(direction) => {
-        if (direction === 'left') handleSwipeLeft();
-        else handleSwipeRight();
-      }}
-      overshootLeft={false}
-      overshootRight={false}
-      friction={2}
-    >
-      {messageContent}
-    </Swipeable>
-  );
-}, (prev, next) => (
-  prev.item.id === next.item.id &&
-  prev.item.content === next.item.content &&
-  prev.item.streaming === next.item.streaming &&
-  prev.item.error === next.item.error &&
-  prev.item.thoughts === next.item.thoughts &&
-  prev.item.attachments === next.item.attachments &&
-  prev.speakingMessageId === next.speakingMessageId &&
-  prev.onSpeak === next.onSpeak &&
-  prev.onStopSpeaking === next.onStopSpeaking &&
-  prev.onPreviewImage === next.onPreviewImage &&
-  prev.onQuoteMessage === next.onQuoteMessage &&
-  prev.onExportNote === next.onExportNote
-));
 
 export function AgentChatScreen() {
   const route = useRoute<RouteT>();
@@ -936,7 +146,10 @@ export function AgentChatScreen() {
   const [remoteClipboard, setRemoteClipboard] = useState<MobileDesktopClipboardSnapshot | null>(null);
 
   // Dynamic model list from backend (platform default + user's configured providers)
-  const [availableModels, setAvailableModels] = useState<ModelOption[]>(SUPPORTED_MODELS);
+  // Until the server answers: on-device models plus the server's last list kept on this phone (m154 fix 2).
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>(() => modelsWhileServerUnreachable(SUPPORTED_MODELS).models);
+  // Set when the server's list could not be read: says the list is the kept copy, or that cloud models need the server.
+  const [modelListLine, setModelListLine] = useState<{ zh: string; en: string } | null>(null);
   // The ACTUAL model this agent is running on (resolved by backend)
   const [resolvedModelLabel, setResolvedModelLabel] = useState<string | null>(null);
   // Per-agent preferred model (from agent account)
@@ -975,6 +188,17 @@ export function AgentChatScreen() {
   const effectiveModelId = isLocalModelSelected
     ? selectedModelId
     : (userPickedModelId || agentPreferredModel || activeInstance?.resolvedModel || selectedModelId);
+  // The bar under the title names the server's model for this Agent, not the phone's routing default (m154 fix 2).
+  const chatBarModelLabel = modelDisplayLabel(
+    resolvedModelLabel || chatBarModelId({
+      localModelSelected: isLocalModelSelected,
+      selectedModelId,
+      userPickedModelId,
+      agentPreferredModel,
+      instanceResolvedModel: activeInstance?.resolvedModel,
+    }),
+    [availableModels, SUPPORTED_MODELS],
+  ) || t(PLATFORM_DEFAULT_MODEL_LABEL);
 
   const sessionIdRef = useRef<string>(`session-${Date.now()}`);
   const storageKey = `chat_hist_${instanceId}`;
@@ -1170,101 +394,21 @@ export function AgentChatScreen() {
     };
   }, [isOffline]);
 
-  // Fetch dynamic model list from backend and per-agent model
-  useEffect(() => {
-    setAgentPreferredModel(null);
-    setAgentVoiceId(null);
-    setResolvedModelLabel(
-      isLocalModelSelected
-        ? getLocalModelLabel(selectedModelId)
-        : activeInstance?.resolvedModelLabel || null,
-    );
-    (async () => {
-      try {
-        const models = await apiFetch<Array<{ id: string; label: string; provider: string; providerId: string; costTier: string; positioning?: string; isDefault?: boolean; selectionId?: string }>>('/ai-providers/available-models');
-        if (Array.isArray(models) && models.length > 0) {
-          const cloudModels: ModelOption[] = models.map((m) => ({
-            id: m.id,
-            label: m.label,
-            provider: m.provider,
-            icon: m.isDefault ? '🤖' : '💎',
-            availability: 'available' as const,
-            costTier: m.costTier,
-            selectionId: m.selectionId,
-          }));
-          // Always prepend local model if downloaded and ready
-          if (localAiStatus === 'ready') {
-            const localEntry: ModelOption = {
-              id: localAiModelId,
-              label: `${getLocalModelLabel(localAiModelId)} (端侧)`,
-              provider: 'On-device',
-              icon: '📱',
-              badge: 'Local',
-              availability: 'available',
-              costTier: 'free',
-            };
-            setAvailableModels([localEntry, ...cloudModels.filter(m => m.id !== localAiModelId)]);
-          } else {
-            setAvailableModels(cloudModels);
-          }
-        }
-      } catch {}
-      // Load per-agent preferred model from the bound agent account
-      try {
-        const agentAccountId = activeInstance?.metadata?.agentAccountId || activeInstance?.agentAccountId;
-        if (agentAccountId) {
-          const { getUnifiedAgent } = await import('../../services/unifiedAgent');
-          const agent = await getUnifiedAgent(activeInstance!.id);
-          const agentMetadata = (agent as any)?.metadata;
-          if (agent.defaultModel) {
-            setAgentPreferredModel(agent.defaultModel);
-          }
-          if (agentMetadata?.voice_id) {
-            setAgentVoiceId(agentMetadata.voice_id);
-          }
-          // Build enriched context for local model system prompt
-          const contextParts: string[] = [];
-          if (agent.personality) {
-            contextParts.push(`Personality: ${agent.personality}`);
-          }
-          if (agent.description) {
-            contextParts.push(`Description: ${agent.description}`);
-          }
-          if (agent.systemPrompt) {
-            contextParts.push(`Instructions: ${agent.systemPrompt}`);
-          }
-          // Fetch installed skills
-          try {
-            const { getInstanceSkills } = await import('../../services/openclaw.service');
-            const skills = await getInstanceSkills(activeInstance!.id);
-            const enabledSkills = (skills || []).filter((s) => s.enabled);
-            if (enabledSkills.length > 0) {
-              contextParts.push(`Installed skills: ${enabledSkills.map((s) => s.name).join(', ')}`);
-            }
-          } catch {}
-          // Fetch recent agent memories
-          try {
-            const { recallMemories } = await import('../../services/memorySlot.api');
-            const memories = await recallMemories({ agentId: activeInstance!.id, limit: 5, scopes: ['agent', 'user'] });
-            if (memories?.length > 0) {
-              const memSummary = memories.map((m) => `[${m.key}]: ${typeof m.value === 'string' ? m.value.slice(0, 200) : JSON.stringify(m.value).slice(0, 200)}`).join('\n');
-              contextParts.push(`Memories:\n${memSummary}`);
-            }
-          } catch {}
-          localAgentContextRef.current = contextParts.join('\n');
-        }
-      } catch {}
-    })();
-  }, [
+  // Fetch dynamic model list from backend and per-agent model (chat/useChatModelList.ts)
+  useChatModelList({
     instanceId,
-    activeInstance?.id,
-    activeInstance?.metadata?.agentAccountId,
-    activeInstance?.resolvedModelLabel,
+    activeInstance,
     isLocalModelSelected,
+    selectedModelId,
     localAiModelId,
     localAiStatus,
-    selectedModelId,
-  ]);
+    setAvailableModels,
+    setModelListLine,
+    setResolvedModelLabel,
+    setAgentPreferredModel,
+    setAgentVoiceId,
+    localAgentContextRef,
+  });
 
   // Eagerly preload local model context when a local model is selected.
   // Model loading on Android (CPU-only, 3.1GB) takes ~20-30s. By starting
@@ -1561,72 +705,8 @@ export function AgentChatScreen() {
     });
   }, []);
   const handleStructuredStreamEvent = useCallback((event: StreamEvent) => {
-    // M0（D22）：竞猜类（LSM）已下线。lsm_* 工具结果不再渲染成可下单卡片，直接忽略。
-    if (event.type === 'tool_result' && typeof (event as any).toolName === 'string'
-        && (event as any).toolName.startsWith('lsm_')) {
-      return;
-    }
-
-    // E1 / E2 第 4 片：自动化提议挂到最近的助手气泡下面显示确认卡；开关关、解不出、重复的都不加。
-    if (event.type === 'automation_proposal') {
-      setMessages((prev) => {
-        for (let i = prev.length - 1; i >= 0; i--) {
-          if (prev[i].role === 'assistant') {
-            const proposals = collectAutomationProposal(prev[i].automationProposals ?? [], event);
-            if (!proposals) return prev;
-            const next = [...prev];
-            next[i] = { ...prev[i], automationProposals: proposals };
-            return next;
-          }
-        }
-        return prev;
-      });
-      return;
-    }
-
-    // D2：带 approvalRef 的 approval_required 是付款批准，挂到最近的助手气泡下面显示批准卡。
-    // 普通的工具批准（没有 approvalRef）照旧不在手机对话里处理。
-    if (event.type === 'approval_required') {
-      const spendEvent = SPEND_APPROVAL_CARD_ENABLED ? spendApprovalFromStreamEvent(event) : null;
-      if (spendEvent) {
-        const entry = { approvalRef: spendEvent.approvalRef, spend: spendEvent.spend, expiresAt: spendEvent.expiresAt };
-        setMessages((prev) => {
-          for (let i = prev.length - 1; i >= 0; i--) {
-            if (prev[i].role === 'assistant') {
-              const existing = prev[i].spendApprovals ?? [];
-              if (existing.some((a) => a.approvalRef === entry.approvalRef)) return prev;
-              const next = [...prev];
-              next[i] = { ...prev[i], spendApprovals: [...existing, entry] };
-              return next;
-            }
-          }
-          return prev;
-        });
-      }
-      return;
-    }
-
-    // task 8.2（R6.1/6.6）：create_shop/create_place 工具结果 → 经单一来源解析为 4-state
-    // ConversationalCreateResult，挂到最近的助手气泡（与 lsm/agg 卡片同一渲染层）。两条
-    // chat 路径均以同一 tool_result envelope 透出，故渲染一致。
-    if (event.type === 'tool_result' && typeof (event as any).toolName === 'string') {
-      const parsed = extractConversationalCreate({
-        toolCalls: [{ name: (event as any).toolName, output: (event as any).result }],
-      });
-      if (parsed) {
-        setMessages((prev) => {
-          for (let i = prev.length - 1; i >= 0; i--) {
-            if (prev[i].role === 'assistant') {
-              const next = [...prev];
-              next[i] = { ...prev[i], conversationalCreate: parsed };
-              return next;
-            }
-          }
-          return prev;
-        });
-        return;
-      }
-    }
+    // Cards that a stream event puts on the latest answer (chat/messageCardEvents.ts); the rest is about the turn's end.
+    if (applyCardStreamEvent(event, setMessages)) return;
 
     if (event.type !== 'done') {
       return;
@@ -1940,42 +1020,31 @@ export function AgentChatScreen() {
       { role: 'user' as const, content: newText },
     ];
 
-  const enqueueAttachment = useCallback(async (localAttachment: {
-    uri: string;
-    fileName: string;
-    mimeType: string;
-  }) => {
-    try {
-      setUploadingAttachment(true);
-
-      // Kick off mmproj projector pre-warming in parallel with the upload.
-      // For image / audio attachments on a local multimodal model, this
-      // overlaps the ~10–20 s projector load with the user still composing
-      // their prompt, removing it from the first-token critical path.
-      const isImage = localAttachment.mimeType.startsWith('image/');
-      const isAudio = localAttachment.mimeType.startsWith('audio/');
-      const activeLocalModel = localAiModelId;
-      if ((isImage || isAudio) && activeLocalModel && isLocalOnlyModelId(activeLocalModel)) {
-        MobileLocalInferenceService.prewarmMultimodal(activeLocalModel);
-      }
-
-      const uploaded = await uploadChatAttachment({
-        uri: localAttachment.uri,
-        name: localAttachment.fileName,
-        type: localAttachment.mimeType,
-      });
-      setPendingAttachments((prev) => [...prev, uploaded]);
-      await runSelectionHaptic();
-    } catch (error: any) {
-      Alert.alert(t({ en: 'Attachment Error', zh: '附件错误' }), error?.message || t({ en: 'Failed to upload attachment.', zh: '上传附件失败。' }));
-    } finally {
-      setUploadingAttachment(false);
-    }
-  }, [t, localAiModelId]);
-
-  const removePendingAttachment = useCallback((fileName: string) => {
-    setPendingAttachments((prev) => prev.filter((attachment) => attachment.fileName !== fileName));
-  }, []);
+  const {
+    enqueueAttachment,
+    removePendingAttachment,
+    handleAttachmentAction,
+    openInAppCamera,
+    handleCaptureCameraPhoto,
+    handleAttachCamera,
+    handleAttachAlbum,
+    handleAttachFile,
+  } = useChatAttachmentActions({
+    t,
+    localAiModelId,
+    setUploadingAttachment,
+    setPendingAttachments,
+    setShowAttachToolbar,
+    setShowCameraModal,
+    cameraPermission,
+    requestCameraPermission,
+    capturingPhoto,
+    setCapturingPhoto,
+    cameraRef,
+    localVoicePlan,
+    duplexSessionConnected,
+    sendRealtimeImageFrame,
+  });
 
   const handleSend = async (overrideText?: string | any, overrideAttachments?: UploadedChatAttachment[]) => {
     const readReplyAloud = readReplyAloudOnNextSendRef.current;
@@ -2177,7 +1246,7 @@ export function AgentChatScreen() {
           const blockedMessage = reason === 'projector-required'
             ? t({
                 en: 'This local model cannot see images yet — the vision add-on (≈986 MB) has not been downloaded. Open "Me → Local AI Model" to download it, or switch to Auto / Cloud mode.',
-                zh: '端侧模型暂时看不到图片：尚未下载视觉插件（约 986 MB）。请到「我的 → 本地 AI 模型」下载完整包，或切换到「自动 / 云端」模式。',
+                zh: '端侧模型暂时看不到图片：尚未下载视觉插件（约 986 MB）。请到「我的 → 本机模型」下载完整包，或切换到「自动 / 云端」模式。',
               })
             : reason === 'audio-format-unsupported'
             ? t({
@@ -2484,7 +1553,7 @@ export function AgentChatScreen() {
         finishAssistantWithError(
           t({
             en: 'Local inference did not finish. Please try again, or switch to Auto / Cloud mode. (Check Me → Local AI Model for a full on-device diagnostic.)',
-            zh: '端侧推理未能完成，请重试，或切换到「自动 / 云端」模式。（详情可在「我的 → 本地 AI 模型」查看端侧诊断日志。）',
+            zh: '端侧推理未能完成，请重试，或切换到「自动 / 云端」模式。（详情可在「我的 → 本机模型」查看端侧诊断日志。）',
           })
         );
         return;
@@ -2716,109 +1785,6 @@ export function AgentChatScreen() {
     }
   };
 
-  const handleAttachmentAction = () => {
-    setShowAttachToolbar((prev) => !prev);
-  };
-
-  const openInAppCamera = useCallback(async () => {
-    setShowAttachToolbar(false);
-    try {
-      const permission = cameraPermission?.granted
-        ? cameraPermission
-        : await requestCameraPermission();
-
-      if (!permission?.granted) {
-        Alert.alert(
-          t({ en: 'Camera Permission Required', zh: '需要相机权限' }),
-          t({ en: 'Allow camera access to take a photo.', zh: '请先授予相机权限后再拍照。' }),
-        );
-        return;
-      }
-
-      setShowCameraModal(true);
-    } catch (error: any) {
-      Alert.alert(t({ en: 'Camera Error', zh: '拍照错误' }), error?.message || t({ en: 'Failed to open camera.', zh: '打开相机失败。' }));
-    }
-  }, [cameraPermission, requestCameraPermission, t]);
-
-  const handleCaptureCameraPhoto = useCallback(async () => {
-    if (capturingPhoto || !cameraRef.current) return;
-
-    try {
-      setCapturingPhoto(true);
-      const captured = await cameraRef.current.takePictureAsync({
-        quality: 0.8,
-        base64: localVoicePlan.relayCameraFramesToRealtime && duplexSessionConnected,
-        exif: false,
-        skipProcessing: false,
-      });
-
-      if (!captured?.uri) {
-        return;
-      }
-
-      if (captured.base64 && localVoicePlan.relayCameraFramesToRealtime) {
-        sendRealtimeImageFrame(captured.base64, 'image/jpeg');
-      }
-
-      await enqueueAttachment({
-        uri: captured.uri,
-        fileName: `photo-${Date.now()}.jpg`,
-        mimeType: 'image/jpeg',
-      });
-      void runSelectionHaptic();
-      setShowCameraModal(false);
-    } catch (error: any) {
-      Alert.alert(t({ en: 'Camera Error', zh: '拍照错误' }), error?.message || t({ en: 'Failed to capture photo.', zh: '拍照失败。' }));
-    } finally {
-      setCapturingPhoto(false);
-    }
-  }, [
-    capturingPhoto,
-    duplexSessionConnected,
-    enqueueAttachment,
-    localVoicePlan.relayCameraFramesToRealtime,
-    sendRealtimeImageFrame,
-    t,
-  ]);
-
-  const handleAttachCamera = async () => {
-    await openInAppCamera();
-  };
-
-  const handleAttachAlbum = async () => {
-    setShowAttachToolbar(false);
-    setShowCameraModal(false);
-    try {
-      const image = await DeviceBridgingService.pickImageAttachment();
-      if (image?.uri) {
-        await enqueueAttachment({
-          uri: image.uri,
-          fileName: image.fileName || `image-${Date.now()}.jpg`,
-          mimeType: image.mimeType || 'image/jpeg',
-        });
-      }
-    } catch (e: any) {
-      Alert.alert(t({ en: 'Photo Error', zh: '图片错误' }), e.message);
-    }
-  };
-
-  const handleAttachFile = async () => {
-    setShowAttachToolbar(false);
-    try {
-      const file = await DeviceBridgingService.pickFileAttachment();
-      if (file?.uri) {
-        await enqueueAttachment({
-          uri: file.uri,
-          fileName: file.fileName,
-          mimeType: file.mimeType,
-        });
-      }
-    } catch (e: any) {
-      Alert.alert(t({ en: 'File Error', zh: '文件错误' }), e.message);
-    }
-  };
-
   const handleCopyDraft = useCallback(async () => {
     if (!input) return;
     try {
@@ -2979,48 +1945,14 @@ export function AgentChatScreen() {
           onQuoteMessage={handleQuoteMessage}
           onExportNote={handleExportNote}
         />
-        {/* task 8.2 —— 会话式创作结果卡片（四态）：已开店🎉/追问/失败（R6.1/6.2/6.3/6.5） */}
-        {item.conversationalCreate ? (
-          <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
-            <ConversationalCreateCard
-              result={item.conversationalCreate.result}
-              kind={item.conversationalCreate.kind}
-            />
-          </View>
-        ) : null}
-        {item.riskLabels ? <ChatRiskLabels labels={item.riskLabels} testID={`chat-risk-labels-${item.id}`} /> : null}
-        {MACHINE_MARKET_MOBILE_ENABLED && item.machineCompare ? (
-          <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
-            <MachineCompareCard card={item.machineCompare} testID={`chat-machine-compare-${item.id}`} />
-          </View>
-        ) : null}
-        {item.spendApprovals && item.spendApprovals.length > 0 ? (
-          <View style={{ paddingHorizontal: 12, paddingBottom: 6, gap: 8 }}>
-            {item.spendApprovals.map((approval) => (
-              <SpendApprovalCard
-                key={approval.approvalRef}
-                approvalRef={approval.approvalRef}
-                initial={approval}
-                testID={`chat-spend-approval-${approval.approvalRef}`}
-              />
-            ))}
-          </View>
-        ) : null}
-        {item.automationProposals && item.automationProposals.length > 0 ? (
-          <View style={{ paddingHorizontal: 12, paddingBottom: 6, gap: 8 }}>
-            {item.automationProposals.map((proposal) => (
-              <AutomationProposalCard
-                key={proposal.proposalRef}
-                proposal={proposal}
-                testID={`chat-automation-proposal-${proposal.proposalRef}`}
-              />
-            ))}
-          </View>
-        ) : null}
-        {/* T-30 (release-1203 gaps #4): 「批准」「拒绝」 under the latest plan, only while the server says it is waiting. */}
-        {MOBILE_PLAN_DECISION_ENABLED && item.id === latestPlanMessageId ? (
-          <PlanDecisionCard sessionId={sessionIdRef.current} userId={signedInUserId} onApproved={() => void handleSendRef.current('approve', [])} />
-        ) : null}
+        {/* The cards under this message (chat/MessageCards.tsx). */}
+        <MessageCards
+          item={item}
+          latestPlanMessageId={latestPlanMessageId}
+          sessionIdRef={sessionIdRef}
+          signedInUserId={signedInUserId}
+          handleSendRef={handleSendRef}
+        />
       </View>
     );
   }, [handleExportNote, handlePreviewImage, handleQuoteMessage, handleSpeakMessage, speakingMessageId, stopSpeaking, latestPlanMessageId, signedInUserId]);
@@ -3168,7 +2100,7 @@ export function AgentChatScreen() {
       >
         <Text style={{ color: isLocalModelSelected ? '#f59e0b' : colors.accent, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
           {isLocalModelSelected ? '📱 ' : '☁️ '}
-          {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
+          {chatBarModelLabel}
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: 11, marginLeft: 4 }}>{'▾'}</Text>
       </TouchableOpacity>
@@ -3218,138 +2150,35 @@ export function AgentChatScreen() {
         </View>
       )}
 
-      <FlatList
-        ref={flatListRef}
-        data={messages}
-        keyExtractor={(m) => m.id}
-        renderItem={renderMessage}
-        contentContainerStyle={styles.messageList}
-        showsVerticalScrollIndicator={false}
-        onContentSizeChange={() => scrollToBottom(false, false)}
-        // Closing the keyboard makes the list taller, then the tab bar takes its place back after its slide-in and makes
-        // it shorter again; a shorter list keeps its offset, which hid the end of the last reply under the input bar.
-        onLayout={(event) => {
-          const { height } = event.nativeEvent.layout;
-          if (height === listHeightRef.current) return;
-          listHeightRef.current = height;
-          scrollToBottom(false, false);
-        }}
-        onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-          isNearBottomRef.current = distanceFromBottom < 120;
-        }}
-        scrollEventThrottle={16}
-        initialNumToRender={PAGE_SIZE}
-        maxToRenderPerBatch={10}
-        updateCellsBatchingPeriod={50}
-        windowSize={5}
-        removeClippedSubviews
-        keyboardShouldPersistTaps="handled"
-        // C-89 #7 (iOS): after sending, the keyboard stayed over the tab bar and nothing closed it (iOS has no back key).
-        // Dragging the messages closes it.
-        keyboardDismissMode="on-drag"
-        onStartReached={loadOlderMessages}
-        onStartReachedThreshold={0.3}
-        ListHeaderComponent={
-          allMessagesRef.current.length > messages.length ? (
-            <TouchableOpacity onPress={loadOlderMessages} style={{ alignItems: 'center', paddingVertical: 8 }}>
-              <Text style={{ color: colors.accent, fontSize: 13 }}>
-                {t({ en: 'Load older messages', zh: '加载更早消息' })}
-              </Text>
-            </TouchableOpacity>
-          ) : null
-        }
+      <ChatMessageList
+        flatListRef={flatListRef}
+        messages={messages}
+        renderMessage={renderMessage}
+        scrollToBottom={scrollToBottom}
+        listHeightRef={listHeightRef}
+        isNearBottomRef={isNearBottomRef}
+        PAGE_SIZE={PAGE_SIZE}
+        loadOlderMessages={loadOlderMessages}
+        allMessagesRef={allMessagesRef}
       />
 
       {voiceMode && (
-        <>
-          <View testID="voice-status-bar" accessibilityLabel="voice-status-bar" style={styles.voiceStatusBar}>
-            <View
-              testID="voice-session-state"
-              accessibilityLabel={`voice-session-state:${voiceInteractionMode}:${duplexMode ? 'duplex' : 'basic'}:${voicePhase}:${duplexSessionConnected ? 'connected' : 'disconnected'}`}
-              style={styles.e2eHiddenMarker}
-            />
-            <View
-              testID="voice-permission-state"
-              accessibilityLabel={`voice-permission-state:${liveSpeechPermissionState}`}
-              style={styles.e2eHiddenMarker}
-            />
-            <View
-              testID="chat-selected-voice"
-              accessibilityLabel={`chat-selected-voice:${agentVoiceId || 'alloy'}`}
-              style={styles.e2eHiddenMarker}
-            />
-            <Text style={styles.voiceStatusDots}>...</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.voiceStatusText}>
-                  {voicePhase === 'idle' && (duplexMode
-                    ? (duplexUsesRealtimeChannel
-                      ? (realtimeConnected
-                        ? t({ en: 'Realtime duplex is ready. Just speak naturally; no need to hold the button.', zh: '实时双工已就绪，直接说话即可，无需再按住按钮。' })
-                        : t({ en: 'Voice session is ready. Listening will start automatically.', zh: '语音会话已就绪，正在连接实时通道并自动开始聆听。' }))
-                      : (localVoicePlan.localAudioInputReady
-                        ? t({ en: 'Live local voice is ready. Supported short turns can stay on-device; unsupported turns are blocked instead of silently switching to the cloud.', zh: '连续本地语音已就绪。受支持的简短轮次会留在端侧；不支持的轮次会被直接拦截，不会再偷偷切到云端。' })
-                        : t({ en: 'Live voice is ready for the local text path. Unsupported multimodal turns will be blocked instead of silently switching to the cloud.', zh: '连续语音已就绪，可用于本地文本链路。不支持的多模态轮次会被直接拦截，不会再偷偷切到云端。' })))
-                    : t({ en: 'Voice panel is open. Tap and hold or switch to live mode to start talking.', zh: '语音面板已打开。按住说话，或切到实时模式开始对话。' }))}
-                  {voicePhase === 'recording' && (voiceInteractionMode === 'tap'
-                    ? duplexMode
-                      ? (duplexUsesRealtimeChannel
-                        ? t({ en: 'Realtime listening… pause briefly to send', zh: '实时聆听中… 稍停即发送' })
-                        : t({ en: 'Live listening… pause briefly to send', zh: '连续聆听中… 稍停即发送' }))
-                      : t({ en: 'Listening… tap again to send', zh: '正在聆听… 再点一次发送' })
-                    : t({ en: 'Listening… release to send', zh: '正在聆听… 松开发送' }))}
-                {voicePhase === 'transcribing' && t({ en: 'Transcribing your voice…', zh: '正在转写你的语音…' })}
-                {voicePhase === 'thinking' && t({ en: 'Agent is preparing a reply…', zh: '智能体正在准备回复…' })}
-                  {voicePhase === 'speaking' && (voiceInteractionMode === 'tap'
-                    ? t({ en: 'Agent is speaking… just speak to interrupt immediately', zh: '智能体正在说话… 你直接开口即可立刻打断' })
-                    : t({ en: 'Agent is speaking… press and hold to interrupt', zh: '智能体正在播报… 按住即可打断' }))}
-              </Text>
-              {!!transcriptPreview && (voicePhase === 'transcribing' || voicePhase === 'thinking') && (
-                <Text style={styles.voiceTranscriptPreview} numberOfLines={2}>
-                  {transcriptPreview}
-                </Text>
-              )}
-              {liveSpeechPermissionState === 'denied' && (
-                <Text style={styles.voiceTranscriptPreview}>
-                  {t({ en: 'Microphone permission is blocked. Re-enable it to resume live voice.', zh: '麦克风权限被拒绝，恢复权限后才能继续实时语音。' })}
-                </Text>
-              )}
-              {duplexMode && liveListening && (
-                <Text style={styles.voiceTranscriptPreview} numberOfLines={1}>
-                  {t({ en: `Input level ${Math.max(0, liveVoiceVolume).toFixed(1)}`, zh: `输入音量 ${Math.max(0, liveVoiceVolume).toFixed(1)}` })}
-                </Text>
-              )}
-            </View>
-          </View>
-
-          {shouldShowVoiceQuickGuide && (
-            <View style={styles.voiceQuickGuideCard}>
-              <Text style={styles.voiceQuickGuideTitle}>
-                {t({ en: 'Voice Quick Start', zh: '语音快速开始' })}
-              </Text>
-              <Text style={styles.voiceQuickGuideText}>
-                {t({ en: '1. From the home screen, say your wake phrase or tap the floating ball once.', zh: '1. 在首页直接说唤醒词，或点一次悬浮球进入语音。' })}
-              </Text>
-              <Text style={styles.voiceQuickGuideText}>
-                {t({ en: '2. In live mode, speak naturally. If the mic is blocked, re-enable microphone and speech permissions.', zh: '2. 进入实时模式后直接自然说话。如果麦克风被拦截，请恢复麦克风和语音识别权限。' })}
-              </Text>
-              <Text style={styles.voiceQuickGuideText}>
-                {t({ en: '3. Use the gear in the top-right corner to change wake phrase, voice persona, and playback behavior.', zh: '3. 右上角齿轮可以修改唤醒词、智能体音色和播报行为。' })}
-              </Text>
-              <View style={styles.voiceQuickGuideActions}>
-                {liveSpeechPermissionState === 'denied' && (
-                  <TouchableOpacity style={styles.voiceQuickGuideActionBtn} onPress={() => Linking.openSettings().catch(() => {})}>
-                    <Text style={styles.voiceQuickGuideActionText}>{t({ en: 'Open System Settings', zh: '打开系统设置' })}</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity style={styles.voiceQuickGuideActionBtn} onPress={() => setShowSettingsSheet(true)}>
-                  <Text style={styles.voiceQuickGuideActionText}>{t({ en: 'Open Voice Settings', zh: '打开语音设置' })}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-        </>
+        <ChatVoiceStatus
+          voiceInteractionMode={voiceInteractionMode}
+          duplexMode={duplexMode}
+          voicePhase={voicePhase}
+          duplexSessionConnected={duplexSessionConnected}
+          liveSpeechPermissionState={liveSpeechPermissionState}
+          agentVoiceId={agentVoiceId}
+          duplexUsesRealtimeChannel={duplexUsesRealtimeChannel}
+          realtimeConnected={realtimeConnected}
+          localVoicePlan={localVoicePlan}
+          transcriptPreview={transcriptPreview}
+          liveListening={liveListening}
+          liveVoiceVolume={liveVoiceVolume}
+          shouldShowVoiceQuickGuide={shouldShowVoiceQuickGuide}
+          setShowSettingsSheet={setShowSettingsSheet}
+        />
       )}
 
       {/* Floating glassmorphism input bar */}
@@ -3366,45 +2195,16 @@ export function AgentChatScreen() {
           </View>
         )}
         {!!pendingAttachments.length && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingAttachmentRow}>
-            {pendingAttachments.map((attachment) => (
-              <View key={attachment.fileName} style={styles.pendingAttachmentChip}>
-                {attachment.isImage ? (
-                  <Image source={{ uri: attachment.publicUrl }} style={styles.pendingAttachmentThumb} resizeMode="cover" />
-                ) : (
-                  <Text style={styles.pendingAttachmentIcon}>📎</Text>
-                )}
-                <View style={styles.pendingAttachmentMeta}>
-                  <Text style={styles.pendingAttachmentName} numberOfLines={1}>{attachment.originalName}</Text>
-                  <Text style={styles.pendingAttachmentSub}>{formatAttachmentSize(attachment.size)}</Text>
-                </View>
-                <TouchableOpacity onPress={() => removePendingAttachment(attachment.fileName)}>
-                  <Text style={styles.pendingAttachmentRemove}>✕</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </ScrollView>
+          <PendingAttachmentRow pendingAttachments={pendingAttachments} removePendingAttachment={removePendingAttachment} />
         )}
       {/* Attachment toolbar — slides above input */}
       {showAttachToolbar && (
-        <View style={styles.attachToolbar}>
-          <TouchableOpacity style={styles.attachToolbarItem} onPress={handleAttachCamera}>
-            <Text style={styles.attachToolbarIcon}>📷</Text>
-            <Text style={styles.attachToolbarLabel}>{t({ en: 'Camera', zh: '拍照' })}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.attachToolbarItem} onPress={handleAttachAlbum}>
-            <Text style={styles.attachToolbarIcon}>🖼️</Text>
-            <Text style={styles.attachToolbarLabel}>{t({ en: 'Album', zh: '相册' })}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.attachToolbarItem} onPress={handleAttachFile}>
-            <Text style={styles.attachToolbarIcon}>📎</Text>
-            <Text style={styles.attachToolbarLabel}>{t({ en: 'File', zh: '文件' })}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.attachToolbarItem} onPress={handleDeviceGPS}>
-            <Text style={styles.attachToolbarIcon}>📍</Text>
-            <Text style={styles.attachToolbarLabel}>{t({ en: 'GPS', zh: '位置' })}</Text>
-          </TouchableOpacity>
-        </View>
+        <AttachToolbar
+          handleAttachCamera={handleAttachCamera}
+          handleAttachAlbum={handleAttachAlbum}
+          handleAttachFile={handleAttachFile}
+          handleDeviceGPS={handleDeviceGPS}
+        />
       )}
 
       {/* Execution mode selector — tri-tier router (local / auto / cloud). T7 r1 (10-16): in 入门 (the default interface
@@ -3438,58 +2238,19 @@ export function AgentChatScreen() {
 
       <View style={styles.inputRow}>
         {voiceMode ? (
-          duplexMode && duplexSessionConnected ? (
-            /* Active duplex voice session — status display */
-            <TouchableOpacity
-              testID="chat-voice-action-button"
-              accessibilityLabel={`chat-voice-action-button:call:${voicePhase}:${liveListening ? 'live' : 'idle'}`}
-              style={[styles.holdTalkBtn, styles.holdTalkBtnCall]}
-              onPress={() => {
-                if (duplexUsesRealtimeChannel && liveListening) sendRealtimeInterrupt();
-                setDuplexMode(false);
-              }}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.holdTalkText}>
-                {liveListening
-                  ? t({ en: '🎙  Listening…', zh: '🎙  聆听中…' })
-                  : voicePhase === 'thinking'
-                  ? t({ en: '💭  Thinking…', zh: '💭  思考中…' })
-                  : voicePhase === 'speaking'
-                  ? t({ en: '🔊  Speaking…', zh: '🔊  回复中…' })
-                  : (duplexUsesRealtimeChannel
-                    ? t({ en: '📞  In Call — Tap to End', zh: '📞  通话中 — 点击挂断' })
-                    : t({ en: '🎙  Live Voice — Tap to End', zh: '🎙  连续语音中 — 点击结束' }))}
-              </Text>
-            </TouchableOpacity>
-          ) : duplexMode && duplexUsesRealtimeChannel && !realtimeConnected ? (
-            /* Connecting to realtime voice — show connecting state */
-            <View
-              style={[styles.holdTalkBtn, styles.holdTalkBtnCall]}
-            >
-              <Text style={styles.holdTalkText}>
-                {t({ en: '📞  Connecting…', zh: '📞  正在连接…' })}
-              </Text>
-            </View>
-          ) : (
-            /* Push-to-talk (hold to record) */
-            <TouchableOpacity
-              testID="chat-voice-action-button"
-              accessibilityLabel={`chat-voice-action-button:ptt:${voicePhase}:${isRecording ? 'recording' : 'idle'}`}
-              style={[styles.holdTalkBtn, isRecording && styles.holdTalkBtnActive]}
-              onPressIn={() => {
-                // Barge-in confirmation: fire Heavy haptic immediately so user knows the interrupt registered.
-                void runImpactHaptic(Haptics.ImpactFeedbackStyle.Heavy);
-                handleVoicePressIn();
-              }}
-              onPressOut={handleVoicePressOut}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.holdTalkText}>
-                {isRecording ? t({ en: '🔴  Release to Send', zh: '🔴  松开发送' }) : t({ en: '🎙  Hold to Talk', zh: '🎙  按住说话' })}
-              </Text>
-            </TouchableOpacity>
-          )
+          <ChatVoiceTalkButton
+            duplexMode={duplexMode}
+            duplexSessionConnected={duplexSessionConnected}
+            voicePhase={voicePhase}
+            liveListening={liveListening}
+            duplexUsesRealtimeChannel={duplexUsesRealtimeChannel}
+            sendRealtimeInterrupt={sendRealtimeInterrupt}
+            setDuplexMode={setDuplexMode}
+            realtimeConnected={realtimeConnected}
+            isRecording={isRecording}
+            handleVoicePressIn={handleVoicePressIn}
+            handleVoicePressOut={handleVoicePressOut}
+          />
         ) : (
           /* Text mode */
           <TextInput
@@ -3598,530 +2359,68 @@ export function AgentChatScreen() {
         t={t}
       />
 
-      <Modal visible={showCameraModal} animationType="fade" onRequestClose={() => !capturingPhoto && setShowCameraModal(false)}>
-        <View style={styles.cameraModalRoot}>
-          {cameraPermission?.granted ? (
-            <CameraView
-              ref={cameraRef}
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              mode="picture"
-            />
-          ) : (
-            <View style={styles.cameraPermissionState}>
-              <Text style={styles.cameraPermissionTitle}>{t({ en: 'Camera Permission Required', zh: '需要相机权限' })}</Text>
-              <Text style={styles.cameraPermissionText}>{t({ en: 'Enable camera access, then try again.', zh: '开启相机权限后再重试。' })}</Text>
-            </View>
-          )}
-
-          <View style={styles.cameraTopBar}>
-            <TouchableOpacity
-              style={styles.cameraCloseBtn}
-              onPress={() => !capturingPhoto && setShowCameraModal(false)}
-              disabled={capturingPhoto}
-            >
-              <Text style={styles.cameraCloseBtnText}>✕</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.cameraBottomBar}>
-            <TouchableOpacity style={styles.cameraAuxBtn} onPress={handleAttachAlbum} disabled={capturingPhoto}>
-              <Text style={styles.cameraAuxBtnText}>{t({ en: 'Album', zh: '相册' })}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.cameraCaptureBtn, capturingPhoto && styles.cameraCaptureBtnDisabled]}
-              onPress={handleCaptureCameraPhoto}
-              disabled={capturingPhoto || !cameraPermission?.granted}
-            >
-              {capturingPhoto ? <ActivityIndicator color="#111827" /> : <View style={styles.cameraCaptureBtnInner} />}
-            </TouchableOpacity>
-            <View style={styles.cameraAuxSpacer} />
-          </View>
-        </View>
-      </Modal>
+      <ChatCameraModal
+        showCameraModal={showCameraModal}
+        capturingPhoto={capturingPhoto}
+        setShowCameraModal={setShowCameraModal}
+        cameraPermission={cameraPermission}
+        cameraRef={cameraRef}
+        handleAttachAlbum={handleAttachAlbum}
+        handleCaptureCameraPhoto={handleCaptureCameraPhoto}
+      />
 
       {/* Image preview modal */}
-      <Modal visible={!!previewImageUri} transparent animationType="fade" onRequestClose={() => setPreviewImageUri(null)}>
-        <TouchableOpacity style={styles.imagePreviewOverlay} activeOpacity={1} onPress={() => setPreviewImageUri(null)}>
-          <View style={styles.imagePreviewContainer}>
-            {previewImageUri && (
-              <Image source={{ uri: previewImageUri }} style={styles.imagePreviewImage} resizeMode="contain" />
-            )}
-          </View>
-          <TouchableOpacity style={styles.imagePreviewClose} onPress={() => setPreviewImageUri(null)}>
-            <Text style={styles.imagePreviewCloseText}>✕</Text>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
+      <ImagePreviewModal previewImageUri={previewImageUri} setPreviewImageUri={setPreviewImageUri} />
 
-      {/* Settings Bottom Sheet — replaces cluttered chatBar controls */}
-      <Modal visible={showSettingsSheet} transparent animationType="slide" onRequestClose={() => setShowSettingsSheet(false)}>
-        <TouchableOpacity style={styles.modalOverlay} onPress={() => setShowSettingsSheet(false)} activeOpacity={1}>
-          <View testID="chat-settings-sheet" accessibilityLabel="chat-settings-sheet" style={styles.settingsSheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>{t({ en: 'Chat Settings', zh: '对话设置' })}</Text>
 
-            {/* Voice mode toggle */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Voice Mode', zh: '语音模式' })}</Text>
-              <TouchableOpacity
-                onPress={() => {
-                  if (!liveVoiceAvailable && !duplexMode) {
-                    Alert.alert(
-                      t({ en: 'Live Voice Unavailable', zh: '连续语音不可用' }),
-                      t({ en: 'This build does not have native live speech recognition available yet.', zh: '当前构建暂未提供原生实时语音识别能力。' }),
-                    );
-                    return;
-                  }
-                  setDuplexMode(!duplexMode);
-                }}
-                style={[styles.sheetToggle, duplexMode && styles.sheetToggleActive]}
-                testID="chat-duplex-toggle"
-              >
-                <Text style={[styles.sheetToggleText, duplexMode && { color: colors.accent }]}>
-                  {duplexMode ? t({ en: 'Live', zh: '实时' }) : t({ en: 'Basic', zh: '基础' })}
-                </Text>
-              </TouchableOpacity>
-            </View>
 
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'On-device Voice First', zh: '端侧语音优先' })}</Text>
-              <TouchableOpacity
-                onPress={() => setPreferOnDeviceVoice(!preferOnDeviceVoice)}
-                style={[styles.sheetToggle, preferOnDeviceVoice && styles.sheetToggleActive]}
-              >
-                <Text style={[styles.sheetToggleText, preferOnDeviceVoice && { color: colors.accent }]}>
-                  {preferOnDeviceVoice ? t({ en: 'On', zh: '开' }) : t({ en: 'Off', zh: '关' })}
-                </Text>
-              </TouchableOpacity>
-            </View>
+      {/* Settings Bottom Sheet — replaces cluttered chatBar controls (chat/ChatSettingsSheet.tsx) */}
+      <ChatSettingsSheet
+        showSettingsSheet={showSettingsSheet}
+        setShowSettingsSheet={setShowSettingsSheet}
+        liveVoiceAvailable={liveVoiceAvailable}
+        duplexMode={duplexMode}
+        setDuplexMode={setDuplexMode}
+        preferOnDeviceVoice={preferOnDeviceVoice}
+        setPreferOnDeviceVoice={setPreferOnDeviceVoice}
+        autoSpeak={autoSpeak}
+        setAutoSpeak={setAutoSpeak}
+        isSpeaking={isSpeaking}
+        stopSpeaking={stopSpeaking}
+        speechRate={speechRate}
+        setSpeechRate={setSpeechRate}
+        agentVoiceId={agentVoiceId}
+        setAgentVoiceId={setAgentVoiceId}
+        setShowModelPicker={setShowModelPicker}
+        chatBarModelLabel={chatBarModelLabel}
+        used={used}
+        total={total}
+        handleClearChat={handleClearChat}
+        setShowDiagnostics={setShowDiagnostics}
+      />
 
-            {/* Auto-speak toggle */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Auto Read Aloud', zh: '自动朗读' })}</Text>
-              <TouchableOpacity
-                onPress={() => { setAutoSpeak(!autoSpeak); if (isSpeaking) stopSpeaking(); }}
-                style={[styles.sheetToggle, autoSpeak && styles.sheetToggleActive]}
-              >
-                <Text style={[styles.sheetToggleText, autoSpeak && { color: colors.accent }]}>
-                  {autoSpeak ? t({ en: 'On', zh: '开' }) : t({ en: 'Off', zh: '关' })}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Speech rate selector */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Speech Speed', zh: '语速' })}</Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {[0.8, 1.0, 1.2, 1.5].map((rate) => (
-                  <TouchableOpacity
-                    key={rate}
-                    onPress={() => setSpeechRate(rate)}
-                    style={[
-                      styles.sheetToggle,
-                      { minWidth: 40, paddingHorizontal: 8 },
-                      speechRate === rate && styles.sheetToggleActive,
-                    ]}
-                  >
-                    <Text style={[styles.sheetToggleText, speechRate === rate && { color: colors.accent }]}>
-                      {rate === 1.0 ? '1×' : `${rate}×`}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            {/* Voice persona selector */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Voice', zh: '声音' })}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {[
-                  { id: 'alloy', label: 'Alloy', emoji: '🗣️' },
-                  { id: 'echo', label: 'Echo', emoji: '🎙️' },
-                  { id: 'fable', label: 'Fable', emoji: '📖' },
-                  { id: 'onyx', label: 'Onyx', emoji: '🪨' },
-                  { id: 'nova', label: 'Nova', emoji: '✨' },
-                  { id: 'shimmer', label: 'Shimmer', emoji: '💫' },
-                ].map((v) => {
-                  const isActive = (agentVoiceId || 'alloy') === v.id;
-                  return (
-                    <TouchableOpacity
-                      key={v.id}
-                      testID={`chat-voice-persona-${v.id}`}
-                      accessibilityLabel={`chat-voice-persona-${v.id}:${isActive ? 'active' : 'inactive'}`}
-                      onPress={() => setAgentVoiceId(v.id)}
-                      style={[
-                        styles.sheetToggle,
-                        { minWidth: 52, paddingHorizontal: 6 },
-                        isActive && styles.sheetToggleActive,
-                      ]}
-                    >
-                      <Text style={[styles.sheetToggleText, isActive && { color: colors.accent }]}>
-                        {v.emoji} {v.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
-            {/* Model selector */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Model', zh: '模型' })}</Text>
-              <TouchableOpacity
-                onPress={() => { setShowSettingsSheet(false); setTimeout(() => setShowModelPicker(true), 300); }}
-                style={styles.sheetModelBtn}
-              >
-                <Text style={styles.sheetModelText} numberOfLines={1}>
-                  {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
-                </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>›</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Token usage */}
-            <View style={styles.sheetRow}>
-              <Text style={styles.sheetRowLabel}>{t({ en: 'Tokens Used', zh: '已用额度' })}</Text>
-              <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{used.toLocaleString()} / {total.toLocaleString()}</Text>
-            </View>
-
-            {/* New chat */}
-            <TouchableOpacity style={styles.sheetActionBtn} onPress={() => { setShowSettingsSheet(false); handleClearChat(); }}>
-              <Text style={styles.sheetActionText}>{'✨ '}{t({ en: 'New Conversation', zh: '新建对话' })}</Text>
-            </TouchableOpacity>
-
-            {/* Agent management */}
-            <TouchableOpacity
-              style={[styles.sheetActionBtn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }]}
-              onPress={() => { setShowSettingsSheet(false); navigation.navigate('AgentConsole'); }}
-            >
-              <Text style={[styles.sheetActionText, { color: colors.textSecondary }]}>{'⚙️ '}{t({ en: 'Agent Management', zh: '智能体管理' })}</Text>
-            </TouchableOpacity>
-
-            {/* Voice diagnostics */}
-            <TouchableOpacity
-              style={[styles.sheetActionBtn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }]}
-              onPress={() => { setShowSettingsSheet(false); setTimeout(() => setShowDiagnostics(true), 300); }}
-            >
-              <Text style={[styles.sheetActionText, { color: colors.textSecondary }]}>{'🔍 '}{t({ en: 'Voice Diagnostics', zh: '语音诊断' })}</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* Model picker — unified catalog sheet with search + provider-tier grouping. */}
-      <ModelCatalogSheet
-        visible={showModelPicker}
-        onClose={() => setShowModelPicker(false)}
-        activeModelId={effectiveModelId}
-        subtitle={t({ en: 'Syncs this agent engine. Permissions override this selection.', zh: '会同步当前智能体引擎；若权限里设置了专属模型，则专属模型优先。' })}
-        models={availableModels.map<ModelCatalogEntry>((m) => ({
-          id: m.id,
-          label: m.label,
-          provider: m.provider,
-          icon: m.icon,
-          badge: m.badge,
-          selectionId: m.selectionId,
-          tier: m.costTier === 'free' || m.costTier === 'free_trial'
-            ? (isLocalOnlyModelId(m.id) ? 'local' : 'free')
-            : (m.costTier === 'enterprise' ? 'enterprise' : 'pro'),
-        }))}
-        onSelect={async (m) => {
-          const isLocalTargetModel = isLocalOnlyModelId(m.id);
-          setSelectedModel(m.id);
-          setResolvedModelLabel(isLocalTargetModel ? getLocalModelLabel(m.id) : m.label);
-          setShowModelPicker(false);
-          if (instanceId && !isLocalTargetModel) {
-            updateInstance(instanceId, {
-              capabilities: {
-                ...(activeInstance?.capabilities || {}),
-                activeModel: m.id,
-                ...(m.selectionId ? { activeSelectionId: m.selectionId } : {}),
-                modelPinned: true,
-              },
-              resolvedModel: m.id,
-              resolvedModelLabel: m.label,
-            });
-            try { await switchInstanceModel(instanceId, m.id, m.selectionId); } catch {}
-          }
-        }}
+      {/* Model picker — unified catalog sheet with search + provider-tier grouping (chat/ChatModelPicker.tsx). */}
+      <ChatModelPicker
+        showModelPicker={showModelPicker}
+        setShowModelPicker={setShowModelPicker}
+        effectiveModelId={effectiveModelId}
+        modelListLine={modelListLine}
+        availableModels={availableModels}
+        setSelectedModel={setSelectedModel}
+        setResolvedModelLabel={setResolvedModelLabel}
+        instanceId={instanceId}
+        activeInstance={activeInstance}
+        updateInstance={updateInstance}
       />
 
       {/* Voice diagnostics modal */}
-      <Modal visible={showDiagnostics} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} onPress={() => setShowDiagnostics(false)} activeOpacity={1}>
-          <View style={[styles.modelSheet, { maxHeight: '70%' }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={styles.modelSheetTitle}>{t({ en: 'Voice Diagnostics', zh: '语音诊断日志' })}</Text>
-              <TouchableOpacity onPress={() => { clearVoiceDiagnostics(); setShowDiagnostics(false); }}>
-                <Text style={{ color: '#f44', fontSize: 13 }}>{t({ en: 'Clear', zh: '清除' })}</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ flex: 1 }}>
-              <Text selectable style={{ color: colors.textSecondary, fontSize: 11, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
-                {getVoiceDiagnosticsText() || t({ en: 'No voice events recorded yet.', zh: '暂无语音事件记录。' })}
-              </Text>
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+      <VoiceDiagnosticsModal showDiagnostics={showDiagnostics} setShowDiagnostics={setShowDiagnostics} />
     </ChatKeyboardShell>
   );
 }
 
 // ─── Spatial Flow Styles ────────────────────────────────────────────────────
 const sf = themedStyles(() => StyleSheet.create({
-  // ── Message layout (borderless) ──
-  msgContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    gap: 10,
-  },
-  msgContainerUser: {
-    flexDirection: 'row-reverse',
-    paddingLeft: 48,
-  },
-  msgContainerBot: {
-    paddingRight: 32,
-  },
-  botAvatarCol: {
-    marginTop: 2,
-  },
-  avatarGradient: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#fff',
-  },
-
-  // ── Message body (borderless, subtle bg) ──
-  msgBody: {
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    overflow: 'hidden',
-  },
-  msgBodyUser: {
-    backgroundColor: colors.primary + '20',
-    borderBottomRightRadius: 4,
-  },
-  msgBodyBot: {
-    backgroundColor: 'transparent',
-  },
-  msgBodyError: {
-    backgroundColor: colors.error + '12',
-    borderLeftWidth: 2,
-    borderLeftColor: colors.error,
-  },
-  msgText: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.textPrimary,
-  },
-  msgTextUser: {
-    color: colors.textPrimary,
-  },
-  msgActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-    opacity: 0.7,
-  },
-  actionChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: colors.bgCard,
-  },
-  actionChipText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
-
-  // ── Thought Ribbon ──
-  ribbonWrap: {
-    marginBottom: 6,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: colors.accent + '08',
-    borderLeftWidth: 2,
-    borderLeftColor: colors.accent + '40',
-  },
-  ribbonHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  ribbonHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  ribbonShimmerWrap: {
-    width: 18,
-    height: 18,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ribbonShimmer: {
-    position: 'absolute',
-    width: 60,
-    height: 18,
-    backgroundColor: colors.accent + '20',
-    borderRadius: 9,
-  },
-  ribbonDoneIcon: {
-    fontSize: 12,
-    color: colors.accent,
-  },
-  ribbonTitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    flex: 1,
-  },
-  ribbonChevron: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginLeft: 4,
-  },
-  ribbonBody: {
-    maxHeight: 160,
-    paddingHorizontal: 10,
-    paddingBottom: 8,
-  },
-  ribbonStep: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    paddingVertical: 3,
-  },
-  ribbonStepDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.accent,
-    marginTop: 6,
-  },
-  ribbonStepText: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    flex: 1,
-  },
-
-  // ── Swipe actions ──
-  swipeAction: {
-    width: 72,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.primary + '20',
-    borderRadius: 12,
-    marginVertical: 4,
-    marginHorizontal: 4,
-  },
-  swipeActionRight: {
-    backgroundColor: colors.accent + '18',
-  },
-  swipeActionIcon: {
-    fontSize: 20,
-    marginBottom: 2,
-  },
-  swipeActionLabel: {
-    fontSize: 10,
-    color: colors.textSecondary,
-  },
-
-  // ── Context menu ──
-  ctxOverlay: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  ctxMenuWrap: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    width: 260,
-  },
-  ctxMenu: {
-    padding: 12,
-  },
-  ctxPreview: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginBottom: 8,
-    lineHeight: 16,
-  },
-  ctxDivider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginBottom: 4,
-  },
-  ctxItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    gap: 10,
-  },
-  ctxIcon: {
-    fontSize: 18,
-  },
-  ctxLabel: {
-    fontSize: 14,
-    color: colors.textPrimary,
-  },
-
-  // ── Media attachments (updated) ──
-  mediaList: {
-    gap: 8,
-    marginTop: 8,
-  },
-  mediaCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.bgCard,
-    borderRadius: 12,
-    padding: 8,
-    gap: 10,
-  },
-  mediaThumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-  },
-  mediaFileIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    backgroundColor: colors.bgSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mediaMeta: {
-    flex: 1,
-  },
-  mediaName: {
-    fontSize: 13,
-    color: colors.textPrimary,
-    fontWeight: '500',
-  },
-  mediaSub: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
 
   // ── Floating input ──
   floatingInputWrap: {
@@ -4227,38 +2526,6 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   welcomeBtnText: { color: colors.onAccent, fontSize: 17, fontWeight: '700' },
   welcomeSecondaryText: { color: colors.textMuted, fontSize: 14 },
-  // Settings Bottom Sheet
-  settingsSheet: {
-    backgroundColor: colors.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingTop: 12, paddingBottom: 40, paddingHorizontal: 20,
-  },
-  sheetHandle: {
-    width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border,
-    alignSelf: 'center', marginBottom: 16,
-  },
-  sheetTitle: { color: colors.textPrimary, fontWeight: '700', fontSize: 17, marginBottom: 20, textAlign: 'center' },
-  sheetRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  sheetRowLabel: { color: colors.textPrimary, fontSize: 15 },
-  sheetToggle: {
-    paddingVertical: 5, paddingHorizontal: 14, borderRadius: 16,
-    backgroundColor: colors.bgSecondary, borderWidth: 1, borderColor: colors.border,
-  },
-  sheetToggleActive: { backgroundColor: colors.accent + '20', borderColor: colors.accent + '40' },
-  sheetToggleText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  sheetModelBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 5, paddingHorizontal: 12, borderRadius: 12,
-    backgroundColor: colors.bgSecondary, borderWidth: 1, borderColor: colors.border, maxWidth: 200,
-  },
-  sheetModelText: { color: colors.accent, fontSize: 13, fontWeight: '600', flex: 1 },
-  sheetActionBtn: {
-    marginTop: 14, paddingVertical: 14, borderRadius: 14,
-    backgroundColor: colors.primary, alignItems: 'center',
-  },
-  sheetActionText: { color: '#fff', fontSize: 15, fontWeight: '600' },
   historyLoader: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, justifyContent: 'center' },
   historyLoaderText: { color: colors.textMuted, fontSize: 13 },
   remoteClipboardBanner: {
@@ -4287,8 +2554,6 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: colors.border,
   },
   remoteClipboardActionText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
-  messageList: { paddingTop: 12, paddingBottom: 8, gap: 4 },
-  e2eHiddenMarker: { position: 'absolute', width: 1, height: 1, opacity: 0 },
   msgRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, maxWidth: '85%' },
   msgRowUser: { alignSelf: 'flex-end', flexDirection: 'row-reverse' },
   avatarBot: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.bgCard, alignItems: 'center', justifyContent: 'center' },
@@ -4321,22 +2586,6 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.bgSecondary,
   },
   copyBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  voiceStatusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 16,
-    marginBottom: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  voiceStatusDots: { color: colors.accent, fontSize: 18, fontWeight: '700', lineHeight: 18 },
-  voiceStatusText: { color: colors.textMuted, fontSize: 13, flex: 1 },
-  voiceTranscriptPreview: { color: colors.textPrimary, fontSize: 12, marginTop: 4, lineHeight: 18 },
   inputArea: {
     // Legacy — now uses sf.floatingInputWrap via BlurView
     backgroundColor: 'transparent',
@@ -4348,46 +2597,6 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 24 : 12,
     gap: 10,
   },
-  pendingAttachmentRow: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    gap: 8,
-  },
-  pendingAttachmentChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.bgCard,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    maxWidth: 240,
-  },
-  pendingAttachmentThumb: { width: 28, height: 28, borderRadius: 8 },
-  pendingAttachmentIcon: { fontSize: 16 },
-  pendingAttachmentMeta: { flex: 1, minWidth: 0 },
-  pendingAttachmentName: { color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
-  pendingAttachmentSub: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
-  pendingAttachmentRemove: { color: colors.textMuted, fontSize: 12, paddingHorizontal: 2 },
-  attachToolbar: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bgCard,
-  },
-  attachToolbarItem: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 64,
-    gap: 4,
-  },
-  attachToolbarIcon: { fontSize: 28 },
-  attachToolbarLabel: { fontSize: 11, color: colors.textMuted, fontWeight: '500' },
   attachBtn: {
     width: 42,
     height: 42,
@@ -4451,25 +2660,6 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1, borderColor: colors.border,
   },
   modeToggleIcon: { fontSize: 18 },
-  holdTalkBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  holdTalkBtnActive: {
-    backgroundColor: '#ef4444',
-    borderColor: '#ef4444',
-  },
-  holdTalkBtnCall: {
-    backgroundColor: '#059669',
-    borderColor: '#059669',
-  },
-  holdTalkText: { color: '#fff', fontSize: 15, fontWeight: '600' },
   voiceCallBtn: {
     width: 44,
     height: 44,
@@ -4498,12 +2688,6 @@ const styles = themedStyles(() => StyleSheet.create({
     maxWidth: 140,
   },
   modelBtnText: { color: colors.accent, fontSize: 11, fontWeight: '600' },
-  modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000077' },
-  modelSheet: {
-    backgroundColor: colors.bgCard, borderTopLeftRadius: 16, borderTopRightRadius: 16,
-    paddingTop: 16, paddingBottom: 32, maxHeight: '60%',
-  },
-  modelSheetTitle: { color: colors.textPrimary, fontWeight: '700', fontSize: 16, textAlign: 'center', marginBottom: 4 },
   modelSheetSubtitle: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 12 },
   modelOption: {
     paddingVertical: 12, paddingHorizontal: 20,
@@ -4557,169 +2741,4 @@ const styles = themedStyles(() => StyleSheet.create({
   attachmentMeta: { flex: 1, minWidth: 0 },
   attachmentName: { color: colors.textPrimary, fontSize: 13, fontWeight: '600' },
   attachmentSub: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
-  audioPlayerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  audioPlayerIcon: { fontSize: 28 },
-  audioPlayerMeta: { flex: 1, minWidth: 0 },
-  audioPlayerLabel: { color: colors.textPrimary, fontSize: 13, fontWeight: '600' },
-  audioPlayerUrl: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
-  imagePreviewOverlay: {
-    flex: 1,
-    backgroundColor: '#000000ee',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imagePreviewContainer: {
-    width: Dimensions.get('window').width,
-    height: Dimensions.get('window').height * 0.75,
-  },
-  imagePreviewImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imagePreviewClose: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 60 : 40,
-    right: 20,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  imagePreviewCloseText: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  cameraModalRoot: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  cameraPermissionState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 32,
-  },
-  cameraPermissionTitle: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 10,
-  },
-  cameraPermissionText: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  cameraTopBar: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 56 : 24,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  cameraCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraCloseBtnText: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  cameraBottomBar: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: Platform.OS === 'ios' ? 34 : 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  cameraAuxBtn: {
-    minWidth: 72,
-    paddingHorizontal: 16,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraAuxBtnText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  cameraCaptureBtn: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraCaptureBtnDisabled: {
-    opacity: 0.7,
-  },
-  cameraCaptureBtnInner: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    borderWidth: 3,
-    borderColor: '#111827',
-    backgroundColor: '#fff',
-  },
-  cameraAuxSpacer: {
-    width: 72,
-  },
-  voiceQuickGuideCard: {
-    backgroundColor: colors.bgCard,
-    borderRadius: 14,
-    padding: 14,
-    marginHorizontal: 16,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  voiceQuickGuideTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 8,
-  },
-  voiceQuickGuideText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: 4,
-  },
-  voiceQuickGuideActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
-  voiceQuickGuideActionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-  },
-  voiceQuickGuideActionText: {
-    fontSize: 12,
-    color: '#fff',
-    fontWeight: '600',
-  },
 }));

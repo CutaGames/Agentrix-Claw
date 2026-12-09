@@ -244,10 +244,10 @@ export function describeDeviceSafetyReceipt(receipt: DeviceSafetyEventReceiptV1)
 export function describeDeviceSafetyReceiptsProblem(read: Exclude<DeviceSafetyReceiptsRead, { kind: 'ready' }>): DeviceSafetyText {
   if (read.kind === 'unavailable') {
     return read.reason === 'not_enabled'
-      ? { en: 'Emergency-stop receipts are not switched on yet.', zh: '急停回执还没有开通。' }
-      : { en: 'Sign in again to see emergency-stop receipts.', zh: '请重新登录后查看急停回执。' };
+      ? { en: 'Emergency-stop receipts are not switched on yet.', zh: '急停记录还没有开通。' }
+      : { en: 'Sign in again to see emergency-stop receipts.', zh: '请重新登录后查看急停记录。' };
   }
   return read.retryable
-    ? { en: 'Emergency-stop receipts could not be read. Pull down to try again.', zh: '急停回执暂时读不到，下拉重试。' }
-    : { en: 'Emergency-stop receipts could not be read.', zh: '急停回执读不到。' };
+    ? { en: 'Emergency-stop receipts could not be read. Pull down to try again.', zh: '急停记录暂时读不到，下拉重试。' }
+    : { en: 'Emergency-stop receipts could not be read.', zh: '急停记录读不到。' };
 }

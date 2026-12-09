@@ -201,12 +201,13 @@ describe('LoginScreen wiring', () => {
   it('draws the buttons from the server list: the first main one solid, 更多方式 opens by itself only when nothing can be the main button', () => {
     expect(screen).toContain('readAuthProviders()');
     expect(screen).toContain("const layout = loginLayout(providers.kind === 'ready' ? providers.value : null, Platform.OS);");
-    expect(screen).toContain('const shown = loginScreenLayout(layout);');
-    expect(screen).toContain("shown.main.map((method, index) => methodButton(method, index === 0 ? 'solid' : 'outline'))");
+    // m154 fix 3: the same layout, with Google moved last when this network cannot reach it.
+    expect(screen).toContain('const shown = googleLastWhenUnreachable(loginScreenLayout(layout), googleUnreachable);');
+    expect(screen).toContain("{methodButton(method, index === 0 ? 'solid' : 'outline')}");
     expect(screen).toContain("shown.more.map((method) => methodButton(method, 'more'))");
     expect(screen).toContain("const moreOpen = showMore || (providers.kind === 'ready' && shown.openMore);");
     // No buttons while the list is still being read, so nothing swaps under a finger.
-    expect(screen).toMatch(/providers\.kind === 'ready' \? shown\.main\.map/);
+    expect(screen).toMatch(/providers\.kind === 'ready'\s+\? shown\.main\.map/);
     expect(screen).not.toMatch(/Connect Crypto Wallet|连接加密钱包/);
   });
 

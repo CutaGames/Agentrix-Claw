@@ -95,7 +95,7 @@ export const SettingsScreen: React.FC = () => {
     Alert.alert(
       t({ en: `Update to v${versionInfo.latestVersion}`, zh: `更新至 v${versionInfo.latestVersion}` }),
       (versionInfo.releaseNotes ? versionInfo.releaseNotes + '\n\n' : '') +
-        t({ en: 'The APK will open in your browser. Tap "Install" when prompted.', zh: '将在浏览器下载 APK，提示时请点击"安装"。' }),
+        t({ en: 'The APK will open in your browser. Tap "Install" when prompted.', zh: '将在浏览器下载 APK，提示时请点击「安装」。' }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
         { text: t({ en: 'Download & Install', zh: '下载并安装' }), onPress: () => Linking.openURL(versionInfo.apkUrl) },
@@ -258,7 +258,7 @@ export const SettingsScreen: React.FC = () => {
       <Card>
         <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>🧪 {t({ en: 'Advanced Local Model Keys', zh: '高级本地模型密钥' })}</Text>
         <Text style={{ color: colors.muted, marginTop: 4, fontSize: 12 }}>
-          {t({ en: 'Legacy BYOK storage for local/debug flows only. ChatGPT and Copilot subscriptions should be configured in AI Providers, not here.', zh: '这里只保留给本地/调试流程使用的旧版 BYOK 存储。ChatGPT 和 Copilot 订阅应在 AI 厂商页配置，不走这里。' })}
+          {t({ en: 'Legacy BYOK storage for local/debug flows only. ChatGPT and Copilot subscriptions should be configured in AI Providers, not here.', zh: '这里只保留给本地/调试流程使用的旧版 BYOK 存储。ChatGPT 和 Copilot 订阅应在「AI 账号与密钥」页配置，不走这里。' })}
         </Text>
         {[
           { provider: 'openai', label: 'OpenAI', placeholder: 'sk-...' },
@@ -404,7 +404,7 @@ export const SettingsScreen: React.FC = () => {
       >
         <View style={{ flex: 1 }}>
           <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>
-            Agentrix Claw
+            Agentrix
           </Text>
           <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
             {t({ en: 'Current', zh: '当前版本' })}: v{currentVersion}

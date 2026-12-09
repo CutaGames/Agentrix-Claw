@@ -23,6 +23,7 @@ import {
   twinRepresentationGap,
   twinRepresentationGapWords,
   twinRepresentationMissingWords,
+  twinRepresentationWidenableOnPhone,
   type TwinRepresentationMissing,
   type TwinRepresentationUse,
 } from '../twinRepresentationGap';
@@ -64,8 +65,18 @@ describe('M-29: what the 代表范围 still lacks for friends', () => {
     const askWords = twinRepresentationGapWords('ask', ask);
     expect(askWords.title.zh).toBe('分身现在还不能替你答');
     expect(askWords.detail.zh).toContain('现在还少：对谁「别的 Agent」、在哪里「Agent 之间（A2A）」。');
-    expect(askWords.detail.zh).toContain('手机上只能收窄范围，请到网页「公开状态 → 代表范围」点「修改范围」，把这几项加上，再点「确认扩大」。');
-    expect(askWords.action.zh).toBe('去网页修改范围');
+    // O-16 (1.5.4): the phone widens these itself, so the hint opens the phone's 公开状态, not the web.
+    expect(askWords.detail.zh).toContain('到「分身 → 公开状态 → 代表范围」的「放宽」里一项一项加上，每一项都会先给你看会放宽什么，你点「确认扩大」才生效。');
+    expect(askWords.action.zh).toBe('去放宽代表范围');
+    expect(askWords.onPhone).toBe(true);
+    // Money or answer modes the phone cannot add: still the web.
+    const modes = twinRepresentationGapWords('ask', { kind: 'missing', missing: [{ field: 'modes', value: 'text' }] });
+    expect(modes.detail.zh).toContain('这几项手机上还加不了，请到网页「公开状态 → 代表范围」点「修改范围」');
+    expect(modes.action.zh).toBe('去网页修改范围');
+    expect(modes.onPhone).toBeUndefined();
+    expect(twinRepresentationWidenableOnPhone([{ field: 'actions', value: 'deposit' }])).toBe(false);
+    expect(twinRepresentationWidenableOnPhone([{ field: 'topics' }, { field: 'actions', value: 'appointment' }])).toBe(true);
+    expect(twinRepresentationWidenableOnPhone([])).toBe(false);
     expect(askWords.detail.en).toContain('Who it serves: Other Agents; Where: Agent to Agent (A2A)');
 
     const huddleWords = twinRepresentationGapWords('huddle', huddle);
@@ -236,6 +247,8 @@ describe('M-29 / M-31 on the settings pages', () => {
     expect(read('src/screens/four-zone/TwinMandateSection.tsx')).toContain(`const key = ${key};`);
     expect(hint).toContain("if (state === 'active') void queryClient.invalidateQueries({ queryKey: " + key + ' });');
     expect(hint).toContain('Linking.openURL(getTwinStatusWebUrl(agentAccountId) ?? getTwinWebUrl(agentAccountId))');
+    // O-16: what the phone can widen itself opens the phone's 公开状态 (TwinMandateSection lives there).
+    expect(hint).toContain("words.onPhone\n          ? navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinStatus', params: { tab: 'status' }, initial: false } })");
     expect(hint).toContain("if (!canRead || read.data?.kind !== 'ready') return null;");
   });
 });
@@ -252,7 +265,7 @@ describe('C-121 F1 item 3 (T-15): 分身先聊 needs 对别的 Agent and A2A in 
     expect(check.topic).toBeUndefined();
   });
 
-  it('as on staging C (no mandate) and D (answer only, no Agent / A2A): names what to set up or add on the web', () => {
+  it('as on staging C (no mandate) and D (answer only, no Agent / A2A): names what to set up on the web, or add on the phone', () => {
     const none = twinRepresentationGap(null, 'prechat', NOW);
     expect(none.kind).toBe('none');
     const oneTap = twinRepresentationGap(mandate(), 'prechat', NOW);
@@ -261,8 +274,10 @@ describe('C-121 F1 item 3 (T-15): 分身先聊 needs 对别的 Agent and A2A in 
     expect(words.title.zh).toBe('分身现在还不能和同行的分身先聊');
     expect(words.detail.zh).toContain('对谁「别的 Agent」、在哪里「Agent 之间（A2A）」');
     expect(words.detail.zh).toContain('同行那边也要开');
-    expect(words.detail.zh).toContain('手机上只能收窄范围');
-    expect(words.action.zh).toBe('去网页修改范围');
+    // O-16 (1.5.4): both boxes can be added on the phone.
+    expect(words.detail.zh).toContain('「分身 → 公开状态 → 代表范围」的「放宽」');
+    expect(words.action.zh).toBe('去放宽代表范围');
+    expect(words.onPhone).toBe(true);
   });
 
   it('is fine once both boxes are ticked, and a topic list does not count against it (the topic is the referral’s)', () => {

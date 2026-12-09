@@ -1,6 +1,6 @@
 /**
- * REQ-backend-033 (2026-09-29) — 分身的代表范围 on the phone: read the mandate, and only
- * narrow or revoke it. Granting and widening stay on the web (D16 / 8.3).
+ * REQ-backend-033 (2026-09-29) — 分身的代表范围 on the phone: read the mandate, narrow or revoke it,
+ * and (O-16, 1.5.4) widen it with the web's preview + confirm + recent sign-in. Granting stays on the web.
  */
 import { describe, it, expect } from '@jest/globals';
 import * as fs from 'fs';
@@ -9,12 +9,17 @@ import type { HttpRequestV1, HttpResponseV1, HttpTransportV1 } from '../../../sh
 import { classifyMandateChangeV1, type RepresentationMandateV1 } from '../../../shared/types/representation-mandate';
 import {
   availableTwinMandateNarrowings,
+  availableTwinMandateWidenings,
   describeTwinMandateLimits,
   narrowTwinMandate,
   planTwinMandateNarrowing,
+  planTwinMandateWidening,
+  previewTwinMandateWidening,
   readTwinMandate,
   revokeTwinMandate,
   twinMandatePath,
+  widenOutcomeWords,
+  widenTwinMandate,
 } from '../twinMandate';
 
 const AGENT = '75e5c531-4c1e-4d6a-9b0a-3f2e1d0c9b8a';
@@ -161,13 +166,107 @@ describe('narrowTwinMandate and revokeTwinMandate', () => {
   });
 });
 
-describe('no widening from the phone (source guard)', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '..', 'twinMandate.ts'), 'utf8');
-  const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinMandateSection.tsx'), 'utf8');
-  it('never calls the preview route and never sends a digest', () => {
-    expect(src).not.toMatch(/twinMandatePath\('preview'/);
-    expect(src).not.toMatch(/previewDigest/);
-    expect(screen).toMatch(/getTwinWebUrl/);
+describe('O-16: widening on the phone, the web steps (preview → 确认扩大 → write with that digest → recent sign-in)', () => {
+  const DIGEST = `sha256:${'a'.repeat(64)}`;
+  const PREVIEW = `POST ${twinMandatePath('preview', AGENT)}`;
+  const visibility = { v: 'agentrix.visibility.v1', objectKind: 'representation_mandate', tier: 'loosen', operations: ['mandate_widen'], previewDigest: DIGEST, requiresStepUp: true };
+  const loosenReceipt = { ...tightenReceipt, tier: 'loosen', operations: ['mandate_widen'], confirmedBy: 'recent_sign_in', previewDigest: DIGEST };
+  const friends = () => mandate({ actions: ['answer', 'lead'], audiences: ['public'], channels: ['web'], topics: ['course'], collectionCeiling: undefined, validUntil: '2026-12-01T00:00:00.000Z' });
+
+  it('offers only widenings the contract classifies as loosening, never money or answer modes', () => {
+    const current = friends();
+    const options = availableTwinMandateWidenings(current);
+    expect(options).toEqual(
+      expect.arrayContaining([
+        { kind: 'add_action', action: 'appointment' },
+        { kind: 'add_action', action: 'handoff' },
+        { kind: 'add_audience', audience: 'agent' },
+        { kind: 'add_channel', channel: 'a2a' },
+        { kind: 'all_topics' },
+        { kind: 'no_end_date' },
+      ]),
+    );
+    for (const option of options) {
+      const plan = planTwinMandateWidening(current, option);
+      expect(plan.ok).toBe(true);
+      if (plan.ok) expect(classifyMandateChangeV1(current.terms, plan.terms).tier).toBe('loosen');
+    }
+    expect(JSON.stringify(options)).not.toMatch(/paid_answer|deposit|voice|avatar/);
+    // Hand-over gets its one place, the owner's inbox.
+    const handoff = planTwinMandateWidening(current, { kind: 'add_action', action: 'handoff' });
+    expect(handoff).toMatchObject({ ok: true, terms: { handoffContactRefs: ['inbox:owner'] } });
+    expect(availableTwinMandateWidenings(mandate({}, 'revoked'))).toEqual([]);
+    expect(planTwinMandateWidening(current, { kind: 'add_audience', audience: 'public' })).toEqual({ ok: false, reason: 'already' });
+  });
+
+  it('the preview writes nothing; a write goes out only after it, with exactly its terms and digest', async () => {
+    const t = transport({
+      [PREVIEW]: { status: 200, body: { success: true, data: { tier: 'loosen', widened: ['audiences'], visibility } } },
+      [PUT]: { status: 200, body: { success: true, data: { mandate: friends(), receipt: loosenReceipt } } },
+    });
+    const preview = await previewTwinMandateWidening(AGENT, friends(), { kind: 'add_audience', audience: 'agent' }, { ...base, transport: t });
+    expect(preview.kind).toBe('preview');
+    expect(t.calls).toHaveLength(1);
+    expect(t.calls[0]).toMatchObject({ method: 'POST', body: { terms: expect.objectContaining({ audiences: ['public', 'agent'] }) } });
+    if (preview.kind !== 'preview') return;
+    expect(preview.preview).toMatchObject({ widened: ['audiences'], previewDigest: DIGEST, requiresStepUp: true });
+    const done = await widenTwinMandate(AGENT, preview.preview, { ...base, transport: t, stepUp: null });
+    expect(done).toMatchObject({ kind: 'done', steppedUp: false });
+    expect(t.calls).toHaveLength(2);
+    expect(t.calls[1]).toMatchObject({ method: 'PUT', body: { terms: preview.preview.terms, previewDigest: DIGEST } });
+  });
+
+  it('a server that says "not a widening" or answers oddly gets nothing to confirm', async () => {
+    const run = (route: Route) => previewTwinMandateWidening(AGENT, friends(), { kind: 'all_topics' }, { ...base, transport: transport({ [PREVIEW]: route }) });
+    expect(await run({ status: 200, body: { success: true, data: { tier: 'tighten', widened: [], visibility: { ...visibility, tier: 'tighten' } } } })).toEqual({ kind: 'not_a_widening' });
+    expect(await run({ status: 200, body: { success: true, data: { tier: 'loosen', widened: ['topics'], visibility: { ...visibility, previewDigest: 'nope' } } } })).toMatchObject({ kind: 'failed', reason: 'response_malformed' });
+    expect(await run({ status: 404, body: {} })).toMatchObject({ kind: 'failed', reason: 'http_404' });
+    const none = transport({});
+    expect(await previewTwinMandateWidening('../x', friends(), { kind: 'all_topics' }, { ...base, transport: none })).toEqual({ kind: 'blocked', reason: 'agent_account_required' });
+    expect(await previewTwinMandateWidening(AGENT, friends(), { kind: 'add_audience', audience: 'public' }, { ...base, transport: none })).toEqual({ kind: 'blocked', reason: 'already' });
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it('a recent sign-in the phone cannot give stops at one request; changed, refused and tightening receipts are never done', async () => {
+    const preview = { terms: { ...friends().terms, audiences: ['public', 'agent'] as RepresentationMandateV1['terms']['audiences'] }, widened: ['audiences'], previewDigest: DIGEST, requiresStepUp: true };
+    const once = (route: Route) => {
+      const t = transport({ [PUT]: route });
+      return widenTwinMandate(AGENT, preview, { ...base, transport: t, stepUp: null }).then((outcome) => ({ outcome, calls: t.calls.length }));
+    };
+    expect(await once({ status: 403, body: { code: 'STEP_UP_REQUIRED', reasonCode: 'recent_sign_in_required' } })).toEqual({ outcome: { kind: 'needs_sign_in', reason: 'no_phone_key' }, calls: 1 });
+    expect(await once({ status: 409, body: { code: 'REPRESENTATION_MANDATE_CONFLICT' } })).toEqual({ outcome: { kind: 'changed' }, calls: 1 });
+    expect(await once({ status: 428, body: { code: 'VISIBILITY_PREVIEW_REQUIRED' } })).toEqual({ outcome: { kind: 'changed' }, calls: 1 });
+    expect(await once({ status: 404, body: {} })).toEqual({ outcome: { kind: 'failed', reason: 'http_404', retryable: false }, calls: 1 });
+    expect(await once({ status: 200, body: { success: true, data: { mandate: friends(), receipt: tightenReceipt } } })).toEqual({ outcome: { kind: 'failed', reason: 'receipt_not_loosen', retryable: false }, calls: 1 });
+    expect(await once('throw')).toEqual({ outcome: { kind: 'failed', reason: 'network', retryable: true }, calls: 1 });
+    // A preview without a well-formed digest is never written.
+    const t = transport({});
+    expect(await widenTwinMandate(AGENT, { ...preview, previewDigest: '' }, { ...base, transport: t })).toEqual({ kind: 'changed' });
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it('the words say what happened, in Chinese without English; the section confirms before writing and links the web status page', () => {
+    for (const outcome of [
+      { kind: 'done', mandate: null, steppedUp: false },
+      { kind: 'changed' },
+      { kind: 'needs_sign_in', reason: 'no_phone_key' },
+      { kind: 'needs_sign_in', reason: 'refused' },
+      { kind: 'step_up_failed', result: { kind: 'cancelled' } },
+      { kind: 'failed', reason: 'x', retryable: true },
+    ] as const) {
+      const words = widenOutcomeWords(outcome as never);
+      expect(words.zh.length).toBeGreaterThan(0);
+      expect(words.zh).not.toMatch(/[A-Za-z]{2,}/);
+    }
+    expect(widenOutcomeWords({ kind: 'needs_sign_in', reason: 'no_phone_key' }).zh).toContain('10 分钟');
+    const screen = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinMandateSection.tsx'), 'utf8');
+    // The write is only reachable from the confirm box, which only exists with a server preview.
+    expect(screen.match(/widen\.mutate\(/g)).toHaveLength(1);
+    expect(screen.indexOf('widen.mutate(widenPending.preview)')).toBeGreaterThan(screen.indexOf('{widenPending ? ('));
+    expect(screen).toContain('testID="twin-mandate-confirm-widen"');
+    expect(screen).toContain('getTwinStatusWebUrl(agentAccountId || null)');
+    // 「Agent」 is the product's own word on every Chinese page; nothing else in English.
+    for (const zh of screen.match(/zh: '[^']*'/g) ?? []) expect(zh.slice(4).replace(/Agent/g, '')).not.toMatch(/[A-Za-z]{2,}/);
   });
 });
 

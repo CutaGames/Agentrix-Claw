@@ -115,6 +115,53 @@ export const NAV_CATALOG: Readonly<Record<NavZoneId, NavZone<NavZoneId>>> = {
   },
 };
 
+/**
+ * O-20（1.5.4）：每个页签在某个端上是哪一种——
+ * - `native`：这个端有自己的页；
+ * - `web`：这个端没有页，指向它的链接给一个「到网页上打开」；
+ * - `none`：这个端不做，也不跳网页（链接落到「这部分还没有上线」）。
+ * 目前只有手机这一列（`NAV_MOBILE_AVAILABILITY`）；网页、电脑的列由各自的线以后加。
+ */
+export type NavSurfaceAvailability = 'native' | 'web' | 'none';
+
+/**
+ * 手机这一列：四个共用区的每个页签都要有一项（手机的覆盖测试 `navCatalogCoverage.test.ts` 查）。
+ * `my/connections` 是 `native`：正式包和预发布包都开着「连接」（EXPO_PUBLIC_COMPOSIO_CONNECT=1）；没开的包退回网页。
+ */
+export const NAV_MOBILE_AVAILABILITY: Readonly<Record<NavZoneId, Readonly<Record<string, NavSurfaceAvailability>>>> = {
+  companion: { chat: 'native', activity: 'web', todo: 'none', artifacts: 'none', call: 'none' },
+  matters: { pending: 'native', goals: 'none', schedule: 'native', 'on-computer': 'native', ideas: 'none' },
+  twin: {
+    card: 'native',
+    passport: 'native',
+    status: 'native',
+    visitors: 'native',
+    bookings: 'native',
+    services: 'none',
+    review: 'none',
+    income: 'native',
+  },
+  my: {
+    home: 'native',
+    identity: 'native',
+    import: 'native',
+    connections: 'native',
+    devices: 'native',
+    wallet: 'native',
+    permissions: 'native',
+    plan: 'native',
+    trust: 'web',
+    appearance: 'native',
+    settings: 'native',
+  },
+};
+
+/** 手机上这个页签是哪一种；目录里没有的页签是 `none`。 */
+export function navMobileAvailability(zone: NavZoneId, tab: string): NavSurfaceAvailability {
+  const column = NAV_MOBILE_AVAILABILITY[zone];
+  return column && Object.prototype.hasOwnProperty.call(column, tab) ? column[tab] : 'none';
+}
+
 /** 桌面独有两区（产品文档 6.4，REQ-mobile-011.re-desktop）。 */
 export const DESKTOP_ONLY_NAV_CATALOG: Readonly<Record<DesktopOnlyZoneId, NavZone<DesktopOnlyZoneId>>> = {
   'my-ais': {

@@ -50,7 +50,8 @@ export function AgentOwnWalletScreen() {
 
   const goBack = () => {
     if (navigation.canGoBack()) navigation.goBack();
-    else navigation.navigate('Profile');
+    // O-22: the 我的 home (the old Profile menu is not registered in M0 builds).
+    else navigation.navigate('MyHome');
   };
 
   return (

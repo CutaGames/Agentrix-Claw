@@ -17,10 +17,8 @@ import {
 } from './appearance';
 import { normalizeAppearance, resolvePalette } from '../../shared/design-tokens';
 import { APPEARANCE_SYNC_STORAGE_KEY } from '../services/appearanceSync';
-import { onUnlessSwitchedOff } from '../services/buildSwitchDefaults';
 
 export type ThemeMode = 'dark' | 'light';
-const THEME_KEY = 'app_theme_mode';
 
 export const darkColors = {
   // ── Backgrounds ──
@@ -98,20 +96,9 @@ export const lightColors: typeof darkColors = {
   openclaw: '#0094c7',
 };
 
-function readMode(): ThemeMode {
-  try {
-    return mmkv.getString(THEME_KEY) === 'light' ? 'light' : 'dark';
-  } catch {
-    return 'dark';
-  }
-}
-
 // ── Design-token appearance (D11, M1-e) ─────────────────────────────────────
-// With the four-zone IA on, colours come from `shared/design-tokens/`:
-// follow system / light / dark × four accents. With it off (only the baseline
-// fixtures say '0', O-05), the legacy dark / light palettes and
-// `app_theme_mode` behave exactly as before. Literal env read so Babel inlines it.
-const tokenThemed = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);
+// Colours come from `shared/design-tokens/`: follow system / light / dark × four accents. O-27 (1.5.4): this was the
+// four-zone IA's theme; the four-zone IA is now the only one, so there is no legacy `app_theme_mode` palette any more.
 
 function readAppearance(): Appearance {
   try {
@@ -127,15 +114,14 @@ let _appearance: Appearance = readAppearance();
 // Until systemAppearance.ts reports the OS scheme, assume dark (the app's
 // historical default) so "follow system" never flashes white on cold start.
 let _systemPrefersDark = true;
-let _mode: ThemeMode = tokenThemed ? schemeFor(_appearance, _systemPrefersDark) : readMode();
+let _mode: ThemeMode = schemeFor(_appearance, _systemPrefersDark);
 
-/** Whether colours come from the shared design tokens (four-zone IA). */
+/** Whether colours come from the shared design tokens: always, since O-27 (1.5.4). */
 export function isTokenThemed(): boolean {
-  return tokenThemed;
+  return true;
 }
 
 function paletteFor(mode: ThemeMode): typeof darkColors {
-  if (!tokenThemed) return mode === 'light' ? lightColors : darkColors;
   return legacyColorsFromTokens(resolvePalette(mode, _appearance.accent), mode === 'light' ? lightColors : darkColors);
 }
 
@@ -162,7 +148,7 @@ export function getAppearance(): Appearance {
  * accent changes (an accent switch keeps the mode but repaints).
  */
 export function getThemeKey(): string {
-  return tokenThemed ? `${_mode}:${_appearance.accent}` : _mode;
+  return `${_mode}:${_appearance.accent}`;
 }
 
 // ── Live theme subscription (for runtime, no-reload switching) ──────────────
@@ -192,8 +178,8 @@ function applyAndNotify(): void {
 }
 
 /**
- * Persist + apply an appearance (token-themed builds). Unknown fields fall
- * back to the default one by one. Returns the applied appearance.
+ * Persist + apply an appearance. Unknown fields fall back to the default one
+ * by one. Returns the applied appearance.
  */
 export function setAppearance(next: Appearance): Appearance {
   _appearance = normalizeAppearance(next);
@@ -201,11 +187,6 @@ export function setAppearance(next: Appearance): Appearance {
     mmkv.set(APPEARANCE_STORAGE_KEY, serializeAppearance(_appearance));
   } catch {
     /* best-effort persistence */
-  }
-  if (!tokenThemed) {
-    // Legacy builds only know light / dark; keep `app_theme_mode` in step.
-    if (_appearance.mode !== 'system') setThemeMode(_appearance.mode);
-    return _appearance;
   }
   _mode = schemeFor(_appearance, _systemPrefersDark);
   applyAndNotify();
@@ -217,7 +198,7 @@ export function setSystemColorScheme(scheme: string | null | undefined): void {
   const prefersDark = scheme !== 'light';
   if (prefersDark === _systemPrefersDark) return;
   _systemPrefersDark = prefersDark;
-  if (!tokenThemed || _appearance.mode !== 'system') return;
+  if (_appearance.mode !== 'system') return;
   _mode = schemeFor(_appearance, _systemPrefersDark);
   applyAndNotify();
 }
@@ -227,20 +208,10 @@ export function setSystemColorScheme(scheme: string | null | undefined): void {
  * update) AND notifies subscribers so any screen using useTheme()/useThemedStyles()
  * recolors immediately — no reload. Module-scope StyleSheets that captured colors at
  * import still need a reload to fully repaint. Returns the applied mode.
- * In token-themed builds this sets the appearance mode (keeping the accent).
+ * It sets the appearance mode (keeping the accent).
  */
 export function setThemeMode(mode: ThemeMode): ThemeMode {
-  if (tokenThemed) {
-    setAppearance({ ..._appearance, mode });
-    return _mode;
-  }
-  _mode = mode;
-  try {
-    mmkv.set(THEME_KEY, mode);
-  } catch {
-    /* best-effort persistence */
-  }
-  applyAndNotify();
+  setAppearance({ ..._appearance, mode });
   return _mode;
 }
 

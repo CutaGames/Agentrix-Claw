@@ -240,10 +240,10 @@ describe('describeDeviceSafetyReceipt', () => {
   });
 
   it('says why there is no list', () => {
-    expect(describeDeviceSafetyReceiptsProblem({ kind: 'unavailable', reason: 'not_enabled' }).zh).toBe('急停回执还没有开通。');
-    expect(describeDeviceSafetyReceiptsProblem({ kind: 'unavailable', reason: 'authentication_required' }).zh).toBe('请重新登录后查看急停回执。');
-    expect(describeDeviceSafetyReceiptsProblem({ kind: 'error', reason: 'network', retryable: true }).zh).toBe('急停回执暂时读不到，下拉重试。');
-    expect(describeDeviceSafetyReceiptsProblem({ kind: 'error', reason: 'response_malformed', retryable: false }).zh).toBe('急停回执读不到。');
+    expect(describeDeviceSafetyReceiptsProblem({ kind: 'unavailable', reason: 'not_enabled' }).zh).toBe('急停记录还没有开通。');
+    expect(describeDeviceSafetyReceiptsProblem({ kind: 'unavailable', reason: 'authentication_required' }).zh).toBe('请重新登录后查看急停记录。');
+    expect(describeDeviceSafetyReceiptsProblem({ kind: 'error', reason: 'network', retryable: true }).zh).toBe('急停记录暂时读不到，下拉重试。');
+    expect(describeDeviceSafetyReceiptsProblem({ kind: 'error', reason: 'response_malformed', retryable: false }).zh).toBe('急停记录读不到。');
   });
 });
 

@@ -127,7 +127,7 @@ export function ApiKeysScreen() {
       }
       setForms(initForms);
     } catch (err: any) {
-      Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message || t({ en: 'Failed to load providers', zh: '没能读取 AI 厂商列表' }));
+      Alert.alert(t({ en: 'Error', zh: '出错了' }), err.message || t({ en: 'Failed to load providers', zh: '没能读取 AI 账号列表' }));
     } finally {
       setLoading(false);
     }
@@ -354,13 +354,13 @@ export function ApiKeysScreen() {
                 <Text style={styles.tokenGuideStep}>
                   {t({
                     en: '① Open VS Code → Press Ctrl+Shift+P → Type "GitHub Copilot: Sign In" → Complete GitHub login in the browser',
-                    zh: '① 打开 VS Code → 按 Ctrl+Shift+P → 输入 "GitHub Copilot: Sign In" → 在浏览器中完成 GitHub 登录',
+                    zh: '① 打开 VS Code → 按 Ctrl+Shift+P → 输入 「GitHub Copilot: Sign In」 → 在浏览器中完成 GitHub 登录',
                   })}
                 </Text>
                 <Text style={styles.tokenGuideStep}>
                   {t({
                     en: '② After login, press Ctrl+Shift+P → "Developer: Open Runtime Status" → Find "GitHub Copilot" section → Copy the token value',
-                    zh: '② 登录成功后，按 Ctrl+Shift+P → 搜索 "Developer: Open Runtime Status" → 找到 "GitHub Copilot" 部分 → 复制 token 值',
+                    zh: '② 登录成功后，按 Ctrl+Shift+P → 搜索 「Developer: Open Runtime Status」 → 找到 「GitHub Copilot」 部分 → 复制 token 值',
                   })}
                 </Text>
                 <Text style={styles.tokenGuideStep}>
@@ -392,7 +392,7 @@ export function ApiKeysScreen() {
                 <Text style={styles.tokenGuideStep}>
                   {t({
                     en: '② Press F12 → Application tab → Cookies → Find "__Secure-next-auth.session-token" → Copy the value',
-                    zh: '② 按 F12 → Application 标签 → Cookies → 找到 "__Secure-next-auth.session-token" → 复制值',
+                    zh: '② 按 F12 → Application 标签 → Cookies → 找到 「__Secure-next-auth.session-token」 → 复制值',
                   })}
                 </Text>
                 <Text style={styles.tokenGuideStep}>
@@ -546,11 +546,11 @@ export function ApiKeysScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>{t({ en: 'AI Provider Management', zh: 'AI 厂商管理' })}</Text>
+        <Text style={styles.title}>{t({ en: 'AI Provider Management', zh: 'AI 账号与密钥' })}</Text>
         <Text style={styles.desc}>
           {t({
             en: 'Configure API providers and subscription relays here. The default provider applies to all agents; override per-agent in Agent Permissions.',
-            zh: '在这里统一配置 AI 厂商与订阅中继。默认厂商适用于所有 Agent；可在 Agent 权限中为不同 Agent 单独覆盖。',
+            zh: '在这里统一配置 AI 账号、密钥和订阅。默认厂商适用于所有 Agent；可在 Agent 权限中为不同 Agent 单独覆盖。',
           })}
         </Text>
 

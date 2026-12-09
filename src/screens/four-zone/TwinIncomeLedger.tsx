@@ -165,7 +165,7 @@ export function TwinIncomeLedger({ agentRef, agentAccountId }: { agentRef: strin
         </View>
       ) : null}
       {summary.withdrawalFlow === 'v1' && agentRef ? (
-        <TwinWithdrawPanel agentRef={agentRef} balances={summary.balances} incomeKey={['four-zone', 'agent-income', agentRef]} />
+        <TwinWithdrawPanel agentRef={agentRef} balances={summary.balances} incomeKey={['four-zone', 'agent-income', agentRef]} webUrl={webUrl} />
       ) : webUrl ? (
         <TouchableOpacity onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" style={styles.link} testID="twin-income-withdraw-web">
           <Text style={styles.linkText}>{t(INCOME_WITHDRAW_ON_WEB_WORDS)}</Text>

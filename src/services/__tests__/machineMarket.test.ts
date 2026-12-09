@@ -446,7 +446,9 @@ describe('the chat card (meta machine_compare)', () => {
     const chat = read('screens/agent/AgentChatScreen.tsx');
     expect(chat.match(/handleMachineCompareMeta\(meta\);/g)).toHaveLength(2);
     expect(chat).toContain('const card = readMachineCompareMeta(meta);');
-    expect(chat).toMatch(/\{MACHINE_MARKET_MOBILE_ENABLED && item\.machineCompare \? \(/);
+    // O-33: the cards under a message are drawn in chat/MessageCards.tsx, which the chat list renders.
+    expect(chat).toContain('<MessageCards');
+    expect(read('screens/agent/chat/MessageCards.tsx')).toMatch(/\{MACHINE_MARKET_MOBILE_ENABLED && item\.machineCompare \? \(/);
     const component = read('components/agent/MachineCompareCard.tsx');
     expect(component).not.toMatch(/Linking|fetch\(|apiFetch/);
     expect(component).toContain("openMachineOfferWithNotice(t, null, row.offerRef, 'chat')");

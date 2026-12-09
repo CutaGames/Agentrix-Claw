@@ -82,9 +82,8 @@ describe('mobile remote-execution surface', () => {
     expect(screen?.text).not.toMatch(/<TextInput\b/);
   });
 
-  it('AgentToolsScreen has no terminal tab', () => {
-    const screen = FILES.find((file) => file.rel === 'screens/agent/AgentToolsScreen.tsx');
-    expect(screen?.text).toBeDefined();
-    expect(screen?.text).not.toMatch(/TerminalTab|'terminal'/);
+  it('AgentToolsScreen (and its terminal tab) is deleted (O-26, 1.5.4)', () => {
+    expect(FILES.find((file) => file.rel === 'screens/agent/AgentToolsScreen.tsx')).toBeUndefined();
+    expect(FILES.filter((file) => /TerminalTab/.test(file.text)).map((file) => file.rel)).toEqual([]);
   });
 });

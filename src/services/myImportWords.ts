@@ -36,6 +36,17 @@ export const MY_IMPORT_PROMISES: readonly ImportCopy[] = [
 ];
 
 /**
+ * O-16 #6 (1.5.4): a file can be picked on the phone in the card above (MyImportPasteCard, memoryBringInFile.ts). The
+ * web page reads more kinds of file (each assistant's export format, rules files) and bigger ones, so it stays one tap
+ * away, with the same preview and ticks.
+ */
+export const MY_IMPORT_FILE_ON_WEB: ImportCopy = {
+  zh: '手机上认不出的文件（比如 ChatGPT、Claude 导出的格式，规则文件，或太大的文件）可以到网页上选：网页认得更全，一样先看预览、勾选，确认后才写入。',
+  en: 'Files the phone cannot read (such as ChatGPT or Claude export formats, rules files, or very big files) can be picked on the web: it reads more kinds, and still shows the preview and ticks and writes only after you confirm.',
+};
+export const MY_IMPORT_FILE_WEB_BUTTON: ImportCopy = { zh: '到网页上选文件带入', en: 'Bring in a file on the web' };
+
+/**
  * fix7 F-13: with the memory center's 「带进来的」 on the phone (EXPO_PUBLIC_MEMORY_BROUGHT_IN=1), one item can be deleted
  * right there, so the last promise says so; without it, as before.
  */
