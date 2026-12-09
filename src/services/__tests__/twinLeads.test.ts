@@ -150,7 +150,7 @@ describe('answering a contact', () => {
     expect(twinLeadDecisionCopy({ kind: 'done' }, 'accept')).toEqual({ tone: 'ok', text: { zh: '已接受。用这条联系方式回复对方就行。', en: 'Accepted. Reply to them through this contact.' } });
     expect(twinLeadDecisionCopy({ kind: 'done' }, 'reject').text.zh).toBe('已标为不接受。');
     expect(twinLeadDecisionCopy({ kind: 'stale', reason: 'already_answered' }, 'accept')).toMatchObject({ tone: 'problem' });
-    expect(twinLeadDecisionCopy({ kind: 'failed', reason: 'network', retryable: true }, 'accept').text.zh).toContain('网络不通');
+    expect(twinLeadDecisionCopy({ kind: 'failed', reason: 'network', retryable: true }, 'accept').text.zh).toContain('连不上服务器');
   });
 });
 

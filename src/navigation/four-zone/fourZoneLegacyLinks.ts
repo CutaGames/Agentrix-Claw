@@ -64,6 +64,19 @@ export const FOUR_ZONE_RETIRED_LEGACY_PATHS: readonly string[] = [
   // 空投, NFT 铸造
   'airdrop',
   'home/nft-mint',
+  // O-27 (1.5.4): the agent-first tabs (Agent / Actions / Creation) and the old root onboarding routes
+  // (InvitationGate, Onboarding) are gone with their navigators.
+  'agents',
+  'agents/*',
+  'actions',
+  'actions/*',
+  'creation',
+  'creation/*',
+  'agent/companion',
+  'destination-error',
+  'invitation-gate',
+  'onboarding',
+  'onboarding/*',
 ];
 
 /**

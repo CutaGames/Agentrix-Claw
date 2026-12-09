@@ -32,6 +32,7 @@ import {
   LOGIN_LEGAL_URLS,
   emailCodeOffered,
   frozenSignInText,
+  googleLastWhenUnreachable,
   isLoginCode,
   isLoginEmail,
   loginLayout,
@@ -42,6 +43,8 @@ import {
 } from '../../services/loginOptions';
 import { readAuthProviders } from '../../services/authProviders';
 import { onReconnect } from '../../services/connectivity';
+import { GOOGLE_UNREACHABLE_SIGN_IN_LINE, GOOGLE_UNREACHABLE_SIGN_IN_LINE_NO_CODE } from '../../services/googleReachability';
+import { useGoogleReachability } from '../../hooks/useGoogleReachability';
 import type { AuthProvidersResponseV1 } from '../../../shared/types/auth-providers';
 import type { AuthStackParamList } from '../../navigation/types';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
@@ -83,6 +86,7 @@ export function LoginScreen() {
   // Preview builds only (EXPO_PUBLIC_STAGING_SWITCH=1): a long press on the logo opens 「连接 staging」 before any
   // sign-in, so a tester never has to go through production to reach it (C-14 F-1).
   const [stagingSwitchOpen, setStagingSwitchOpen] = useState(false);
+  const googleReach = useGoogleReachability();
 
   useEffect(() => {
     let alive = true;
@@ -109,7 +113,10 @@ export function LoginScreen() {
 
   const layout = loginLayout(providers.kind === 'ready' ? providers.value : null, Platform.OS);
   // The first main button is solid; with no main method the first usable 更多方式 one is promoted (T7 r1).
-  const shown = loginScreenLayout(layout);
+  // m154 fix 3: on a network that cannot reach Google (mainland China), Google goes last and says why.
+  const googleUnreachable = googleReach === 'unreachable';
+  const shown = googleLastWhenUnreachable(loginScreenLayout(layout), googleUnreachable);
+  const googleNote = googleUnreachable ? (emailCodeOffered(layout) ? GOOGLE_UNREACHABLE_SIGN_IN_LINE : GOOGLE_UNREACHABLE_SIGN_IN_LINE_NO_CODE) : null;
   // Nothing at all to show as a main button: open 更多方式.
   const moreOpen = showMore || (providers.kind === 'ready' && shown.openMore);
 
@@ -171,7 +178,9 @@ export function LoginScreen() {
         setCooldown(EMAIL_CODE_RESEND_SECONDS);
       },
       { en: 'Code not sent', zh: '验证码没有发出' },
-      { en: 'Please try again later, or use Google or Apple.', zh: '请稍后重试，或者用 Google、Apple 登录。' },
+      googleUnreachable
+        ? { en: 'Please try again later.', zh: '请稍后重试。' }
+        : { en: 'Please try again later, or use Google or Apple.', zh: '请稍后重试，或者用 Google、Apple 登录。' },
     );
   };
 
@@ -281,7 +290,18 @@ export function LoginScreen() {
           <Text style={styles.sub}>{t({ en: 'New here? Your account is created as you sign in.', zh: '第一次用会直接帮你建好账号。' })}</Text>
           {/* Buttons only once the server has answered (or the read timed out), so they do not swap under a finger. */}
           {providers.kind === 'loading' ? <ActivityIndicator style={styles.providersLoading} testID="login-providers-loading" /> : null}
-          {providers.kind === 'ready' ? shown.main.map((method, index) => methodButton(method, index === 0 ? 'solid' : 'outline')) : null}
+          {providers.kind === 'ready'
+            ? shown.main.map((method, index) => (
+                <React.Fragment key={method.id}>
+                  {methodButton(method, index === 0 ? 'solid' : 'outline')}
+                  {method.id === 'google' && googleNote ? (
+                    <Text style={styles.googleNote} testID="login-google-unreachable">
+                      {t(googleNote)}
+                    </Text>
+                  ) : null}
+                </React.Fragment>
+              ))
+            : null}
           {providers.kind === 'ready' && shown.more.length > 0 ? (
             <TouchableOpacity
               style={styles.moreToggle}
@@ -503,6 +523,7 @@ const makeStyles = (c: Palette) =>
     markText: { color: c.textPrimary, fontSize: 14, fontWeight: '800' },
     spinner: { marginLeft: 8 },
     providersLoading: { minHeight: 54 },
+    googleNote: { color: c.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: -4 },
     moreToggle: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
     moreToggleText: { color: c.accent, fontSize: 14, fontWeight: '700' },
     moreList: { borderRadius: 14, borderWidth: 1, borderColor: c.border, backgroundColor: c.bgCard, paddingVertical: 4 },

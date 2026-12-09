@@ -141,7 +141,9 @@ export function ClawSkillDetailScreen() {
     } catch {
       // Fallback to native share
       Share.share({
-        message: `Check out "${skill.displayName || skill.name}" on Agentrix Claw!\nhttps://agentrix.top/skill/${skillId}`,
+        message: language === 'zh'
+          ? `来看看 Agentrix 上的「${skill.displayName || skill.name}」！\nhttps://agentrix.top/skill/${skillId}`
+          : `Check out "${skill.displayName || skill.name}" on Agentrix!\nhttps://agentrix.top/skill/${skillId}`,
       });
     }
   }, [skill, skillId, activeInstance, language, navigation]);
@@ -234,48 +236,53 @@ export function ClawSkillDetailScreen() {
     const shareCardParams = buildSkillShareCardParams(skill, skillId, language, activeInstance?.id);
     
     // Show share options: Social post, Native share, and Poster
+    const zh = language === 'zh';
     Alert.alert(
-      '🔗 Share & Promote',
-      `Share "${skillDisplayName}" to earn commission!`,
+      zh ? '🔗 分享推广' : '🔗 Share & Promote',
+      zh ? `分享「${skillDisplayName}」，有人通过你的链接购买就能拿到分成。` : `Share "${skillDisplayName}" to earn commission!`,
       [
         {
-          text: '📱 Share via Apps',
+          text: zh ? '📱 用其他应用分享' : '📱 Share via Apps',
           onPress: async () => {
             await Share.share({
-              message: `🔥 Check out "${skillDisplayName}" on Agentrix Claw!\n\nDownload Agentrix: https://agentrix.top/download\n\nSkill link: ${shareUrl}`,
+              message: zh
+                ? `🔥 来看看 Agentrix 上的「${skillDisplayName}」！\n\n下载 Agentrix：https://agentrix.top/download\n\n技能链接：${shareUrl}`
+                : `🔥 Check out "${skillDisplayName}" on Agentrix!\n\nDownload Agentrix: https://agentrix.top/download\n\nSkill link: ${shareUrl}`,
               url: shareUrl,
               title: skillDisplayName,
             });
           },
         },
         {
-          text: '🖼️ Share Poster',
+          text: zh ? '🖼️ 分享海报' : '🖼️ Share Poster',
           onPress: () => {
             try {
               navigation.navigate('ShareCard', shareCardParams);
             } catch {
               Share.share({
-                message: `🔥 "${skillDisplayName}" on Agentrix Claw\n\nDownload: https://agentrix.top/download\n${shareUrl}`,
+                message: zh
+                  ? `🔥 Agentrix 上的「${skillDisplayName}」\n\n下载：https://agentrix.top/download\n${shareUrl}`
+                  : `🔥 "${skillDisplayName}" on Agentrix\n\nDownload: https://agentrix.top/download\n${shareUrl}`,
               });
             }
           },
         },
         {
-          text: '📋 Copy Link',
+          text: zh ? '📋 复制链接' : '📋 Copy Link',
           onPress: async () => {
             try {
               const Clipboard = require('expo-clipboard');
               await Clipboard.setStringAsync(shareUrl);
-              Alert.alert('Copied!', 'Share link copied to clipboard');
+              Alert.alert(zh ? '已复制' : 'Copied!', zh ? '分享链接已复制。' : 'Share link copied to clipboard');
             } catch {
-              Alert.alert('Share Link', shareUrl);
+              Alert.alert(zh ? '分享链接' : 'Share Link', shareUrl);
             }
           },
         },
-        { text: 'Cancel', style: 'cancel' },
+        { text: zh ? '取消' : 'Cancel', style: 'cancel' },
       ]
     );
-  }, [skill, skillId, activeInstance, navigation]);
+  }, [skill, skillId, activeInstance, navigation, language]);
 
   // ── Loading / Error states ──
 
@@ -400,10 +407,10 @@ export function ClawSkillDetailScreen() {
         {/* ── Reviews ── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            💬 Reviews ({reviewsData?.total ?? reviews.length ?? 0})
+            💬 {language === 'zh' ? '评价' : 'Reviews'} ({reviewsData?.total ?? reviews.length ?? 0})
           </Text>
           {reviews.length === 0 ? (
-            <Text style={styles.emptyReviews}>No reviews yet. Be the first!</Text>
+            <Text style={styles.emptyReviews}>{language === 'zh' ? '还没有评价。' : 'No reviews yet.'}</Text>
           ) : (
             reviews.slice(0, 3).map((review) => (
               <View key={review.id} style={styles.reviewCard}>
@@ -416,28 +423,7 @@ export function ClawSkillDetailScreen() {
               </View>
             ))
           )}
-          <View style={styles.reviewActions}>
-            {reviews.length > 0 && (
-              <TouchableOpacity
-                style={styles.reviewActionBtn}
-                onPress={() => {
-                  try { navigation.navigate('Reviews' as any, { skillId }); }
-                  catch {}
-                }}
-              >
-                <Text style={styles.reviewActionText}>View All</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={[styles.reviewActionBtn, styles.reviewActionBtnPrimary]}
-              onPress={() => {
-                try { navigation.navigate('WriteReview' as any, { skillId }); }
-                catch { Alert.alert('Coming Soon', 'Review submission will be available soon.'); }
-              }}
-            >
-              <Text style={[styles.reviewActionText, styles.reviewActionTextPrimary]}>Write Review</Text>
-            </TouchableOpacity>
-          </View>
+          {/* O-34: 「View All」 and 「Write Review」 opened Reviews / WriteReview, which no navigator registers; removed. */}
         </View>
 
         {/* ── Commission Hint ── */}

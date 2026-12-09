@@ -517,7 +517,7 @@ export const WalletConnectScreen: React.FC<{ navigation?: any; route?: { params?
             </Text>
 
             <View style={styles.stepsContainer}>
-              <Text style={styles.stepItem}>{t({ en: `1. Tap "Install" below to get ${selectedWallet.name}`, zh: `1. 点击下方"安装"获取 ${selectedWallet.name}` })}</Text>
+              <Text style={styles.stepItem}>{t({ en: `1. Tap "Install" below to get ${selectedWallet.name}`, zh: `1. 点击下方「安装」获取 ${selectedWallet.name}` })}</Text>
               <Text style={styles.stepItem}>{tr('2. Create or import your wallet', '2. 创建或导入你的钱包')}</Text>
               <Text style={styles.stepItem}>{tr('3. Come back here and tap "I\'ve Installed It"', '3. 返回此页并点击"我已安装完成"')}</Text>
             </View>

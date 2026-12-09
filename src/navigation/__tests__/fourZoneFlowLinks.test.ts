@@ -76,7 +76,8 @@ describe('four-zone Maestro flows match where the App sends each zone link (DESK
   });
 
   it('91 still checks both notices with tabs that are not built, and opens 留言 and 带入与备份 by their links', () => {
-    expect(links).toContainEqual({ link: 'agentrix://twin/bookings', expects: 'zone-unavailable-screen' });
+    // O-24 (1.5.4) built twin/bookings (收到的预约), so the notice is checked with twin/services.
+    expect(links).toContainEqual({ link: 'agentrix://twin/services', expects: 'zone-unavailable-screen' });
     expect(links).toContainEqual({ link: 'agentrix://my/trust', expects: 'zone-unavailable-open-web' });
     expect(links).toContainEqual({ link: 'agentrix://twin/visitors', expects: 'twin-leads' });
     expect(links).toContainEqual({ link: 'agentrix://my/import', expects: 'my-import-screen' });

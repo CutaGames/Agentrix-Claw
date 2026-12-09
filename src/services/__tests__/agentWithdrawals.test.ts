@@ -75,6 +75,33 @@ describe('agentWithdrawals', () => {
     for (const code of ['insufficient', 'not_ready', 'not_cancellable', 'closed', 'other'] as const) expect(withdrawalRefusedWords(code).zh.length).toBeGreaterThan(0);
   });
 
+  it('O-16 negative: someone else’s Agent is 404 to read, to withdraw and to cancel; a refusal is one request, never repeated', async () => {
+    const OTHER = 'AGT-00000000';
+    const t = transport({ status: 404, body: {} }, { status: 404, body: {} }, { status: 404, body: {} }, { status: 409, body: { code: 'AGENT_INCOME_INSUFFICIENT' } });
+    const req = { amountMinor: '2000', currency: 'USD' as const, idempotencyKey: 'withdraw-000000000002' };
+    expect(await readWithdrawals(OTHER, input(t))).toMatchObject({ kind: 'refused', code: 'closed', status: 404 });
+    expect(await submitWithdrawal(OTHER, req, input(t))).toMatchObject({ kind: 'refused', code: 'closed', status: 404 });
+    expect(await cancelWithdrawal(OTHER, REF, input(t))).toMatchObject({ kind: 'refused', code: 'closed', status: 404 });
+    expect(t.calls).toHaveLength(3);
+    expect(await submitWithdrawal(AGENT, req, input(t))).toMatchObject({ kind: 'refused', code: 'insufficient' });
+    // Exactly one request per call: a refusal is shown as is and never sent again by the client.
+    expect(t.calls).toHaveLength(4);
+    // The request carries no balance or fee the phone worked out: amount, currency and key only.
+    expect(Object.keys(t.calls[3].body as object).sort()).toEqual(['amountMinor', 'currency', 'idempotencyKey']);
+  });
+
+  it('O-16: the panel takes the amount ceiling from the server balance, marks test mode, and offers the web when not ready', () => {
+    const panel = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinWithdrawPanel.tsx'), 'utf8');
+    expect(panel).toContain('withdrawalAmountProblem(minor, balance.availableMinor)');
+    expect(panel).toContain("balance.environment === 'test' ? (");
+    expect(panel).toContain("setNotReady(result.code === 'not_ready');");
+    expect(panel).toContain('{notReady && webUrl ? (');
+    // Only the owner's tap sends: submitWithdrawal is called in one place, from confirm.
+    expect(panel.match(/submitWithdrawal\(/g)).toHaveLength(1);
+    const ledger = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'four-zone', 'TwinIncomeLedger.tsx'), 'utf8');
+    expect(ledger).toContain('webUrl={webUrl} />');
+  });
+
   it('sends nothing without a token, for an account UUID instead of the external id, or for a malformed withdrawal ref', async () => {
     const t = transport();
     expect(await submitWithdrawal(AGENT, { amountMinor: '2000', currency: 'USD', idempotencyKey: 'withdraw-000000000001' }, { baseUrl: BASE, token: '', transport: t })).toMatchObject({ kind: 'refused' });

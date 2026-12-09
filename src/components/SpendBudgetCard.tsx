@@ -33,7 +33,8 @@ import { STEP_UP_REASONS_V0 } from '../services/stepUp';
 type Copy = { zh: string; en: string };
 
 const COPY = {
-  title: { zh: '花费预算', en: 'Spending budget' },
+  // O-17: the one 花钱上限, named the same on every page that mentions it.
+  title: { zh: '花钱上限', en: 'Spending limit' },
   intro: {
     zh: 'Agent 每次花钱都先对照这里的上限。改小立即生效；改大要再确认一次是你本人。',
     en: 'Every payment your Agent makes is checked against these limits. Lowering takes effect at once; raising asks you to confirm it is you.',

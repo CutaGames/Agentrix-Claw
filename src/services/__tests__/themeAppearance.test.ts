@@ -187,15 +187,12 @@ describe('values stored by 1.3.0 without a sync record (E83, I-050)', () => {
 });
 
 describe('theme store', () => {
-  it('shipped builds (four-zone off) keep the legacy palettes and behaviour', () => {
+  it('O-27 (1.5.4): a build that still says EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=0 gets the token theme too (no legacy palette)', () => {
     const colors = loadColors(false);
-    expect(colors.isTokenThemed()).toBe(false);
-    expect(colors.getPalette('dark')).toBe(colors.darkColors);
+    expect(colors.isTokenThemed()).toBe(true);
     colors.setThemeMode('light');
-    expect(colors.colors.bgPrimary).toBe(colors.lightColors.bgPrimary);
-    expect(colors.getThemeKey()).toBe('light');
-    colors.setAppearance({ mode: 'system', accent: 'ink' });
-    expect(colors.getThemeMode()).toBe('light');
+    expect(colors.getThemeKey()).toBe(`light:${colors.getAppearance().accent}`);
+    expect(colors.colors.bgPrimary).toBe(resolvePalette('light', colors.getAppearance().accent).bg);
   });
 
   it('four-zone builds resolve system / light / dark × accent and notify subscribers', () => {

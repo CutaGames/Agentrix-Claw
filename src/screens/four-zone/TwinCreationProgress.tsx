@@ -38,7 +38,7 @@ const STEP_TITLE: Record<TwinCreationStepId, Copy> = {
 
 /** Same wording as the Web flow (`LOCK_COPY`). */
 const LOCK_TEXT: Record<TwinCreationLockReason, Copy> = {
-  needs_profile: { zh: '先完成第 1 步"开始创建"。', en: 'Finish step 1, Start, first.' },
+  needs_profile: { zh: '先完成第 1 步「开始创建」。', en: 'Finish step 1, Start, first.' },
   needs_source: { zh: '先带入至少一份资料。', en: 'Bring in at least one item first.' },
   needs_interview: { zh: '先答完 5 道核心题。', en: 'Answer the five core questions first.' },
   needs_private_ready: { zh: '私密分身就绪后才能做这一步。', en: 'This opens once the private twin is ready.' },
@@ -166,7 +166,7 @@ export function TwinCreationProgress({ agentAccountId }: { agentAccountId: strin
         ) : null}
         {view.partial ? (
           <Text style={styles.muted} testID="twin-creation-partial">
-            {t({ en: 'Part of the progress could not be read; some steps may show as waiting.', zh: '有一部分进度暂时读不到，个别步骤可能显示为"等前一步"。' })}
+            {t({ en: 'Part of the progress could not be read; some steps may show as waiting.', zh: '有一部分进度暂时读不到，个别步骤可能显示为「等前一步」。' })}
           </Text>
         ) : null}
         {url ? (
@@ -196,7 +196,7 @@ export function TwinCreationProgress({ agentAccountId }: { agentAccountId: strin
       {stepList}
       {view.partial ? (
         <Text style={styles.muted} testID="twin-creation-partial">
-          {t({ en: 'Part of the progress could not be read; some steps may show as waiting.', zh: '有一部分进度暂时读不到，个别步骤可能显示为"等前一步"。' })}
+          {t({ en: 'Part of the progress could not be read; some steps may show as waiting.', zh: '有一部分进度暂时读不到，个别步骤可能显示为「等前一步」。' })}
         </Text>
       ) : null}
       {url ? (

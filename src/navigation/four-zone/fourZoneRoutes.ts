@@ -1,6 +1,6 @@
 /**
  * fourZoneRoutes — where each catalog zone + tab lands in the M1 four-zone
- * navigator (flag `mobile.four_zone_ia`).
+ * navigator (the only navigator since 1.5.4, O-27).
  *
  * Pure data and functions only (no React Native import) so it stays inside
  * the root jest range. The navigator (`FourZoneTabNavigator.tsx`) registers
@@ -48,7 +48,7 @@ export const FOUR_ZONE_TAB_BACK_BEHAVIOR = 'history' as const;
 export const FOUR_ZONE_STACK_SCREENS: Readonly<Record<FourZoneTabRoute, readonly string[]>> = {
   Companion: ['CompanionHome'],
   Matters: ['MattersHome', 'MattersDesktop', 'MattersSchedule'],
-  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads'],
+  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads', 'TwinBookings'],
   // `My` reuses MeStackNavigator; these are its existing route names.
   My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'MyWallet', 'SovereigntyControlPlane', 'Subscribe', 'Settings', 'MyImport'],
 };
@@ -80,7 +80,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
     status: { tab: 'Twin', screen: 'TwinStatus' },
     // M-14: the contacts Visitors left (M-15); the twin_lead, twin_digest and share_reply pushes open it.
     visitors: { tab: 'Twin', screen: 'TwinLeads' },
-    bookings: 'unavailable',
+    // O-24: the bookings received, read only; confirming and declining open the web 预约 page. The booking_new push lands here.
+    bookings: { tab: 'Twin', screen: 'TwinBookings' },
     services: 'unavailable',
     review: 'unavailable',
     // T7: orders the twin took, read-only plus delivering a saved draft (I-036).

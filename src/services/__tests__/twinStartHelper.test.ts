@@ -30,6 +30,7 @@ describe('the 做一个你的分身 card', () => {
 
   it('goes by the same build switch as the publish page', () => {
     const publish = read('src/screens/four-zone/TwinEveryonePublishScreen.tsx');
-    expect(publish).toContain('export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;');
+    // O-16 (1.5.4): the form is on the phone in every four-zone build; the phone key only decides how step 4 is confirmed.
+    expect(publish).toContain('export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED;');
   });
 });

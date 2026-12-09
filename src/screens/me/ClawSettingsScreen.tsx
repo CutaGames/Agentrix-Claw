@@ -35,6 +35,7 @@ import {
 import { isAnalyticsOptedIn, setOptIn as setAnalyticsOptIn } from '../../services/analytics.service';
 import { appUpdateOffer, readAppVersion, type AppUpdateOfferV1 } from '../../services/appVersionCheck';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { PushStatusNotice } from '../../components/PushStatusNotice';
 
 export function ClawSettingsScreen() {
   const navigation = useNavigation();
@@ -189,7 +190,7 @@ export function ClawSettingsScreen() {
         t({ en: 'Allow floating ball over other apps', zh: '允许悬浮球显示在其他应用之上' }),
         t({
           en: 'Agentrix needs overlay permission so the floating ball stays visible on the home screen and above other apps. Tap OK to open the system setting.',
-          zh: '需要"显示在其他应用之上"权限，这样悬浮球才能在桌面和其他应用上显示。点确定打开系统设置授权。',
+          zh: '需要「显示在其他应用之上」权限，这样悬浮球才能在桌面和其他应用上显示。点确定打开系统设置授权。',
         }),
         [
           { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
@@ -330,13 +331,13 @@ export function ClawSettingsScreen() {
   // C-121 F1 item 7 (inventory 3.2 item 5): the local AI model and wearables are in neither the film nor L9. They stay,
   // folded under 高级 at the bottom (closed until tapped) instead of being the first group on the page.
   const advancedGroup = {
-    title: t({ en: 'Advanced: local AI model and wearables', zh: '高级：本地 AI 模型和可穿戴设备' }),
+    title: t({ en: 'Advanced: local AI model and wearables', zh: '高级：本机模型和可穿戴设备' }),
     advanced: true,
     items: [
         {
           id: 'local-ai',
           icon: '🧠',
-          label: t({ en: 'Local AI Model', zh: '本地 AI 模型' }),
+          label: t({ en: 'Local AI Model', zh: '本机模型' }),
           value: localAiStatus === 'ready'
             ? t({ en: 'Ready', zh: '已就绪' })
             : localAiStatus === 'downloading'
@@ -365,7 +366,7 @@ export function ClawSettingsScreen() {
       title: t({ en: 'Developer', zh: '开发者' }),
       technical: true,
       items: [
-        { id: 'api', icon: '🤖', label: t({ en: 'AI Providers & Subscriptions', zh: 'AI 厂商与订阅' }), value: '' },
+        { id: 'api', icon: '🤖', label: t({ en: 'AI Providers & Subscriptions', zh: 'AI 账号与密钥' }), value: '' },
         { id: 'logs', icon: '📋', label: t({ en: 'Debug Logs', zh: '调试日志' }), value: diagnosticsCount > 0 ? `${diagnosticsCount}` : '' },
       ],
     },
@@ -824,6 +825,7 @@ export function ClawSettingsScreen() {
               </TouchableOpacity>
             ))}
           </View>
+          {group.items.some((item) => item.id === 'notify') && notificationsEnabled ? <PushStatusNotice /> : null}
         </View>
       ))}
 

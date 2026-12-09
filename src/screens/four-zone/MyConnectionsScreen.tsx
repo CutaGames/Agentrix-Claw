@@ -1,6 +1,7 @@
 /**
  * MyConnectionsScreen — 我的 → 连接 on the phone (A9 / M1, EXPO_PUBLIC_COMPOSIO_CONNECT=1, composioConnect.ts). One row per
- * app the server allows (Gmail, Google Calendar, Notion, GitHub): connect opens Composio's own page in the in-app
+ * app the server allows (Gmail, Notion, GitHub; Google Calendar only while an older connection is live, O-18 — the
+ * calendar is connected through Connector Beta): connect opens Composio's own page in the in-app
  * browser; when the browser closes the server re-checks the connection. Disconnect asks first. No web hand-off.
  */
 import React from 'react';
@@ -11,13 +12,15 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import {
-  COMPOSIO_CONNECT_TOOLKITS_V0,
   type ComposioConnectionStatusV0,
   type ComposioConnectionViewV0,
   type ComposioToolkitV0,
 } from '../../../shared/types/composio-connect';
-import { COMPOSIO_CONNECT_FAILURE_COPY, COMPOSIO_TOOLKIT_COPY, ComposioConnectError, composioConnectionsIntroShown, composioListFailureWords } from '../../services/composioConnect';
+import { COMPOSIO_CONNECT_FAILURE_COPY, COMPOSIO_TOOLKIT_COPY, ComposioConnectError, composioConnectionsIntroShown, composioListFailureWords, composioToolkitNeedsGoogle, mobileComposioConnectOffered, mobileComposioRows, RETIRED_CALENDAR_LINE } from '../../services/composioConnect';
 import { mobileComposioConnectClient } from '../../services/composioConnectSession';
+import { MyCalendarConnectCard } from './MyCalendarConnectCard';
+import { GOOGLE_UNREACHABLE_AUTH_PAGE } from '../../services/googleReachability';
+import { useGoogleReachability } from '../../hooks/useGoogleReachability';
 
 export const connectionsQueryKey = ['four-zone', 'composio-connections'] as const;
 const failureOf = (error: unknown) => (error instanceof ComposioConnectError ? error.failure : 'unavailable');
@@ -57,6 +60,18 @@ export function MyConnectionsScreen() {
     onError,
     onSettled: refreshList,
   });
+  // m154 fix 3: Gmail's sign-in page is on Google; on a network that cannot reach Google, say so before opening it.
+  const googleReach = useGoogleReachability();
+  const startConnect = (toolkit: ComposioToolkitV0) => {
+    if (!composioToolkitNeedsGoogle(toolkit) || googleReach !== 'unreachable') {
+      connect.mutate(toolkit);
+      return;
+    }
+    Alert.alert(t(GOOGLE_UNREACHABLE_AUTH_PAGE.title), t(GOOGLE_UNREACHABLE_AUTH_PAGE.body), [
+      { text: t(GOOGLE_UNREACHABLE_AUTH_PAGE.cancel), style: 'cancel' },
+      { text: t(GOOGLE_UNREACHABLE_AUTH_PAGE.openAnyway), onPress: () => connect.mutate(toolkit) },
+    ]);
+  };
   const recheck = useMutation({ mutationFn: (connectionRef: string) => mobileComposioConnectClient().refresh(connectionRef), onError, onSettled: refreshList });
   const disconnect = useMutation({ mutationFn: (connectionRef: string) => mobileComposioConnectClient().disconnect(connectionRef), onError, onSettled: refreshList });
   const confirmDisconnect = (toolkit: ComposioToolkitV0, connectionRef: string) =>
@@ -77,6 +92,7 @@ export function MyConnectionsScreen() {
       testID="my-connections-screen"
     >
       <Text style={styles.title} accessibilityRole="header">{t({ en: 'Connected apps', zh: '连接的应用' })}</Text>
+      <MyCalendarConnectCard />
       {composioConnectionsIntroShown(failure, data?.configured) ? (
         <Text style={styles.muted} testID="my-connections-intro">
           {t({
@@ -95,17 +111,18 @@ export function MyConnectionsScreen() {
         <Text style={styles.muted}>{t({ en: 'Connecting apps is not set up on the server yet.', zh: '服务端还没配好应用连接。' })}</Text>
       ) : null}
       {data
-        ? COMPOSIO_CONNECT_TOOLKITS_V0.map((toolkit) => {
+        ? mobileComposioRows((toolkit) => latest.get(toolkit)?.status).map((toolkit) => {
             const item = latest.get(toolkit);
             const status = item?.status;
-            const canConnect = data.configured && data.available.includes(toolkit) && (!status || status === 'revoked' || status === 'failed' || status === 'needs_reconnect');
+            const canConnect = mobileComposioConnectOffered(toolkit) && data.configured && data.available.includes(toolkit) && (!status || status === 'revoked' || status === 'failed' || status === 'needs_reconnect');
             return (
               <View key={toolkit} style={styles.card} testID={`my-connection-${toolkit}`}>
                 <Text style={styles.cardTitle}>{t(COMPOSIO_TOOLKIT_COPY[toolkit])}</Text>
                 <Text style={status === 'active' ? styles.ok : styles.detail}>{status ? t(STATUS_COPY[status]) : t({ en: 'Not connected', zh: '没连接' })}</Text>
+                {mobileComposioConnectOffered(toolkit) ? null : <Text style={styles.detail}>{t(RETIRED_CALENDAR_LINE)}</Text>}
                 <View style={styles.actions}>
                   {canConnect ? (
-                    <TouchableOpacity style={styles.primary} disabled={busy} onPress={() => connect.mutate(toolkit)} accessibilityRole="button">
+                    <TouchableOpacity style={styles.primary} disabled={busy} onPress={() => startConnect(toolkit)} accessibilityRole="button">
                       <Text style={styles.primaryText}>{status === 'needs_reconnect' ? t({ en: 'Reconnect', zh: '重新连接' }) : t({ en: 'Connect', zh: '连接' })}</Text>
                     </TouchableOpacity>
                   ) : null}

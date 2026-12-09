@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { FOUR_ZONE_STACK_SCREENS, fourZoneTarget, resolveFourZoneNavigation } from '../four-zone/fourZoneRoutes';
 import { WEB_SERVED_PHONE_PAGE_TABS, WEB_SERVED_UNBUILT_TABS, getZoneWebUrl } from '../../services/webHandoff';
-import { MY_IMPORT_PROMISES, MY_IMPORT_STEPS } from '../../services/myImportWords';
+import { MY_IMPORT_FILE_ON_WEB, MY_IMPORT_FILE_WEB_BUTTON, MY_IMPORT_PROMISES, MY_IMPORT_STEPS } from '../../services/myImportWords';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -88,5 +88,18 @@ describe('the pages hand off to the web and write nothing', () => {
       expect(copy.zh.length).toBeGreaterThan(0);
       expect(copy.en.length).toBeGreaterThan(0);
     }
+  });
+});
+describe('O-16: bringing in a file', () => {
+  const importScreen = read('src/screens/four-zone/MyImportScreen.tsx');
+  it('files are picked on the web (no picker in this build); the page says so next to the web button', () => {
+    // Nothing on this page pretends to open a file picker. expo-document-picker is in the dependencies on purpose (E342, for the
+    // m154 debt3b file pick); until that lands, the page itself must not call it.
+    expect(importScreen).not.toMatch(/DocumentPicker|getDocumentAsync/);
+    expect(importScreen).toContain('{t(MY_IMPORT_FILE_ON_WEB)}');
+    expect(importScreen).toContain('{t(MY_IMPORT_FILE_WEB_BUTTON)}');
+    expect(importScreen.indexOf('testID="my-import-file-note"')).toBeLessThan(importScreen.indexOf('testID="my-import-web"'));
+    expect(MY_IMPORT_FILE_ON_WEB.zh).toContain('先看预览、勾选，确认后才写入');
+    expect(MY_IMPORT_FILE_WEB_BUTTON.zh).toBe('到网页上选文件带入');
   });
 });

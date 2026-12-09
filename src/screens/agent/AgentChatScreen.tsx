@@ -14,6 +14,9 @@ import { useAuthStore } from '../../stores/authStore';
 import { useOpenSignIn } from '../../components/SignInRequired';
 import { useSettingsStore, SUPPORTED_MODELS, type ModelOption, type LocalAiStatus } from '../../stores/settingsStore';
 import { modelDisplayLabel } from '../../utils/modelDisplayLabel';
+import { ON_DEVICE_MODEL_IDS, PLATFORM_DEFAULT_MODEL_LABEL, chatBarModelId, modelsWhenServerListEmpty, modelsWhileServerUnreachable, rememberServerModels } from '../../services/serverModelList';
+import { initialSearchQuery } from '../../services/webSearchHandoff';
+import { SearchConsentSheet } from '../../components/SearchConsentSheet';
 import { agentGreeting, agentTitleName } from '../../utils/agentDisplayName';
 import { streamProxyChatSSE, streamDirectClaude } from '../../services/realtime.service';
 import { findOwnCloudInstance, getInstanceStatus, hasOwnAgentAccount, sendAgentMessage, switchInstanceModel } from '../../services/openclaw.service';
@@ -105,15 +108,8 @@ async function runImpactHaptic(style: Haptics.ImpactFeedbackStyle) {
 
 type RouteT = RouteProp<AgentStackParamList, 'AgentChat'>;
 
-const LOCAL_ONLY_MODEL_IDS = new Set([
-  MobileLocalInferenceService.modelId,
-  'gemma-4-2b',
-  'gemma-4-4b',
-  'qwen3.5-omni-light', // placeholder for future official release or community 3B
-  'qwen2.5-omni-3b',
-  'gemma-nano-2b',
-  'gemma-nano-2b-local',
-]);
+// One on-device list with the pickers' kept copy (serverModelList.ts), so both agree on what runs on the phone.
+const LOCAL_ONLY_MODEL_IDS = new Set([MobileLocalInferenceService.modelId, ...ON_DEVICE_MODEL_IDS]);
 
 // ── Token budget estimation for local context management ──
 const LOCAL_CONTEXT_WINDOW = 4096;
@@ -198,7 +194,7 @@ function formatLocalTurnBlockedMessage({
     case 'projector-required':
       return t({
         en: `${modelLabel} is still text-only on this device. Image turns need the multimodal projector add-on, and Agentrix will block them instead of auto-switching to the cloud. Open Local AI Models and finish the full package download first.`,
-        zh: `当前设备上的 ${modelLabel} 仍是纯文本模式。要看图片，得先把这个模型的看图组件下载完整；在那之前带图片的消息不会发出，也不会自动改用云端。请先到“本地 AI 模型”页下载完整包。`,
+        zh: `当前设备上的 ${modelLabel} 仍是纯文本模式。要看图片，得先把这个模型的看图组件下载完整；在那之前带图片的消息不会发出，也不会自动改用云端。请先到「本机模型」页下载完整包。`,
       });
     case 'audio-input-unavailable':
       return t({
@@ -487,12 +483,14 @@ const InlineAudioPlayer = ({ uri }: { uri: string }) => {
 };
 
 // ─── Long-press context menu for messages ──────────────────────────────────
+// O-34: the send-to-computer item only copied to this phone's clipboard, the same as 复制 (the server has no
+// phone-to-computer clipboard), so it is gone; 复制 stays.
 const MessageContextMenu = ({
-  visible, onClose, message, onQuote, onExportNote, onDeepSearch, onCrossDevice, onCopy,
+  visible, onClose, message, onQuote, onExportNote, onDeepSearch, onCopy,
 }: {
   visible: boolean; onClose: () => void; message: Message | null;
   onQuote: () => void; onExportNote: () => void; onDeepSearch: () => void;
-  onCrossDevice: () => void; onCopy: () => void;
+  onCopy: () => void;
 }) => {
   const { t } = useI18n();
   if (!visible || !message) return null;
@@ -501,7 +499,6 @@ const MessageContextMenu = ({
     { icon: '💬', label: t({ en: 'Quote & Ask', zh: '引用追问' }), onPress: onQuote },
     { icon: '📝', label: t({ en: 'Save as Note', zh: '导出笔记' }), onPress: onExportNote },
     { icon: '🔍', label: t({ en: 'Deep Search', zh: '深度搜索' }), onPress: onDeepSearch },
-    { icon: '💻', label: t({ en: 'Send to Desktop', zh: '发到电脑' }), onPress: onCrossDevice },
   ];
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -633,6 +630,7 @@ const MessageBubble = React.memo(({
   const canSpeak = !isUser && !!bubbleText && !item.streaming && !item.error;
   const isThisMessageSpeaking = speakingMessageId === item.id;
   const [ctxVisible, setCtxVisible] = useState(false);
+  const [searchDraft, setSearchDraft] = useState<string | null>(null);
   const swipeableRef = useRef<Swipeable>(null);
 
   const handleCopy = useCallback(async () => {
@@ -854,19 +852,12 @@ const MessageBubble = React.memo(({
         onQuote={() => onQuoteMessage?.(item)}
         onExportNote={() => onExportNote?.(item)}
         onDeepSearch={() => {
-          const q = item.content?.slice(0, 200);
-          if (q) Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(q)}`).catch(() => {});
-        }}
-        onCrossDevice={async () => {
-          const text = getCopyableMessageText(item);
-          if (text) {
-            try {
-              await DeviceBridgingService.writeClipboard(text);
-              Alert.alert(t({ en: 'Sent', zh: '已发送' }), t({ en: 'Copied to shared clipboard for desktop pickup.', zh: '已复制到共享剪贴板，电脑端可接收。' }));
-            } catch {}
-          }
+          // O-34: nothing goes to a search engine until the person has seen the words and agreed (SearchConsentSheet).
+          const q = initialSearchQuery(getCopyableMessageText(item) || item.content);
+          if (q) setSearchDraft(q);
         }}
       />
+      {searchDraft !== null ? <SearchConsentSheet initialQuery={searchDraft} onClose={() => setSearchDraft(null)} /> : null}
     </TouchableOpacity>
   );
 
@@ -936,7 +927,10 @@ export function AgentChatScreen() {
   const [remoteClipboard, setRemoteClipboard] = useState<MobileDesktopClipboardSnapshot | null>(null);
 
   // Dynamic model list from backend (platform default + user's configured providers)
-  const [availableModels, setAvailableModels] = useState<ModelOption[]>(SUPPORTED_MODELS);
+  // Until the server answers: on-device models plus the server's last list kept on this phone (m154 fix 2).
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>(() => modelsWhileServerUnreachable(SUPPORTED_MODELS).models);
+  // Set when the server's list could not be read: says the list is the kept copy, or that cloud models need the server.
+  const [modelListLine, setModelListLine] = useState<{ zh: string; en: string } | null>(null);
   // The ACTUAL model this agent is running on (resolved by backend)
   const [resolvedModelLabel, setResolvedModelLabel] = useState<string | null>(null);
   // Per-agent preferred model (from agent account)
@@ -975,6 +969,17 @@ export function AgentChatScreen() {
   const effectiveModelId = isLocalModelSelected
     ? selectedModelId
     : (userPickedModelId || agentPreferredModel || activeInstance?.resolvedModel || selectedModelId);
+  // The bar under the title names the server's model for this Agent, not the phone's routing default (m154 fix 2).
+  const chatBarModelLabel = modelDisplayLabel(
+    resolvedModelLabel || chatBarModelId({
+      localModelSelected: isLocalModelSelected,
+      selectedModelId,
+      userPickedModelId,
+      agentPreferredModel,
+      instanceResolvedModel: activeInstance?.resolvedModel,
+    }),
+    [availableModels, SUPPORTED_MODELS],
+  ) || t(PLATFORM_DEFAULT_MODEL_LABEL);
 
   const sessionIdRef = useRef<string>(`session-${Date.now()}`);
   const storageKey = `chat_hist_${instanceId}`;
@@ -1181,7 +1186,7 @@ export function AgentChatScreen() {
     );
     (async () => {
       try {
-        const models = await apiFetch<Array<{ id: string; label: string; provider: string; providerId: string; costTier: string; positioning?: string; isDefault?: boolean; selectionId?: string }>>('/ai-providers/available-models');
+        const models = await apiFetch<Array<{ id: string; label: string; provider: string; providerId: string; costTier: string; billingType?: ModelOption['billingType']; positioning?: string; isDefault?: boolean; selectionId?: string }>>('/ai-providers/available-models');
         if (Array.isArray(models) && models.length > 0) {
           const cloudModels: ModelOption[] = models.map((m) => ({
             id: m.id,
@@ -1191,6 +1196,8 @@ export function AgentChatScreen() {
             availability: 'available' as const,
             costTier: m.costTier,
             selectionId: m.selectionId,
+            billingType: m.billingType || 'platform',
+            providerName: m.provider,
           }));
           // Always prepend local model if downloaded and ready
           if (localAiStatus === 'ready') {
@@ -1207,8 +1214,19 @@ export function AgentChatScreen() {
           } else {
             setAvailableModels(cloudModels);
           }
+          rememberServerModels(cloudModels);
+          setModelListLine(null);
+        } else if (Array.isArray(models)) {
+          // The server answered with no cloud model: on-device only, said so, not the kept copy (m154 fix review #3).
+          const empty = modelsWhenServerListEmpty(SUPPORTED_MODELS);
+          setAvailableModels(empty.models);
+          setModelListLine(empty.line);
         }
-      } catch {}
+      } catch {
+        const fallback = modelsWhileServerUnreachable(SUPPORTED_MODELS);
+        setAvailableModels(fallback.models);
+        setModelListLine(fallback.line);
+      }
       // Load per-agent preferred model from the bound agent account
       try {
         const agentAccountId = activeInstance?.metadata?.agentAccountId || activeInstance?.agentAccountId;
@@ -2177,7 +2195,7 @@ export function AgentChatScreen() {
           const blockedMessage = reason === 'projector-required'
             ? t({
                 en: 'This local model cannot see images yet — the vision add-on (≈986 MB) has not been downloaded. Open "Me → Local AI Model" to download it, or switch to Auto / Cloud mode.',
-                zh: '端侧模型暂时看不到图片：尚未下载视觉插件（约 986 MB）。请到「我的 → 本地 AI 模型」下载完整包，或切换到「自动 / 云端」模式。',
+                zh: '端侧模型暂时看不到图片：尚未下载视觉插件（约 986 MB）。请到「我的 → 本机模型」下载完整包，或切换到「自动 / 云端」模式。',
               })
             : reason === 'audio-format-unsupported'
             ? t({
@@ -2484,7 +2502,7 @@ export function AgentChatScreen() {
         finishAssistantWithError(
           t({
             en: 'Local inference did not finish. Please try again, or switch to Auto / Cloud mode. (Check Me → Local AI Model for a full on-device diagnostic.)',
-            zh: '端侧推理未能完成，请重试，或切换到「自动 / 云端」模式。（详情可在「我的 → 本地 AI 模型」查看端侧诊断日志。）',
+            zh: '端侧推理未能完成，请重试，或切换到「自动 / 云端」模式。（详情可在「我的 → 本机模型」查看端侧诊断日志。）',
           })
         );
         return;
@@ -3168,7 +3186,7 @@ export function AgentChatScreen() {
       >
         <Text style={{ color: isLocalModelSelected ? '#f59e0b' : colors.accent, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
           {isLocalModelSelected ? '📱 ' : '☁️ '}
-          {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
+          {chatBarModelLabel}
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: 11, marginLeft: 4 }}>{'▾'}</Text>
       </TouchableOpacity>
@@ -3773,7 +3791,7 @@ export function AgentChatScreen() {
                 style={styles.sheetModelBtn}
               >
                 <Text style={styles.sheetModelText} numberOfLines={1}>
-                  {modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])}
+                  {chatBarModelLabel}
                 </Text>
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>›</Text>
               </TouchableOpacity>
@@ -3790,13 +3808,7 @@ export function AgentChatScreen() {
               <Text style={styles.sheetActionText}>{'✨ '}{t({ en: 'New Conversation', zh: '新建对话' })}</Text>
             </TouchableOpacity>
 
-            {/* Agent management */}
-            <TouchableOpacity
-              style={[styles.sheetActionBtn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }]}
-              onPress={() => { setShowSettingsSheet(false); navigation.navigate('AgentConsole'); }}
-            >
-              <Text style={[styles.sheetActionText, { color: colors.textSecondary }]}>{'⚙️ '}{t({ en: 'Agent Management', zh: '智能体管理' })}</Text>
-            </TouchableOpacity>
+            {/* O-34: the agent-management button opened AgentConsole, which no navigator registers; it did nothing and is gone. */}
 
             {/* Voice diagnostics */}
             <TouchableOpacity
@@ -3814,7 +3826,7 @@ export function AgentChatScreen() {
         visible={showModelPicker}
         onClose={() => setShowModelPicker(false)}
         activeModelId={effectiveModelId}
-        subtitle={t({ en: 'Syncs this agent engine. Permissions override this selection.', zh: '会同步当前智能体引擎；若权限里设置了专属模型，则专属模型优先。' })}
+        subtitle={modelListLine ? t(modelListLine) : t({ en: 'Syncs this agent engine. Permissions override this selection.', zh: '会同步当前智能体引擎；若权限里设置了专属模型，则专属模型优先。' })}
         models={availableModels.map<ModelCatalogEntry>((m) => ({
           id: m.id,
           label: m.label,

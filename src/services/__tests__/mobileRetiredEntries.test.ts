@@ -109,8 +109,9 @@ describe('D22 retired betting entries — source guard', () => {
   it('scans a real source tree including App.tsx', () => {
     expect(FILES.length).toBeGreaterThan(100);
     expect(FILES.some((file) => file.rel === 'App.tsx')).toBe(true);
+    // O-26 (1.5.4): the retired screens and components are deleted; only lsm.api stays (aggregated market reads it).
     for (const mod of RETIRED_MODULES) {
-      expect(FILES.some((file) => moduleOf(file.rel) === mod)).toBe(true);
+      expect([mod, FILES.some((file) => moduleOf(file.rel) === mod)]).toEqual([mod, mod === 'src/services/lsm.api']);
     }
   });
 

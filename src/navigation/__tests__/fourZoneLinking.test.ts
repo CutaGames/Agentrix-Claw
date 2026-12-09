@@ -58,8 +58,9 @@ describe('fourZoneStateFromPath', () => {
   });
 
   it('an unbuilt tab opens the notice over Main', () => {
-    expect(fourZoneStateFromPath('/twin/bookings')).toEqual({
-      routes: [{ name: 'Main' }, { name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'bookings' } }],
+    // O-24 (1.5.4) built twin/bookings; twin/services is still not on the phone.
+    expect(fourZoneStateFromPath('/twin/services')).toEqual({
+      routes: [{ name: 'Main' }, { name: 'ZoneUnavailable', params: { zone: 'twin', tab: 'services' } }],
     });
   });
 
@@ -109,10 +110,10 @@ describe('push taps in four-zone mode', () => {
     });
   });
 
-  it('an unbuilt destination opens the notice', () => {
-    expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'booking_new', ref: 'b-1' }), { fourZone: true })).toEqual({
-      name: 'ZoneUnavailable',
-      params: { zone: 'twin', tab: 'bookings' },
+  it('O-24: 新预约 (booking_new) opens 收到的预约 on the phone', () => {
+    expect(resolveMobilePushNavigation(parseMobilePushData({ v: 'agentrix.push.v1', type: 'booking_new', ref: 'b-1' }), { fourZone: true })).toMatchObject({
+      name: 'Main',
+      params: { screen: 'Twin', params: { screen: 'TwinBookings', params: { tab: 'bookings' } } },
     });
   });
 
@@ -164,14 +165,14 @@ describe('push taps in four-zone mode', () => {
 describe('App.tsx wiring (source guard)', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'App.tsx'), 'utf8');
 
-  it('tries zone links first, behind the literal four-zone env flag (on unless the build says 0, O-05)', () => {
-    expect(app).toMatch(/const isFourZoneBuild = onUnlessSwitchedOff\(process\.env\.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA\);/);
+  it('every link goes through the four-zone resolver; no build switch picks another IA (O-27)', () => {
     // resolveFourZoneLinkState runs fourZoneStateFromPath first (fourZoneLegacyLinks.test.ts).
-    const fourZoneIdx = app.indexOf('resolveFourZoneLinkState(path, ');
-    const v7Idx = app.indexOf('isMobileV7RouteCandidate(path)');
-    expect(fourZoneIdx).toBeGreaterThan(-1);
-    expect(v7Idx).toBeGreaterThan(fourZoneIdx);
-    expect(app).toMatch(/fourZone: isFourZoneBuild/);
+    expect(app).toContain('const state = resolveFourZoneLinkState(path, ');
+    expect(app).not.toContain('EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA');
+    expect(app).not.toContain('EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA');
+    expect(app).not.toContain('isMobileV7RouteCandidate');
+    expect(app).not.toContain('isFourZoneBuild');
+    expect(app).toMatch(/fourZone: true,/);
   });
 });
 

@@ -7,8 +7,8 @@
 export type Connectivity = 'online' | 'offline';
 
 export const OFFLINE_TEXT: Readonly<{ zh: string; en: string }> = Object.freeze({
-  zh: '没有网络，连上后再试。',
-  en: "No connection. Try again once you're back online.",
+  zh: '连不上服务器，稍后再试。',
+  en: "Can't reach the server. Try again in a moment.",
 });
 
 export const PROBE_INTERVAL_MS = 10_000;

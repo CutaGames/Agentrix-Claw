@@ -206,6 +206,18 @@ export function NeedsYouSection(props: { onRequestsLayout?: (y: number) => void 
                     </TouchableOpacity>
                   </View>
                 ) : null}
+                {card.kind === 'booking_soon' || card.kind === 'deposit_unpaid' ? (
+                  // O-24: the booking opens 收到的预约 on the phone (read only); back comes to 需要你.
+                  <View style={styles.actions}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinBookings', params: { ref: card.id, back: TWIN_BACK_TO_NEEDS_YOU }, initial: false } })}
+                      testID={`needs-you-bookings-${card.id}`}
+                    >
+                      <Text style={styles.primary}>{lang === 'zh' ? '看预约' : 'Open bookings'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
                 {INTRODUCTIONS_ENABLED && (card.kind === 'b_no_reply' || card.kind === 'client_no_booking') ? (
                   // A5: the referral follow-ups open 转介, where the result is recorded.
                   <View style={styles.actions}>

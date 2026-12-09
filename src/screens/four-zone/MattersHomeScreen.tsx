@@ -1,5 +1,5 @@
 /**
- * MattersHomeScreen — 事项 zone root (flag `mobile.four_zone_ia`).
+ * MattersHomeScreen — 事项 zone root (four-zone, the only navigator).
  *
  * 待我处理 (M3-a; product doc 5.3 / 5.4): one list, soonest expiry first
  * (`mattersPending.ts`), built only from backend reads:
@@ -413,7 +413,7 @@ export function MattersHomeScreen() {
           />
         </View>
       ) : null}
-      <Text style={styles.section}>{t({ en: 'For you', zh: '待我处理' })}</Text>
+      <Text style={styles.section}>{t({ en: 'Needs you', zh: '需要你' })}</Text>
       {spendRef ? <SpendApprovalCard approvalRef={spendRef} testID="matters-spend-approval" /> : null}
       {orderRef ? (
         // T7 `order_update` push. An order the twin took opens 分身 → 收入与回执 on the phone;

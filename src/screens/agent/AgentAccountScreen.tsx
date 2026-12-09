@@ -748,7 +748,7 @@ export function AgentAccountScreen() {
   const handleGenerateApiKey = (agent: AgentAccount) => {
     Alert.alert(
       t({ en: 'Generate API Key', zh: '生成 API Key' }),
-      t({ en: `Generate a new API Key for "${agent.name}"?\n\nThis will invalidate any existing key.`, zh: `为"${agent.name}"生成新 API Key？\n\n这将使旧 Key 失效。` }),
+      t({ en: `Generate a new API Key for "${agent.name}"?\n\nThis will invalidate any existing key.`, zh: `为「${agent.name}」生成新 API Key？\n\n这将使旧 Key 失效。` }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
         {

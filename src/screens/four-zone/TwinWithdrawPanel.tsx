@@ -4,7 +4,7 @@
  * (已提交 → 处理中 → 已完成（测试）) → 撤回 while one has not finished. Test mode: nothing is paid out.
  */
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgentIncomeBalanceV0, AgentWithdrawalViewV0 } from '../../../shared/types/agent-income';
 import { minorToMajor } from '../../services/agentIncome';
@@ -25,7 +25,18 @@ import { useThemedStyles, type Palette } from '../../theme/useTheme';
 type Copy = { zh: string; en: string };
 type Step = { kind: 'edit' } | { kind: 'confirm'; minor: string; key: string };
 
-export function TwinWithdrawPanel({ agentRef, balances, incomeKey }: { agentRef: string; balances: AgentIncomeBalanceV0[]; incomeKey: readonly unknown[] }) {
+export function TwinWithdrawPanel({
+  agentRef,
+  balances,
+  incomeKey,
+  webUrl = null,
+}: {
+  agentRef: string;
+  balances: AgentIncomeBalanceV0[];
+  incomeKey: readonly unknown[];
+  /** O-16: the web income page, offered when the server says withdrawing is not ready yet (what is missing is set up there). */
+  webUrl?: string | null;
+}) {
   const { t, language } = useI18n();
   const styles = useThemedStyles(makeStyles);
   const queryClient = useQueryClient();
@@ -34,6 +45,7 @@ export function TwinWithdrawPanel({ agentRef, balances, incomeKey }: { agentRef:
   const [step, setStep] = useState<Step>({ kind: 'edit' });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Copy | null>(null);
+  const [notReady, setNotReady] = useState(false);
   const recordsKey = ['four-zone', 'agent-withdrawals', agentRef];
   const records = useQuery({
     queryKey: recordsKey,
@@ -66,6 +78,7 @@ export function TwinWithdrawPanel({ agentRef, balances, incomeKey }: { agentRef:
     if (!balance || step.kind !== 'confirm' || busy) return;
     setBusy(true);
     setNotice(null);
+    setNotReady(false);
     try {
       const result = await submitWithdrawal(agentRef, { amountMinor: step.minor, currency: balance.currency, idempotencyKey: step.key });
       if (result.kind === 'ok') {
@@ -76,7 +89,9 @@ export function TwinWithdrawPanel({ agentRef, balances, incomeKey }: { agentRef:
         // The same key on the next tap: a retry, never a second withdrawal.
         setNotice({ zh: '没有提交成功，可以再点一次确认。', en: 'It did not go through; confirm again to retry.' });
       } else {
+        // Refused: said as the server said it; nothing is sent again on its own.
         setNotice(withdrawalRefusedWords(result.code));
+        setNotReady(result.code === 'not_ready');
         setStep({ kind: 'edit' });
       }
     } finally {
@@ -140,6 +155,11 @@ export function TwinWithdrawPanel({ agentRef, balances, incomeKey }: { agentRef:
       )}
       {busy ? <ActivityIndicator /> : null}
       {notice ? <Text style={styles.notice} accessibilityLiveRegion="polite" testID="twin-withdraw-notice">{t(notice)}</Text> : null}
+      {notReady && webUrl ? (
+        <TouchableOpacity style={styles.secondary} onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" testID="twin-withdraw-not-ready-web">
+          <Text style={styles.secondaryText}>{t({ en: 'See what is missing on the web', zh: '到网页上看还缺什么' })}</Text>
+        </TouchableOpacity>
+      ) : null}
       {items.length > 0 ? (
         <View style={styles.records} testID="twin-withdraw-records">
           <Text style={styles.label}>{t({ en: 'Withdrawals', zh: '提现记录' })}</Text>

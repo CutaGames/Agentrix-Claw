@@ -31,9 +31,11 @@ describe('权限与急停 lets back through on iOS', () => {
     expect(screen).toContain("refetchOnMount: 'always',");
   });
 
-  it('the page does not open itself again; its only navigation is the line to the emergency stop in 分身', () => {
+  it('the page does not open itself again; it goes only to the emergency stop in 分身 and (O-17) to 钱包与预算', () => {
     expect(screen).not.toMatch(/navigation\.(push|replace)\(/);
-    expect(screen.match(/navigation\.navigate\(/g)).toHaveLength(1);
+    expect(screen.match(/navigation\.navigate\(/g)).toHaveLength(2);
     expect(screen).toContain('navigation.navigate(...permissionsStopTarget())');
+    expect(screen).toContain("navigation.navigate('MyWallet')");
+    expect(screen).not.toContain("navigate('SovereigntyControlPlane'");
   });
 });
