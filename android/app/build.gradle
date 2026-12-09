@@ -103,8 +103,8 @@ android {
         applicationId 'app.agentrix.claw'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 16
-        versionName "1.5.3"
+        versionCode 17
+        versionName "1.5.4"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -139,10 +139,29 @@ android {
         jniLibs {
             def enableLegacyPackaging = findProperty('expo.useLegacyPackaging') ?: 'false'
             useLegacyPackaging enableLegacyPackaging.toBoolean()
+            // O-30 (1.5.4): native libraries no phone loads. llama.rn (RNLlama.loadNative) tries
+            // hexagon_opencl -> dotprod_i8mm -> dotprod -> i8mm -> v8_2 -> v8 -> the generic rnllama_jni and
+            // catches each miss, so a left-out variant falls through to the next one:
+            //   - v8_2_i8mm is only picked with i8mm but no dotprod, which no shipped CPU has (i8mm is Armv8.6,
+            //     dotprod is required from Armv8.4);
+            //   - v8_2_dotprod_i8mm_hexagon_opencl only adds the Adreno GPU / Hexagon NPU back ends, and the app
+            //     keeps every Android model on the CPU (n_gpu_layers 0, llamaContextConfig.service.ts), so those
+            //     phones use the same CPU build as every other dotprod+i8mm phone.
+            // whisper.rn loads rnwhisper_v8fp16_va_2 or rnwhisper_v8 on arm64; the generic librnwhisper.so is
+            // only for other ABIs. src/services/__tests__/apkSlimO30.test.ts pins this list.
+            excludes += [
+                '**/librnllama_v8_2_i8mm.so',
+                '**/librnllama_jni_v8_2_i8mm.so',
+                '**/librnllama_v8_2_dotprod_i8mm_hexagon_opencl.so',
+                '**/librnllama_jni_v8_2_dotprod_i8mm_hexagon_opencl.so',
+                '**/librnwhisper.so',
+            ]
         }
     }
     androidResources {
-        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+        // O-30: the Hexagon NPU libraries llama.rn copies into assets/ggml-hexagon/ are only read by the
+        // hexagon_opencl build left out above (missing assets are logged and skipped in RNLlama.java).
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!libggml-htp-*.so'
     }
 }
 

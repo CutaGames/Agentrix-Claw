@@ -6,8 +6,13 @@
  *
  * Driven by the server switch (`DIGITAL_TWIN_EVERYONE_V1_ENABLED`): a 404 (older backend),
  * a 503 or `unavailable` all read as `absent`, and the screen keeps its old start card. Adding
- * to the twin, never-answer topics and publishing open the Web home (`/console/twin`); publishing
+ * to the twin, never-answer topics and publishing open the Web home; publishing
  * loosens access, so it stays on the Web (D16).
+ *
+ * O-09 (1.5.4): the Web home is the four-zone 分身 → 分身名片 page, `/agents/<the owner's home Agent>/twin`
+ * (TwinWorkspace shows the same TwinEveryoneHome there as the old `/console/twin`). The phone opens it through the
+ * shared zone link `/go/twin/card`: the web picks the owner's home Agent itself (or its Agent chooser when there are
+ * several and none is primary), so no Agent id from the phone goes into the address.
  */
 import type { HttpTransportV1 } from '../../shared/client';
 import { DIGITAL_TWIN_SCHEMA_VERSION } from '../../shared/types/digital-twin';
@@ -17,7 +22,7 @@ import { resolveTwinTransport, twinAuthHeaders, type TwinStatusTransportInput } 
 import { joinWebUrl } from './webHandoff';
 
 export const TWIN_EVERYONE_HOME_PATH = '/v1/me/twin';
-export const TWIN_EVERYONE_WEB_PATH = '/console/twin';
+export const TWIN_EVERYONE_WEB_PATH = '/go/twin/card';
 
 const SAFE_AGENT_ID = /^[0-9a-zA-Z_-]{8,80}$/;
 

@@ -96,7 +96,7 @@ describe('通知 page (M-18)', () => {
       expect(navigator).toMatch(new RegExp(`\\{${flag} \\? \\(\\n\\s+<TwinStack\\.Screen name="${screen}"`));
     }
     expect(page).toContain(
-      "} else if (row.opens && TWIN_PAGE_BUILT[row.opens.screen] && isMobileV6FeatureEnabled('mobile.four_zone_ia')) {\n" +
+      "} else if (row.opens && TWIN_PAGE_BUILT[row.opens.screen]) {\n" +
         '      // M-18: a plan, ask or find notice opens the page it is about, the same way.\n' +
         '      navigation.navigate(\n' +
         "        'Main',\n" +

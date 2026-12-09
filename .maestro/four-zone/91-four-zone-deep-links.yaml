@@ -5,7 +5,7 @@ appId: app.agentrix.claw
 # showed 外观 and the run left no screenshot or log, so it could not tell
 # "the link was ignored" from "the app reset". Each link below fails on its
 # own step; the first one also says where the app ended up.
-# Only for builds with EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=1. Run it explicitly:
+# Four-zone is the only navigator since 1.5.4 (O-27). Run it explicitly:
 #   maestro test .maestro/four-zone/91-four-zone-deep-links.yaml
 # The Maestro E2E build logs `[maestro-e2e] link received`,
 # `[maestro-e2e] link resolved to …` and `[maestro-e2e] route …` to logcat
@@ -56,8 +56,9 @@ appId: app.agentrix.claw
 - takeScreenshot: "91-link-appearance"
 - back
 # ── An unbuilt tab shows the honest notice (M1-j) ────────────
-# 预约 is not on the phone yet. (This used to be twin/visitors, which M-14 built as 留言 on 11-22; build 560, DESK-50.)
-- openLink: agentrix://twin/bookings
+# 服务与报价 is not on the phone yet. (This used to be twin/visitors, which M-14 built as 留言 on 11-22; build 560, DESK-50;
+# then twin/bookings, which O-24 built as 收到的预约 in 1.5.4.)
+- openLink: agentrix://twin/services
 - extendedWaitUntil:
     visible:
       id: "zone-unavailable-screen"

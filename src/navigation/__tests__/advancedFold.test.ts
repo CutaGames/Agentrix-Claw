@@ -23,14 +23,20 @@ describe('我的 → 设备', () => {
 
 describe('我的 → 设置', () => {
   const screen = read('src/screens/me/ClawSettingsScreen.tsx');
-  it('the local AI model and wearables are the last group, 高级, closed until tapped; the rows still open their pages', () => {
-    expect(screen).toContain("zh: '高级：本地 AI 模型和可穿戴设备'");
+  it('the local AI model is the last group, 高级, closed until tapped; the row still opens its page', () => {
+    expect(screen).toContain("zh: '高级：本机模型'");
     expect(screen).toContain('const [advancedOpen, setAdvancedOpen] = useState(false);');
     expect(screen).toMatch(/advancedGroup,\r?\n  \];/);
     expect(screen).not.toContain("title: t({ en: 'AI Engine', zh: 'AI 引擎' })");
     expect(screen).toContain('(group.advanced && !advancedOpen ? [] : group.items).map(');
     expect(screen).toContain('testID="settings-advanced-toggle"');
     expect(screen).toContain("navigation.navigate('LocalAiModel' as never);");
-    expect(screen).toContain("navigation.navigate('WearableHub' as never);");
+  });
+
+  it('O-22: watches have one entry (我的 → 设备 → 高级) and appearance one place (我的 → 外观)', () => {
+    expect(screen).not.toContain('WearableHub');
+    expect(screen).not.toContain("id: 'wearable-devices'");
+    expect(read('src/screens/four-zone/MyDevicesScreen.tsx')).toContain("navigation.navigate('WearableHub')");
+    expect(screen).toContain("navigation.navigate('Appearance' as never);");
   });
 });

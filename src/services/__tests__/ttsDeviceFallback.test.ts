@@ -123,10 +123,5 @@ describe('wiring', () => {
     expect(player).toContain('Speech.speak(item.fallbackText, {');
   });
 
-  it('the reply bubble keeps its highlight until the phone has finished reading', () => {
-    const bubble = read('src/components/companion/ConversationBubble.tsx');
-    expect(bubble).toMatch(
-      /if \(outcome === 'played' \|\| outcome === 'cached' \|\| outcome === 'device'\) \{\n\s+void getOnboardingTtsSpeaker\(\)\n\s+\.whenIdle\(\)/,
-    );
-  });
+  // O-26 (1.5.4): the companion reply bubble (ConversationBubble) is deleted with the companion ball layer.
 });

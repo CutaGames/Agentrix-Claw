@@ -79,7 +79,7 @@ export function ReferralDashboardScreen() {
           </TouchableOpacity>
         </View>
         <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
-          <Text style={styles.shareBtnText}>{t({ en: '🦀 Share Agentrix Claw (Earn 30%)', zh: '🦀 分享 Agentrix Claw（赚取 30%）' })}</Text>
+          <Text style={styles.shareBtnText}>{t({ en: '🔗 Share Agentrix (Earn 30%)', zh: '🔗 分享 Agentrix（赚取 30%）' })}</Text>
         </TouchableOpacity>
       </View>
 
@@ -109,7 +109,7 @@ export function ReferralDashboardScreen() {
       {linksLoading ? (
         <ActivityIndicator color={colors.accent} />
       ) : (!links?.length) ? (
-        <Text style={styles.emptyText}>{t({ en: 'Share Agentrix-Claw to create your first link!', zh: '分享 Agentrix-Claw，创建你的第一条链接吧！' })}</Text>
+        <Text style={styles.emptyText}>{t({ en: 'Share Agentrix to create your first link!', zh: '分享 Agentrix，创建你的第一条链接吧！' })}</Text>
       ) : (
         links.map((link: any) => (
           <View key={link.id} style={styles.linkRow}>

@@ -1,6 +1,6 @@
 /**
  * fourZoneRoutes — where each catalog zone + tab lands in the M1 four-zone
- * navigator (flag `mobile.four_zone_ia`).
+ * navigator (the only navigator since 1.5.4, O-27).
  *
  * Pure data and functions only (no React Native import) so it stays inside
  * the root jest range. The navigator (`FourZoneTabNavigator.tsx`) registers
@@ -10,7 +10,7 @@
  * (5.6 "不可用就显示不可用") instead of a guessed screen. Lists on the phone
  * leave such a tab out (`phoneBuiltTabs`, M-08); only links reach the notice.
  */
-import { NAV_CATALOG, NAV_ZONE_IDS, type NavDestination, type NavZoneId } from '../navCatalog';
+import { NAV_CATALOG, NAV_ZONE_IDS, navMobileAvailability, type NavDestination, type NavZoneId } from '../navCatalog';
 import { COMPOSIO_CONNECT_MOBILE_ENABLED } from '../../services/composioConnect';
 
 export type FourZoneTabRoute = 'Companion' | 'Matters' | 'Twin' | 'My';
@@ -23,7 +23,9 @@ export const FOUR_ZONE_TAB_ROUTES: Readonly<Record<NavZoneId, FourZoneTabRoute>>
 };
 
 /** Legacy tabs kept as hidden routes so old in-app calls and links still resolve (D7). */
-export const FOUR_ZONE_HIDDEN_LEGACY_TABS = ['World', 'Summon', 'Plaza', 'Me'] as const;
+export const FOUR_ZONE_HIDDEN_LEGACY_TABS = ['World', 'Summon', 'Plaza'] as const;
+// O-22 (1.5.4): the old hidden `Me` tab mounted a second copy of the 我的 stack (MeStackNavigator). It is gone; old
+// `navigate('Me', …)` calls go to `My`, and the App's link table puts the old `me/...` paths under `My`.
 
 /**
  * Tab options for the hidden legacy tabs. `tabBarButton: () => null` alone is
@@ -48,7 +50,7 @@ export const FOUR_ZONE_TAB_BACK_BEHAVIOR = 'history' as const;
 export const FOUR_ZONE_STACK_SCREENS: Readonly<Record<FourZoneTabRoute, readonly string[]>> = {
   Companion: ['CompanionHome'],
   Matters: ['MattersHome', 'MattersDesktop', 'MattersSchedule'],
-  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads'],
+  Twin: ['TwinHome', 'TwinPassport', 'TwinStatus', 'TwinIncome', 'TwinEveryoneEdit', 'TwinEveryoneReview', 'TwinEveryonePublish', 'TwinLeads', 'TwinBookings'],
   // `My` reuses MeStackNavigator; these are its existing route names.
   My: ['MyHome', 'Appearance', 'MyDevices', 'MemoryManagement', 'ToyBinding', 'MyWallet', 'SovereigntyControlPlane', 'Subscribe', 'Settings', 'MyImport'],
 };
@@ -80,7 +82,8 @@ const TAB_TARGETS: Readonly<Record<NavZoneId, Readonly<Record<string, ScreenTarg
     status: { tab: 'Twin', screen: 'TwinStatus' },
     // M-14: the contacts Visitors left (M-15); the twin_lead, twin_digest and share_reply pushes open it.
     visitors: { tab: 'Twin', screen: 'TwinLeads' },
-    bookings: 'unavailable',
+    // O-24: the bookings received, read only; confirming and declining open the web 预约 page. The booking_new push lands here.
+    bookings: { tab: 'Twin', screen: 'TwinBookings' },
     services: 'unavailable',
     review: 'unavailable',
     // T7: orders the twin took, read-only plus delivering a saved draft (I-036).
@@ -139,7 +142,9 @@ export function fourZoneTarget(zone: NavZoneId, tab: string): ScreenTarget {
  * opens the notice. Links to the other tabs still land on it.
  */
 export function phoneBuiltTabs<T extends { id: string }>(zone: NavZoneId, tabs: readonly T[]): T[] {
-  return tabs.filter((tab) => fourZoneTarget(zone, tab.id) !== 'unavailable');
+  // O-20: the shared catalog's phone column says which tabs have a page here; a build without the page (连接 with
+  // EXPO_PUBLIC_COMPOSIO_CONNECT off) leaves it out as well.
+  return tabs.filter((tab) => navMobileAvailability(zone, tab.id) === 'native' && fourZoneTarget(zone, tab.id) !== 'unavailable');
 }
 
 /** Navigation action for a catalog destination (deep link, push, share). */

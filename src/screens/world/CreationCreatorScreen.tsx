@@ -275,7 +275,7 @@ export default function CreationCreatorScreen() {
     if (placeOnMap && !resolveGeo()) {
       Alert.alert(
         t({ en: 'Location not ready', zh: '位置未就绪' }),
-        t({ en: 'Tap "Use my location" to set a spot, or turn off map placement.', zh: '点「用当前位置」获取定位,或关闭"放到世界地图"。' }),
+        t({ en: 'Tap "Use my location" to set a spot, or turn off map placement.', zh: '点「用当前位置」获取定位,或关闭「放到世界地图」。' }),
       );
       return;
     }
@@ -633,7 +633,7 @@ export default function CreationCreatorScreen() {
                         {p.deliveryType === 'agent'
                           ? t({ en: 'On purchase, your agent gets a fulfillment task; funds held in escrow until done.', zh: '下单后派发履约任务给你的 Agent;完成前货款托管。' })
                           : p.deliveryType === 'support'
-                            ? t({ en: 'A support receipt (no goods / no monetary return promised).', zh: '生成"支持创作者"回执(不承诺实物或法币收益)。' })
+                            ? t({ en: 'A support receipt (no goods / no monetary return promised).', zh: '生成「支持创作者」回执(不承诺实物或法币收益)。' })
                             : t({ en: 'You deliver manually; mark done to release funds.', zh: '你手动交付;标记完成后放款。' })}
                       </Text>
                     )}
@@ -702,7 +702,7 @@ export default function CreationCreatorScreen() {
             {/* coEdit:自然语言继续编辑 */}
             <TextInput
               style={[styles.input, styles.multiline]}
-              placeholder={t({ en: 'Refine in words: e.g. add a window seat', zh: '用一句话继续改:例如"加一个靠窗座位"' })}
+              placeholder={t({ en: 'Refine in words: e.g. add a window seat', zh: '用一句话继续改:例如「加一个靠窗座位」' })}
               placeholderTextColor={colors.textMuted}
               value={instruction}
               onChangeText={setInstruction}

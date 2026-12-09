@@ -111,7 +111,22 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
         ...navF4StackOverrides(),
       })}
     >
-      <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t({ en: 'Me', zh: '我的' }) }} />
+      {/* O-22: the old 我的 menu and the pages only it opened, and the second copies of the notice list and the scanner:
+          not registered in M0 builds (mobileM0.ts MOBILE_M0_MERGED_ME_SCREENS); their links open what replaced them. */}
+      {MOBILE_M0_ENABLED ? null : (
+        <>
+          <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: t({ en: 'Me', zh: '我的' }) }} />
+          <Stack.Screen name="Scan" component={ScanScreen} options={{ title: t({ en: 'Scan & Create', zh: '扫描与生成' }) }} />
+          <Stack.Screen name="ReferralDashboard" component={ReferralDashboardScreen} options={{ title: t({ en: 'Referrals & Earnings', zh: '推广与收益' }) }} />
+          <Stack.Screen name="Account" component={AccountScreen} options={{ title: t({ en: 'Account', zh: '账户' }) }} />
+          <Stack.Screen name="MySkills" component={MySkillsScreen} options={{ title: t({ en: 'My Skills', zh: '我的技能' }) }} />
+          <Stack.Screen name="MyOrders" component={MyOrdersScreen} options={{ title: t({ en: 'My Orders', zh: '我的订单' }) }} />
+          <Stack.Screen name="WalletSetup" component={WalletSetupScreen} options={{ title: t({ en: 'Wallet Setup', zh: '钱包设置' }) }} />
+          <Stack.Screen name="WalletBackup" component={WalletBackupScreen} options={{ title: t({ en: 'Wallet Backup', zh: '钱包备份' }) }} />
+          <Stack.Screen name="NotificationCenter" component={NotificationCenterScreen} options={{ title: t({ en: 'Notifications', zh: '通知' }) }} />
+          <Stack.Screen name="SocialListener" component={SocialListenerScreen} options={{ title: t({ en: 'Social Listener', zh: '社交监听' }) }} />
+        </>
+      )}
       {/* M-01: no header, so the shell keeps the page below the status bar. */}
       <Stack.Screen name="MyHome" component={MyHomeScreen} options={{ headerShown: false }} layout={tabPageLayout} />
       <Stack.Screen name="Appearance" component={AppearanceScreen} options={{ title: t(myRowTitle('appearance')) }} />
@@ -138,26 +153,17 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
       {COMPOSIO_CONNECT_MOBILE_ENABLED ? (
         <Stack.Screen name="MyConnections" component={MyConnectionsScreen} options={{ title: t(myRowTitle('connections')) }} />
       ) : null}
-      <Stack.Screen name="Scan" component={ScanScreen} options={{ title: t({ en: 'Scan & Create', zh: '扫描与生成' }) }} />
-      <Stack.Screen name="ReferralDashboard" component={ReferralDashboardScreen} options={{ title: t({ en: 'Referrals & Earnings', zh: '推广与收益' }) }} />
       <Stack.Screen name="Settings" component={ClawSettingsScreen} options={{ title: t(myRowTitle('settings')) }} />
       <Stack.Screen name="CompanionSettings" component={CompanionSettingsScreen} options={{ title: t({ en: 'Companion Settings', zh: '陪伴设置' }) }} />
-      <Stack.Screen name="ApiKeys" component={ApiKeysScreen} options={{ title: t({ en: 'AI Providers', zh: 'AI 厂商与订阅' }) }} />
-      <Stack.Screen name="Account" component={AccountScreen} options={{ title: t({ en: 'Account', zh: '账户' }) }} />
-      <Stack.Screen name="MySkills" component={MySkillsScreen} options={{ title: t({ en: 'My Skills', zh: '我的技能' }) }} />
-      <Stack.Screen name="MyOrders" component={MyOrdersScreen} options={{ title: t({ en: 'My Orders', zh: '我的订单' }) }} />
+      <Stack.Screen name="ApiKeys" component={ApiKeysScreen} options={{ title: t({ en: 'AI accounts & keys', zh: 'AI 账号与密钥' }) }} />
       {/* R13 (inventory 3.1 #2): the sign-in page's 连接钱包 is not in this stack: a signature there
           signs in as the wallet's account. 我的 → 钱包 is MyWallet, which never signs and never changes who is signed in. */}
       <Stack.Screen name="MyWallet" component={MyWalletScreen} options={{ title: t(myRowTitle('wallet')) }} />
       {DEVICE_RENTAL_MOBILE_ENABLED ? (
         <Stack.Screen name="DeviceRental" component={DeviceRentalScreen} options={{ title: t(DEVICE_RENTAL_COPY.title) }} />
       ) : null}
-      <Stack.Screen name="WalletSetup" component={WalletSetupScreen} options={{ title: t({ en: 'Wallet Setup', zh: '钱包设置' }) }} />
-      <Stack.Screen name="WalletBackup" component={WalletBackupScreen} options={{ title: t({ en: 'Wallet Backup', zh: '钱包备份' }) }} />
-      <Stack.Screen name="NotificationCenter" component={NotificationCenterScreen} options={{ title: t({ en: 'Notifications', zh: '通知' }) }} />
       <Stack.Screen name="ShareCard" component={ShareCardScreen} options={{ title: t({ en: 'Share', zh: '分享' }) }} />
-      <Stack.Screen name="SocialListener" component={SocialListenerScreen} options={{ title: t({ en: 'Social Listener', zh: '社交监听' }) }} />
-      <Stack.Screen name="LocalAiModel" component={LocalAiModelScreen} options={{ title: t({ en: 'Local AI Model', zh: '本地 AI 模型' }) }} />
+      <Stack.Screen name="LocalAiModel" component={LocalAiModelScreen} options={{ title: t({ en: 'On-device models', zh: '本机模型' }) }} />
       <Stack.Screen name="WearableHub" component={WearableHubScreen} options={{ title: t({ en: 'Wearable Devices', zh: '可穿戴设备' }) }} />
       <Stack.Screen name="Subscribe" component={SubscribePlanScreen} options={{ title: t(myRowTitle('plan')) }} />
       <Stack.Screen name="OnchainAuth" component={OnchainAuthScreen} options={{ title: t({ en: 'On-chain Authorization', zh: '链上授权' }) }} />
@@ -194,7 +200,7 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
         name="SoulCoreView"
         component={SoulCoreViewScreen}
         options={({ navigation }) => ({
-          title: t({ en: 'Soul Core', zh: '元神' }),
+          title: t({ en: 'Trust & reputation', zh: '信任与信誉' }),
           headerBackVisible: false,
           headerLeft: () => (
             <TouchableOpacity
@@ -204,7 +210,8 @@ export function MeStackNavigator({ initialRouteName }: { initialRouteName?: keyo
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               onPress={() => {
                 if (navigation.canGoBack()) navigation.goBack();
-                else navigation.navigate('Profile');
+                // O-22: the 我的 home; the old Profile menu is not registered in M0 builds.
+                else navigation.navigate('MyHome');
               }}
             >
               <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '600' }}>

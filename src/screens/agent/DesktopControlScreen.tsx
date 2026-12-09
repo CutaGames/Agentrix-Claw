@@ -253,11 +253,11 @@ export function DesktopControlScreen() {
       }
     >
       <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>{t({ en: 'Desktop Control', zh: '桌面控制' })}</Text>
+        <Text style={styles.heroTitle}>{t({ en: 'Desktop Control', zh: '电脑上' })}</Text>
         <Text style={styles.heroSub}>
           {selectedDevice
             ? t({ en: `Connected to ${selectedDevice.deviceId}`, zh: `已连接设备 ${selectedDevice.deviceId}` })
-            : t({ en: 'Scan the desktop QR code first to pair a device.', zh: '请先扫描桌面二维码以配对设备。' })}
+            : t({ en: 'Scan the desktop QR code first to pair a device.', zh: '请先扫描电脑上的二维码来绑定。' })}
         </Text>
         {loadFailed ? (
           <Text style={styles.loadError} testID="desktop-control-load-error">
@@ -267,7 +267,7 @@ export function DesktopControlScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{t({ en: 'Paired Devices', zh: '已配对设备' })}</Text>
+        <Text style={styles.sectionTitle}>{t({ en: 'Paired Devices', zh: '已绑定的设备' })}</Text>
         {devices.length === 0 ? (
           <Text style={styles.emptyText}>{t({ en: 'No desktop devices online.', zh: '当前没有在线桌面设备。' })}</Text>
         ) : (
@@ -292,7 +292,7 @@ export function DesktopControlScreen() {
       </View>
 
       <View style={styles.section} testID="device-safety-receipts">
-        <Text style={styles.sectionTitle}>{t({ en: 'Emergency-stop receipts', zh: '急停回执' })}</Text>
+        <Text style={styles.sectionTitle}>{t({ en: 'Emergency-stop receipts', zh: '急停记录' })}</Text>
         {!safety ? (
           <ActivityIndicator color={colors.accent} />
         ) : safety.kind !== 'ready' ? (
@@ -300,7 +300,7 @@ export function DesktopControlScreen() {
         ) : (
           <>
             {safetyGroups.length === 0 ? (
-              <Text style={styles.emptyText}>{t({ en: 'No emergency-stop receipts yet.', zh: '还没有急停回执。' })}</Text>
+              <Text style={styles.emptyText}>{t({ en: 'No emergency-stop receipts yet.', zh: '还没有急停记录。' })}</Text>
             ) : null}
             {safetyGroups.map((group) => (
               <View key={group.deviceId ?? 'unknown-computer'} style={styles.card} testID="device-safety-computer">
@@ -312,7 +312,7 @@ export function DesktopControlScreen() {
                       : t({ en: `${group.deviceId} (not in the list above)`, zh: `${group.deviceId}（不在上面的列表里）` })}
                 </Text>
                 {group.receipts.length === 0 && group.unreadable === 0 ? (
-                  <Text style={styles.cardMeta}>{t({ en: 'No emergency-stop receipt from this computer yet.', zh: '这台电脑还没有急停回执。' })}</Text>
+                  <Text style={styles.cardMeta}>{t({ en: 'No emergency-stop receipt from this computer yet.', zh: '这台电脑还没有急停记录。' })}</Text>
                 ) : null}
                 {group.receipts.map((receipt) => {
                   const line = describeDeviceSafetyReceipt(receipt);

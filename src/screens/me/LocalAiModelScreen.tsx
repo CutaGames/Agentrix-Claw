@@ -37,7 +37,7 @@ const AVAILABLE_MODELS: LocalModelInfo[] = [
     id: 'gemma-4-2b',
     name: 'Gemma 4 E2B',
     descriptionEn: 'Base 3.1 GB model plus a 986 MB multimodal projector. Full package enables local text and image turns. Realtime voice can still stay on-device through speech recognition -> local text; wav/mp3 audio-file turns only unlock when the runtime exposes direct audio support.',
-    descriptionZh: '3.1 GB 基础模型外加 986 MB 多模态投影器。完整包下载后可在端侧处理文本和图片轮次。实时语音输入仍可先走端侧语音识别再喂给本地文本轮次；而 wav/mp3 音频文件轮次只有在运行时暴露直连音频能力后才会启用。',
+    descriptionZh: '3.1 GB 基础模型外加 986 MB 看图组件。完整包下载后可以在手机上处理文字和图片。实时语音输入仍可先走端侧语音识别再喂给本地文本轮次；而 wav/mp3 音频文件轮次只有在运行时暴露直连音频能力后才会启用。',
     tier: 'LOCAL',
     recommended: true,
   },
@@ -45,7 +45,7 @@ const AVAILABLE_MODELS: LocalModelInfo[] = [
     id: 'gemma-4-4b',
     name: 'Gemma 4 E4B',
     descriptionEn: 'Higher quality local Gemma package with the same multimodal projector bundle. Better reasoning, but it needs more RAM; realtime voice still routes through on-device speech recognition -> local text, while heavy tool orchestration remains in the cloud path.',
-    descriptionZh: '更高质量的本地 Gemma 包，包含同样的多模态投影器。推理更强，但更吃内存；实时语音仍会先走端侧语音识别再进入本地文本轮次，重工具编排则继续保留云端路径。',
+    descriptionZh: '更高质量的本地 Gemma 包，包含同样的看图组件。推理更强，但更吃内存；实时语音仍会先走端侧语音识别再进入本地文本轮次，重工具编排则继续保留云端路径。',
     tier: 'LOCAL',
   },
   {
@@ -148,7 +148,7 @@ export function LocalAiModelScreen() {
       case 'model':
         return t({ en: 'Base model', zh: '基础模型' });
       case 'multimodalProjector':
-        return t({ en: 'Multimodal projector (vision)', zh: '多模态投影器（图像）' });
+        return t({ en: 'Image add-on (vision)', zh: '看图组件' });
       case 'audioEncoder':
         return t({ en: 'Audio encoder (whisper-base, for voice input)', zh: '音频编码器（whisper-base，语音输入用）' });
       case 'audioOutputModel':
@@ -430,7 +430,7 @@ export function LocalAiModelScreen() {
           <Text style={styles.downloadHintText}>
             {t({
               en: 'Agentrix still downloads the package as one queue, but the status above now shows which file is being fetched. Gemma needs both the base GGUF and the projector file for local image turns.',
-              zh: '当前仍按一个下载队列顺序拉取，但上面会明确显示正在下哪个文件。Gemma 要本地处理图片，必须同时具备基础 GGUF 和投影器文件。',
+              zh: '当前仍按一个下载队列顺序拉取，但上面会明确显示正在下哪个文件。Gemma 要本地处理图片，基础模型和看图组件两个文件都要下载好。',
             })}
           </Text>
         )}
@@ -502,7 +502,7 @@ export function LocalAiModelScreen() {
                 ? t({ en: '📷 Files ready; first local image turn will initialize vision lazily', zh: '📷 文件已齐；第一次本地图片轮次时再懒加载视觉能力' })
                 : currentPackageReady
                   ? t({ en: '⛔ Files are present, but the runtime already failed on this device', zh: '⛔ 文件虽在，但该设备上的运行时已经失败过' })
-                  : t({ en: '⬇️ Download projector add-on to unlock local image turns', zh: '⬇️ 需下载投影器附件后才能本地处理图片' }))
+                  : t({ en: '⬇️ Download the image add-on to handle images on this phone', zh: '⬇️ 下载看图组件后才能在手机上看图片' }))
               : t({ en: '—', zh: '—' })}
           </Text>
         </View>
@@ -514,7 +514,7 @@ export function LocalAiModelScreen() {
                   ? (localAiStatus === 'error'
                     ? t({ en: '⛔ Files are present, but this device failed runtime initialization already', zh: '⛔ 文件已在本机，但该设备上的运行时已经初始化失败' })
                     : t({ en: '🎙️ Files ready; direct audio turns depend on runtime support on first use', zh: '🎙️ 文件已齐；首次使用时是否直连音频仍取决于运行时支持' }))
-                  : t({ en: '⬇️ Download the full projector bundle to unlock local wav/mp3 audio turns', zh: '⬇️ 需补齐完整投影器包后才能解锁本地 wav/mp3 音频轮次' }))
+                  : t({ en: '⬇️ Download the full package to handle wav/mp3 audio on this phone', zh: '⬇️ 下载完整包后才能在手机上处理 wav/mp3 音频' }))
                 : t({ en: '⛔ This model family stays text/image-only on-device', zh: '⛔ 该模型族在端侧仅支持文本/图片，不支持本地音频输入' })}
           </Text>
         </View>
@@ -651,7 +651,7 @@ export function LocalAiModelScreen() {
           <Text style={styles.routeValue}>
             {currentPackageReady && localAiStatus === 'ready'
               ? t({ en: `📱 ${currentModel.name}`, zh: `📱 ${currentModel.name}` })
-              : t({ en: '⛔ Blocked until the projector/full package is ready', zh: '⛔ 补齐投影器/完整包前会被直接拦截' })}
+              : t({ en: '⛔ Not available until the full package is downloaded', zh: '⛔ 完整包下载好之前用不了' })}
           </Text>
         </View>
         <View style={styles.routeRow}>

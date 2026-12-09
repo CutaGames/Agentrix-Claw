@@ -52,13 +52,18 @@ export function watchAccountChanges<S extends AccountSnapshot>(store: AccountSto
  * F-11 (FR-30 ①): also the shared mirror of the last conversation (conversationStore.ts, kept in the module, not in the
  * query cache), which the pet ball's bubble shows straight away, and a draft the bubble handed to the chat but the chat
  * had not picked up yet (it could be sent as the next account).
+ *
+ * m154 fix review #1: also the copy of the server's model list the offline pickers show (serverModelList.ts), which
+ * names the previous account's own AI accounts and pool entries.
  */
 export function forgetPreviousAccount(deps: {
   queryClient: { clear(): void };
   notifications: { setState(partial: { notifications: never[]; unreadCount: number; approvalCount: number }): void };
   agentSelection: { getState(): { clearSelection(): void } };
   conversation: { clear(): void; dropPrefill(): void };
+  modelList: { clear(): void };
 }): void {
+  deps.modelList.clear();
   deps.queryClient.clear();
   deps.notifications.setState({ notifications: [], unreadCount: 0, approvalCount: 0 });
   deps.agentSelection.getState().clearSelection();

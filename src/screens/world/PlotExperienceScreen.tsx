@@ -99,11 +99,12 @@ export default function PlotExperienceScreen() {
           displayHintAmount: good.entity.components.price?.axp,
         });
         if (res.ok === true) {
+          const charged = res.authoritativeAmount ?? 0;
           Alert.alert(
             t({ en: 'Purchase complete', zh: '购买成功' }),
             t({
-              en: `Charged ${res.authoritativeAmount ?? 0} AXP. (The price shown before was only a guide.)`,
-              zh: `已扣除 ${res.authoritativeAmount ?? 0} AXP。（之前显示的价格只是参考。）`,
+              en: `Charged ${charged} AXP. (The price shown before was only a guide.)`,
+              zh: `已扣除 ${charged} AXP。（之前显示的价格只是参考。）`,
             }),
           );
         } else {
@@ -240,8 +241,8 @@ export default function PlotExperienceScreen() {
             })}
             <Text style={styles.note}>
               {t({
-                en: 'Prices shown are sandbox hints; the server computes the authoritative amount.',
-                zh: '显示价为沙箱提示;服务端计算权威金额。',
+                en: 'Prices shown are only a guide; the final amount is worked out when you pay.',
+                zh: '显示的价格只是参考，实际扣多少以付款时为准。',
               })}
             </Text>
           </View>

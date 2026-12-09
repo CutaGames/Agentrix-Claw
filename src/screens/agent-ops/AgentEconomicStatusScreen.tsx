@@ -83,7 +83,7 @@ export function AgentEconomicStatusScreen() {
               onPress={() => navigation.navigate('SoulCoreView', { agentId: agentId as string })}
               style={styles.soulCoreEntry}
             >
-              <Text style={styles.soulCoreEntryText}>🔮 {t({ en: 'Open Soul Core view', zh: '打开元神视图' })} →</Text>
+              <Text style={styles.soulCoreEntryText}>🔮 {t({ en: 'Open Soul Core view', zh: '打开信任与信誉' })} →</Text>
             </TouchableOpacity>
           ) : null}
 

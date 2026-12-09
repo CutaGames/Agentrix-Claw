@@ -446,9 +446,16 @@ describe('公开: the link of a published card', () => {
 });
 
 describe('公开: the order the screen must keep (D16, owner 10-07)', () => {
-  it('follows the phone-key switch, the same one as putting a professional twin back', () => {
-    expect(publishScreen).toContain('export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;');
+  it('O-16: the form is in every four-zone build; without the phone key it says the 10-minute rule and offers the web', () => {
+    expect(publishScreen).toContain('export const TWIN_EVERYONE_PUBLISH_ON_PHONE = MOBILE_M0_ENABLED;');
+    expect(publishScreen).toContain('const PHONE_KEY_BUILD = PHONE_DEVICE_KEY_ENABLED;');
     expect(publishScreen).toContain('twinEveryonePublishStep(twin, TWIN_EVERYONE_PUBLISH_ON_PHONE)');
+    // Registering a phone key is offered only where the build can hold one; elsewhere the web is the way after 10 minutes.
+    expect(publishScreen).toContain('{phoneKey === false && PHONE_KEY_BUILD ? (');
+    expect(publishScreen).toContain('{phoneKey === false && !PHONE_KEY_BUILD ? (');
+    expect(publishScreen).toContain('testID="twin-everyone-publish-recent-web"');
+    // Still no e-mail code on this page (E310).
+    expect(publishScreen).not.toMatch(/mobileStepUpClient|StepUpSheet/);
     expect(read(`${SCREENS}/TwinStatusScreen.tsx`)).toContain('export const TWIN_REPUBLISH_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;');
   });
 

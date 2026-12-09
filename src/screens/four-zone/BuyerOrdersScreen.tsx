@@ -1,17 +1,29 @@
 /**
  * BuyerOrdersScreen — 我下的单 (M1 "订单只读", EXPO_PUBLIC_MOBILE_M0=1; buyerOrders.ts).
  *
- * Read-only list of the orders this account placed (buyer view, shared decoder), newest first; tapping one
- * opens it in place. Nothing is written from here: paying, accepting, disputing, cancelling and refunds open
- * the Web order page, and the link says which of them is open there.
+ * The orders this account placed (buyer view, shared decoder), newest first; tapping one opens it in place.
+ * O-16 (1.5.4): a delivered order the buyer may still accept has 验收通过 here, behind the web's own confirmation
+ * (buyerOrders.ts acceptBuyerOrder); once accepted or released the button is gone. Paying, disputing, cancelling
+ * and refunds open the Web order page, and the link says which of them is open there.
  *
  * `route.params.ref` (an `ord_…` id, from the `order_update` notice or 收入与回执) opens that order. One that is
  * not in the list is read on its own; one the server does not know for this account says so.
  */
 import React from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
-import { buyerOrderNextOnWeb, readBuyerOrder, readBuyerOrders, type BuyerOrderNextOnWeb, type BuyerOrderRead, type BuyerOrdersRead } from '../../services/buyerOrders';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  BUYER_ACCEPT_WORDS,
+  acceptBuyerOrder,
+  buyerAcceptOutcomeWords,
+  buyerCanAccept,
+  buyerOrderNextOnWeb,
+  readBuyerOrder,
+  readBuyerOrders,
+  type BuyerOrderNextOnWeb,
+  type BuyerOrderRead,
+  type BuyerOrdersRead,
+} from '../../services/buyerOrders';
 import { getBuyerOrderWebUrl, isOrderRef } from '../../services/webHandoff';
 import { orderEscrowTimeline } from '../../services/twinOrderTimeline';
 import { TwinOrderProgress, TwinOrderTimeline } from './TwinOrderTimeline';
@@ -50,8 +62,9 @@ const KIND_TEXT: Record<OrderKindV1, Copy> = {
 
 const NEXT_ON_WEB: Record<BuyerOrderNextOnWeb, Copy> = {
   pay: { zh: '到网页上付款', en: 'Pay on the web' },
-  accept_or_dispute: { zh: '到网页上验收或提出异议', en: 'Accept or dispute on the web' },
-  accept: { zh: '到网页上验收', en: 'Accept on the web' },
+  // O-16: 验收通过 is on the phone; the web link is for a dispute, or just the order page.
+  accept_or_dispute: { zh: '到网页上提出异议', en: 'Dispute on the web' },
+  accept: { zh: '在网页上打开', en: 'Open on the web' },
   refund: { zh: '到网页上申请退款', en: 'Ask for a refund on the web' },
   cancel: { zh: '到网页上取消', en: 'Cancel on the web' },
   view: { zh: '在网页上打开', en: 'Open on the web' },
@@ -110,6 +123,24 @@ export function BuyerOrdersScreen({ route }: { route?: { params?: { ref?: string
     if (url) void Linking.openURL(url).catch(() => undefined);
   };
   const notice = readCopy(state);
+
+  // O-16: 验收通过 on the phone, behind the web's own confirmation; the server's answer is shown as is, nothing is retried.
+  const queryClient = useQueryClient();
+  const [acceptNotice, setAcceptNotice] = React.useState<{ orderId: string; words: Copy } | null>(null);
+  const accept = useMutation({
+    mutationFn: (order: OrderBuyerView) => acceptBuyerOrder(order),
+    onSuccess: (outcome, order) => setAcceptNotice({ orderId: order.orderId, words: buyerAcceptOutcomeWords(outcome) }),
+    onError: (_error, order) => setAcceptNotice({ orderId: order.orderId, words: buyerAcceptOutcomeWords({ kind: 'failed', reason: 'unexpected', retryable: false }) }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['four-zone', 'buyer-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['four-zone', 'buyer-order'] });
+    },
+  });
+  const confirmAccept = (order: OrderBuyerView) =>
+    Alert.alert(t(BUYER_ACCEPT_WORDS.label), t(BUYER_ACCEPT_WORDS.confirm), [
+      { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
+      { text: t(BUYER_ACCEPT_WORDS.label), onPress: () => accept.mutate(order) },
+    ]);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="buyer-orders-screen">
@@ -196,6 +227,22 @@ export function BuyerOrdersScreen({ route }: { route?: { params?: { ref?: string
                 {order.status === 'unknown' ? (
                   <Text style={styles.helper}>{t({ en: 'The result is being confirmed. Do not pay again.', zh: '结果待确认，请不要重复付款。' })}</Text>
                 ) : null}
+                {buyerCanAccept(order) ? (
+                  <TouchableOpacity
+                    style={styles.primaryButton}
+                    disabled={accept.isPending}
+                    onPress={() => confirmAccept(order)}
+                    accessibilityRole="button"
+                    testID={`buyer-order-accept-${order.orderId}`}
+                  >
+                    <Text style={styles.primaryText}>{accept.isPending ? t({ en: 'Accepting…', zh: '正在验收…' }) : t(BUYER_ACCEPT_WORDS.label)}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {acceptNotice?.orderId === order.orderId ? (
+                  <Text style={styles.acceptNotice} accessibilityLiveRegion="polite" testID={`buyer-order-accept-notice-${order.orderId}`}>
+                    {say(acceptNotice.words)}
+                  </Text>
+                ) : null}
                 <TouchableOpacity
                   onPress={() => open(getBuyerOrderWebUrl(order.orderId))}
                   accessibilityRole="link"
@@ -211,8 +258,8 @@ export function BuyerOrdersScreen({ route }: { route?: { params?: { ref?: string
       })}
       <Text style={styles.helper}>
         {t({
-          en: 'On the phone you can read the orders you placed. Paying, accepting, disputes and refunds happen on the web.',
-          zh: '手机上可以看你下的单。付款、验收、异议和退款在网页上处理。',
+          en: 'On the phone you can read the orders you placed and accept a delivery. Paying, disputes and refunds happen on the web.',
+          zh: '手机上可以看你下的单、验收交付。付款、异议和退款在网页上处理。',
         })}
       </Text>
     </ScrollView>
@@ -238,4 +285,7 @@ const makeStyles = (c: Palette) =>
     toneWarn: { color: c.danger, fontSize: 13, fontWeight: '800' },
     toneMuted: { color: c.textSecondary, fontSize: 13, fontWeight: '700' },
     helper: { color: c.textMuted, fontSize: 12, lineHeight: 17 },
+    primaryButton: { minHeight: 44, borderRadius: 12, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+    primaryText: { color: c.onAccent, fontSize: 15, fontWeight: '800' },
+    acceptNotice: { color: c.textPrimary, fontSize: 13, lineHeight: 19, backgroundColor: c.bgSecondary, borderRadius: 10, padding: 8 },
   });

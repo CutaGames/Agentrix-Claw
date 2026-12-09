@@ -63,14 +63,15 @@ export function LlmBudgetBar() {
         [
           ...llmBudgetExhaustedChoices(mobileM0Registers('AxpCenter')).map((choice) => ({
             text: t(choice.label),
-            onPress: () => navigation.getParent?.()?.navigate('Me', { screen: choice.screen }),
+            // O-22: 我的 (`My`) is the only 我的 stack; `initial: false` keeps its home underneath.
+            onPress: () => navigation.getParent?.()?.navigate('My', { screen: choice.screen, initial: false }),
           })),
           { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' as const },
         ],
       );
     } else {
       // Navigate to subscription page
-      navigation.getParent?.()?.navigate('Me', { screen: 'Subscribe' });
+      navigation.getParent?.()?.navigate('My', { screen: 'Subscribe', initial: false });
     }
   }, [usage?.quotaExhausted, navigation, t]);
 

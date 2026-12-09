@@ -6,7 +6,6 @@ import { describe, it, expect } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { globalLayerPolicy } from '../four-zone/globalLayerPolicy';
 import { MY_HOME_FEATURED_TABS, myHomeTabOrder } from '../four-zone/myHome';
 import { fourZoneTarget, resolveFourZoneNavigation } from '../four-zone/fourZoneRoutes';
 import { NAV_CATALOG } from '../navCatalog';
@@ -51,20 +50,12 @@ describe('我的 home', () => {
 });
 
 describe('global pet layer', () => {
-  it('is off in the four-zone IA and unchanged otherwise', () => {
-    expect(globalLayerPolicy(true)).toEqual({ companionBall: false, proactiveBanner: false, voiceGreeting: false, healthNudges: false });
-    expect(globalLayerPolicy(false)).toEqual({ companionBall: true, proactiveBanner: true, voiceGreeting: true, healthNudges: true });
-  });
-
-  it('App.tsx gates the ball, the proactive bubble, voice greetings and health nudges on the policy', () => {
+  it('stays off: App.tsx mounts no ball, proactive bubble, voice greetings or health nudges (O-27, four-zone only)', () => {
     const app = read('App.tsx');
-    expect(app).toMatch(/const globalLayers = globalLayerPolicy\(isFourZoneBuild\);/);
-    expect(app).toMatch(/if \(!globalLayers\.companionBall\) return null;\s*return <CompanionLayer/);
-    expect(app).toMatch(/\{globalLayers\.proactiveBanner \? <MobilePetProactiveBanner \/> : null\}/);
-    expect(app).toMatch(/globalLayers\.voiceGreeting \? bootVoiceGreetScheduler\(\)/);
-    expect(app).toMatch(/globalLayers\.healthNudges \? bootCompanionHealthWatcher\(\)/);
-    // No ungated mount left behind.
-    expect(app.match(/<MobilePetProactiveBanner \/>/g)?.length).toBe(1);
-    expect(app.match(/bootVoiceGreetScheduler\(\)/g)?.length).toBe(1);
+    expect(app).not.toMatch(/<CompanionLayer\b/);
+    expect(app).not.toMatch(/<MobilePetProactiveBanner\b/);
+    expect(app).not.toMatch(/bootVoiceGreetScheduler\(/);
+    expect(app).not.toMatch(/bootCompanionHealthWatcher\(/);
+    expect(app).not.toMatch(/globalLayerPolicy/);
   });
 });

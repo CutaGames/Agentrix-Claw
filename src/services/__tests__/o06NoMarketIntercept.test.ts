@@ -14,7 +14,15 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('O-06: no market search inside the chat', () => {
-  const chat = read('src/screens/agent/AgentChatScreen.tsx');
+  // O-33: the chat screen is AgentChatScreen.tsx plus the files in src/screens/agent/chat/.
+  const chatDir = 'src/screens/agent/chat';
+  // Only source files: an image or snapshot put in chat/ later must not be read as text.
+  const chatFiles = fs.readdirSync(path.join(ROOT, chatDir)).filter((f) => /\.tsx?$/.test(f));
+  const chat = [read('src/screens/agent/AgentChatScreen.tsx'), ...chatFiles.map((f) => read(`${chatDir}/${f}`))].join('\n');
+
+  it('reads every source file in chat/', () => {
+    expect(chatFiles.length).toBeGreaterThanOrEqual(10);
+  });
 
   it('the chat neither recognises market wording nor searches the market', () => {
     for (const gone of ['detectMarketIntent', 'searchAggregatedOpportunities', 'aggregatedMarket.api', 'OpportunityCards', 'aggCards', '全网机会']) {

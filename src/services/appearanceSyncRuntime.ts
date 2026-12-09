@@ -3,10 +3,10 @@
  * sync state, the live theme (`src/theme/colors.ts`) for the value, and the
  * API config for the token.
  *
- * Only in token-themed builds (four-zone IA, `EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA`):
- * the shipped build keeps its local light / dark switch and never calls the
- * endpoint. Runs are serialised: a change made while a sync is in flight
- * triggers one more run afterwards instead of a parallel request.
+ * Every build is token-themed since O-27 (1.5.4, four-zone IA only); the
+ * `isTokenThemed()` checks stay as a guard. Runs are serialised: a change made
+ * while a sync is in flight triggers one more run afterwards instead of a
+ * parallel request.
  */
 import { getAppearance, isTokenThemed, setAppearance } from '../theme/colors';
 import { mmkv } from '../stores/mmkvStorage';

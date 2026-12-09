@@ -10,6 +10,7 @@ import { LEGACY_ROUTE_MAP, resolveLegacyPath, resolveLegacyRoute } from '../lega
 import {
   FOUR_ZONE_LEGACY_FAMILY_FALLBACKS,
   FOUR_ZONE_LEGACY_REDIRECTS,
+  FOUR_ZONE_MERGED_LEGACY_LINKS,
   classifyFourZoneLegacyPath,
   fourZoneLegacyFamilyFallback,
   fourZoneStateFromLegacyPath,
@@ -183,19 +184,18 @@ describe('legacy table robustness (all builds)', () => {
 });
 
 describe('wiring (source guards)', () => {
-  it('App.tsx resolves four-zone links through resolveFourZoneLinkState, before v7 and the plain legacy path', () => {
-    const fourZoneIdx = app.indexOf('resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options))');
-    const v7Idx = app.indexOf('isMobileV7RouteCandidate(path)');
-    expect(fourZoneIdx).toBeGreaterThan(-1);
-    expect(v7Idx).toBeGreaterThan(fourZoneIdx);
-  });
-  it('App.tsx never lets the flag-off link parser throw into the url listener', () => {
+  it('App.tsx resolves every link through resolveFourZoneLinkState; there is no v7 or plain legacy path any more (O-27)', () => {
     const block = app.slice(app.indexOf('getStateFromPath: (path: string, options: any) => {'), app.indexOf('  config: {'));
-    const tryIdx = block.indexOf('try {');
-    expect(tryIdx).toBeGreaterThan(-1);
-    expect(block.indexOf('isMobileV7RouteCandidate(path)')).toBeGreaterThan(tryIdx);
-    expect(block.indexOf('defaultGetStateFromPath(normalized, options)')).toBeGreaterThan(tryIdx);
-    expect(block).toMatch(/\} catch \{\s+return undefined;\s+\}/);
+    expect(block).toContain('const state = resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options));');
+    expect(block).not.toContain('isMobileV7RouteCandidate');
+    expect(block).not.toContain('resolveLegacyPath(path)');
+    expect(block).not.toContain('isFourZoneBuild');
+  });
+  it('the old agent-first and onboarding links open the retired notice, never a route that is not registered (O-27)', () => {
+    for (const link of ['agents', 'agents/a-1/soul-core', 'actions', 'actions/new', 'creation', 'creation/feed', 'agent/companion', 'destination-error', 'invitation-gate', 'onboarding/deploy', 'onboarding/social/i-1']) {
+      expect([link, resolveFourZoneLinkState(link, parser)]).toEqual([link, notice('link_retired')]);
+    }
+    expect(app).not.toMatch(/InvitationGate: 'invitation-gate'|DeploySelect: 'onboarding\/deploy'|AgentHome: 'agents'/);
   });
   it('App.tsx logs links and routes only in the Maestro E2E build, without the link text', () => {
     expect(app).toMatch(/\.\.\.\(isMaestroE2E\s+\? \{ filter: \(\) => \{ console\.log\('\[maestro-e2e\] link received'\); return true; \} \}\s+: \{\}\)/);
@@ -209,6 +209,78 @@ describe('wiring (source guards)', () => {
     expect(screen).toMatch(/isFourZoneLinkNoticeReason\(route\.params\?\.reason\)/);
     expect(screen).toMatch(/testID="zone-link-notice-screen"/);
     expect(screen).not.toMatch(/route\.params\?\.(url|path|link)/);
+  });
+});
+
+describe('O-22 (1.5.4): merged pages, every old link still opens the right page (M0 build)', () => {
+  const page = (p: string) => {
+    const state = resolveFourZoneLinkState(p, parser) as any;
+    if (state.routes[state.routes.length - 1].name === ZONE_UNAVAILABLE_ROUTE) return state.routes[state.routes.length - 1].params?.reason;
+    if (state.routes[0].name === 'LEGACY') return `legacy:${state.routes[0].params.path}`;
+    const tab = state.routes[0].state.routes[0];
+    return `${tab.name}>${tab.state.routes.map((r: { name: string }) => r.name).join('>')}`;
+  };
+
+  it.each([
+    // two order pages → 分身 → 我下的单, with 分身 underneath
+    ['me/orders', 'Twin>TwinHome>BuyerOrders'],
+    ['/me/orders?x=1', 'Twin>TwinHome>BuyerOrders'],
+    // the old account page → 设置与隐私; the old MPC wallet pages → 钱包与预算
+    ['me/account', 'My>MyHome>Settings'],
+    ['me/wallet/setup', 'My>MyHome>MyWallet'],
+    ['me/wallet-setup', 'My>MyHome>MyWallet'],
+    ['me/wallet/backup', 'My>MyHome>MyWallet'],
+    ['me/wallet-backup', 'My>MyHome>MyWallet'],
+    // the old menu itself → 我的
+    ['me', 'My>MyHome'],
+    // the one notice list and the one scanner (the legacy table rewrites the old paths)
+    ['me/notifications', 'legacy:inbox'],
+    ['me/scan', 'legacy:scan'],
+    ['agent/scan', 'legacy:scan'],
+    // retired with nothing in their place
+    ['me/promote', 'link_retired'],
+    ['me/referral', 'link_retired'],
+    ['me/skills', 'link_retired'],
+    ['agent/tools', 'link_retired'],
+    ['agent/workflow/42', 'link_retired'],
+    ['home/pet/skills', 'link_retired'],
+    ['me/advanced/social-listener', 'link_retired'],
+    ['social/listener', 'link_retired'],
+    ['me/social-listener', 'link_retired'],
+    ['me/share-card', 'link_retired'],
+    // kept: still one page each
+    ['me/settings', 'My>MyHome>Settings'],
+    ['me/devices/wearable', 'legacy:me/devices/wearable'],
+    ['me/advanced/api-keys', 'legacy:me/advanced/api-keys'],
+  ])('%s → %s', (link, expected) => {
+    expect(page(link)).toBe(expected);
+  });
+
+  it('the merged table only names pages that exist: zone tabs with a screen, and 我下的单 in the 分身 stack', () => {
+    const merged = FOUR_ZONE_MERGED_LEGACY_LINKS.map(({ to }) => to);
+    for (const to of merged) {
+      if (to.kind === 'zone') expect(fourZoneTarget(to.destination.zone, to.destination.tab)).not.toBe('unavailable');
+    }
+    const tabs = fs.readFileSync(path.join(ROOT, 'src', 'navigation', 'four-zone', 'FourZoneTabNavigator.tsx'), 'utf8');
+    expect(tabs).toContain('<TwinStack.Screen name="BuyerOrders" component={BuyerOrdersScreen}');
+  });
+
+  it('a build without M0 keeps the old pages and their links (D7)', () => {
+    const noM0 = legacyLinksWithM0Off();
+    for (const link of ['me/orders', 'me/promote', 'me/skills', 'me/wallet/backup', 'me/account']) {
+      expect(noM0.classifyFourZoneLegacyPath(link, false)).toEqual({ kind: 'legacy', path: link });
+    }
+  });
+
+  it('App.tsx: no hidden Me tab in the link table; the old me/... paths open 我的 with its home underneath; the merged ones only outside M0', () => {
+    const lf = configBlock.replace(/\r\n/g, '\n');
+    expect(lf).not.toMatch(/\n\s{10}Me: \{/);
+    expect(lf).toContain("My: {\n            initialRouteName: 'MyHome',");
+    const gated = configBlock.slice(configBlock.indexOf('...(MOBILE_M0_ENABLED'), configBlock.indexOf('}),', configBlock.indexOf('...(MOBILE_M0_ENABLED')));
+    for (const name of ['Profile', 'Account', 'ReferralDashboard', 'WalletSetup', 'WalletBackup', 'NotificationCenter', 'MySkills', 'MyOrders', 'SocialListener', 'Scan']) {
+      expect([name, gated.includes(`${name}: '`)]).toEqual([name, true]);
+      expect([name, (configBlock.match(new RegExp(`\\b${name}: 'me`, 'g')) ?? []).length]).toEqual([name, 1]);
+    }
   });
 });
 
@@ -229,8 +301,8 @@ describe('resolveFourZoneLinkState (App.tsx getStateFromPath, four-zone build)',
     const throwing = () => {
       throw new URIError('URI malformed');
     };
-    expect(() => resolveFourZoneLinkState('onboarding/social/%E0', throwing)).not.toThrow();
-    expect(resolveFourZoneLinkState('onboarding/social/%E0', throwing)).toEqual(notice('link_unknown'));
+    expect(() => resolveFourZoneLinkState('me/orders/%E0', throwing)).not.toThrow();
+    expect(resolveFourZoneLinkState('me/orders/%E0', throwing)).toEqual(notice('link_unknown'));
   });
   it.each(['%', 'my/%E0%A4%A', '/%zz/%', 'matters/pending?ref=%E0'])('malformed zone-looking link %s does not throw', (p) => {
     expect(() => resolveFourZoneLinkState(p, parser)).not.toThrow();

@@ -120,7 +120,7 @@ describe('both paths are bounded', () => {
     expect(birth).not.toMatch(/await (provisionCloudAgent|getInstanceById)\(/);
   });
 
-  it('the birth step: a lost answer takes the instance already there; no answer says 没有网络', () => {
+  it('the birth step: a lost answer takes the instance already there; no answer says 连不上服务器', () => {
     const birth = read('src/components/onboarding/steps/BirthStep.tsx');
     expect(birth).toContain(
       '          if (isNetworkFailure(e)) throw e;\n          const existing = await findOwnCloudInstance(left());\n          if (!existing) throw e;\n          return existing;\n',

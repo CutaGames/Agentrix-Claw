@@ -35,6 +35,39 @@ export const COMPOSIO_TOOLKIT_COPY: Readonly<Record<ComposioToolkitV0, { zh: str
   github: { zh: 'GitHub', en: 'GitHub' },
 };
 
+/**
+ * O-18 (E335, m154 fix 4): the calendar is connected only through Connector Beta, so the phone no longer offers Composio's
+ * Google Calendar. The shared contract still lists it (the web changes it separately); the phone filters it here. A
+ * Google Calendar connection made before stays on the page while it is live, so it can still be disconnected.
+ */
+export const MOBILE_RETIRED_COMPOSIO_TOOLKITS: ReadonlySet<string> = new Set<string>(['googlecalendar']);
+
+const LIVE_STATUSES = new Set(['active', 'pending', 'needs_reconnect']);
+
+/** The rows 我的 → 连接 shows: every offered app, plus a retired one only while a connection to it is still live. */
+export function mobileComposioRows(latestStatus: (toolkit: ComposioToolkitV0) => string | undefined): ComposioToolkitV0[] {
+  return COMPOSIO_CONNECT_TOOLKITS_V0.filter((toolkit) => {
+    if (!MOBILE_RETIRED_COMPOSIO_TOOLKITS.has(toolkit)) return true;
+    const status = latestStatus(toolkit);
+    return !!status && LIVE_STATUSES.has(status);
+  });
+}
+
+/** Connect / reconnect is offered only for apps the phone still offers. */
+export function mobileComposioConnectOffered(toolkit: ComposioToolkitV0): boolean {
+  return !MOBILE_RETIRED_COMPOSIO_TOOLKITS.has(toolkit);
+}
+
+export const RETIRED_CALENDAR_LINE = Object.freeze({
+  zh: '日历现在用这一页的「连日历」连接。这个旧连接还能在这里断开。',
+  en: 'Calendars are now connected with "Connect a calendar" on this page. This older connection can still be disconnected here.',
+});
+
+/** m154 fix 3: apps whose sign-in page is on Google, which mainland networks cannot reach. */
+export function composioToolkitNeedsGoogle(toolkit: ComposioToolkitV0): boolean {
+  return toolkit === 'gmail' || toolkit === 'googlecalendar';
+}
+
 export type ComposioConnectFailureV0 = 'not_allowed' | 'not_found' | 'already_connected' | 'busy' | 'not_configured' | 'unreadable' | 'unavailable' | 'no_session';
 
 export class ComposioConnectError extends Error {

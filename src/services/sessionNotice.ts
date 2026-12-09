@@ -10,7 +10,7 @@ export type SessionNotice = 'expired' | 'offline';
 
 export const SESSION_NOTICE_TEXT: Readonly<Record<SessionNotice, Readonly<{ zh: string; en: string }>>> = Object.freeze({
   expired: Object.freeze({ zh: '登录已过期，请重新登录。', en: 'Your sign-in has expired. Please sign in again.' }),
-  offline: Object.freeze({ zh: '网络不通，先用上次的登录。', en: 'No connection. Using your last sign-in.' }),
+  offline: Object.freeze({ zh: '连不上服务器，先用上次的登录。', en: "Can't reach the server. Using your last sign-in." }),
 });
 
 let current: SessionNotice | null = null;

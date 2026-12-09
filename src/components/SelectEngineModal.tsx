@@ -4,6 +4,7 @@ import { colors } from '../theme/colors';
 import { SUPPORTED_MODELS, ModelId, ModelOption } from '../stores/settingsStore';
 import { useI18n } from '../stores/i18nStore';
 import { apiFetch } from '../services/api';
+import { modelsWhenServerListEmpty, modelsWhileServerUnreachable, rememberServerModels } from '../services/serverModelList';
 import { themedStyles } from '../theme/useTheme';
 
 const { width } = Dimensions.get('window');
@@ -29,40 +30,53 @@ const BILLING_BADGE: Record<string, { label: string; color: string }> = {
 export function SelectEngineModal({ visible, onClose, selectedModelId, onSelect }: SelectEngineModalProps) {
   const { t } = useI18n();
   const [dynamicModels, setDynamicModels] = useState<DynamicModel[]>([]);
+  const [listLine, setListLine] = useState<{ zh: string; en: string } | null>(null);
 
   useEffect(() => {
     if (!visible) return;
     (async () => {
       try {
-        const models = await apiFetch<Array<{ id: string; label: string; provider: string; providerId: string; costTier: string; billingType?: string; positioning?: string; isDefault?: boolean }>>('/ai-providers/available-models');
+        const models = await apiFetch<Array<{ id: string; label: string; provider: string; providerId: string; costTier: string; billingType?: string; positioning?: string; isDefault?: boolean; selectionId?: string }>>('/ai-providers/available-models');
         if (Array.isArray(models) && models.length > 0) {
-          setDynamicModels(models.map((m) => ({
+          const next = models.map((m) => ({
             id: m.id,
             label: m.label,
             provider: m.provider,
             icon: m.billingType === 'platform' ? '🤖' : m.billingType === 'subscription' ? '🔄' : '🔑',
             availability: 'available' as const,
             costTier: m.costTier,
+            selectionId: m.selectionId,
             billingType: (m.billingType as DynamicModel['billingType']) || 'platform',
             providerName: m.provider,
-          })));
+          }));
+          setDynamicModels(next);
+          rememberServerModels(next);
+          setListLine(null);
+        } else if (Array.isArray(models)) {
+          // The server answered with no cloud model: on-device only, said so, not the kept copy (m154 fix review #3).
+          const empty = modelsWhenServerListEmpty(SUPPORTED_MODELS);
+          setDynamicModels(empty.models);
+          setListLine(empty.line);
         }
       } catch {
-        // Fallback to static models
+        // No made-up cloud list: on-device models plus the server's last list kept on this phone (m154 fix 2).
+        const fallback = modelsWhileServerUnreachable(SUPPORTED_MODELS);
+        setDynamicModels(fallback.models);
+        setListLine(fallback.line);
       }
     })();
   }, [visible]);
 
   const availableModels: DynamicModel[] = dynamicModels.length > 0
     ? dynamicModels.filter(m => m.availability === 'available')
-    : SUPPORTED_MODELS.filter(m => m.availability === 'available');
+    : modelsWhileServerUnreachable(SUPPORTED_MODELS).models.filter(m => m.availability === 'available');
 
   return (
     <Modal visible={visible} transparent animationType="slide">
       <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={onClose}>
         <View style={styles.content} onStartShouldSetResponder={() => true}>
           <Text style={styles.title}>{t({ en: 'Select Engine', zh: '选择引擎' })}</Text>
-          <Text style={styles.subtitle}>{t({ en: 'Choose the AI model for your agent', zh: '为您的智能体选择 AI 模型' })}</Text>
+          <Text style={styles.subtitle}>{listLine ? t(listLine) : t({ en: 'Choose the AI model for your agent', zh: '为您的智能体选择 AI 模型' })}</Text>
 
           <ScrollView style={styles.modelList} nestedScrollEnabled showsVerticalScrollIndicator={false}>
             {availableModels.map((m) => {

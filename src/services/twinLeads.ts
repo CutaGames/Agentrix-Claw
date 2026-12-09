@@ -211,7 +211,7 @@ export function twinLeadDecisionCopy(outcome: TwinLeadDecisionOutcome, answer: T
     return { tone: 'problem', text: { zh: '登录过期了，请重新登录后再试。', en: 'Your sign-in expired; sign in again and retry.' } };
   }
   if (outcome.kind === 'failed' && outcome.reason === 'network') {
-    return { tone: 'problem', text: { zh: '网络不通，没有改成。请稍后再试。', en: 'No connection, so nothing changed. Please try again later.' } };
+    return { tone: 'problem', text: { zh: '连不上服务器，没有改成。请稍后再试。', en: "Can't reach the server, so nothing changed. Please try again later." } };
   }
   return { tone: 'problem', text: { zh: '没有改成，请稍后再试。', en: 'Nothing changed; please try again later.' } };
 }

@@ -1,8 +1,8 @@
 /**
  * MyImportScreen — 我的 → 带入与备份 (A6, IOS-5; catalog `my/import`, web `/agents/:id/portability` through `/go/my/import`).
- * The way in for "bring your memory over": what it is, what will and will not happen, pasted text brought in right here
- * (MyImportPasteCard, F-13: preview, tick, write, through services/memoryBringIn.ts), and a button to the web page for
- * files, other sources and undo. The memory center (one tap away) lists what was added by hand; what was brought in is
+ * The way in for "bring your memory over": what it is, what will and will not happen, pasted text or a picked file
+ * brought in right here (MyImportPasteCard, F-13 and O-16 #6: preview, tick, write, through services/memoryBringIn.ts),
+ * and a button to the web page for files the phone cannot read, other sources and undo. The memory center (one tap away) lists what was added by hand; what was brought in is
  * listed, with its receipt and undo, on the web's 带入与备份 page (C-120).
  * This screen itself makes no request; the paste card does.
  */
@@ -13,7 +13,7 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getZoneWebUrl } from '../../services/webHandoff';
-import { MY_IMPORT_STEPS, myImportPromises } from '../../services/myImportWords';
+import { MY_IMPORT_FILE_ON_WEB, MY_IMPORT_FILE_WEB_BUTTON, MY_IMPORT_STEPS, myImportPromises } from '../../services/myImportWords';
 import { MyImportPasteCard } from './MyImportPasteCard';
 import { MEMORY_BROUGHT_IN_ENABLED } from '../../services/broughtInMemories';
 
@@ -47,9 +47,13 @@ export function MyImportScreen() {
       </View>
       {/* F-13 (FR-39): paste text and bring it in here; files and other sources stay on the web. */}
       <MyImportPasteCard webUrl={webUrl} />
+      {/* O-16 #6: files are picked in the card above; the web page reads more kinds and stays one tap away. */}
+      <Text style={styles.detail} testID="my-import-file-note">
+        {t(MY_IMPORT_FILE_ON_WEB)}
+      </Text>
       {webUrl ? (
         <TouchableOpacity style={styles.primary} onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" testID="my-import-web">
-          <Text style={styles.primaryText}>{t({ en: 'Bring it over on the web', zh: '到网页上带入' })}</Text>
+          <Text style={styles.primaryText}>{t(MY_IMPORT_FILE_WEB_BUTTON)}</Text>
         </TouchableOpacity>
       ) : null}
       <Text style={styles.muted}>{t({ en: 'You may need to sign in again on the web.', zh: '网页那边可能要重新登录。' })}</Text>

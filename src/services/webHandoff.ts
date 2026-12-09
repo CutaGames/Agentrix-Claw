@@ -41,6 +41,11 @@ export function getPassportWebPath(agentAccountId?: string | null): string {
   return TWIN_INTRO_WEB_PATH;
 }
 
+/** The web page where the authorizations' settlement limits are still changed (o16 review MEDIUM-1). */
+export const AGENT_ACCOUNT_WEB_PATH = '/agent-account';
+export function getAgentAccountWebUrl(baseUrl: string = APP_URL): string {
+  return joinWebUrl(baseUrl, AGENT_ACCOUNT_WEB_PATH);
+}
 export function getPassportWebUrl(agentAccountId?: string | null, baseUrl: string = APP_URL): string {
   return joinWebUrl(baseUrl, getPassportWebPath(agentAccountId));
 }

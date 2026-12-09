@@ -720,7 +720,7 @@ export function SocialListenerScreen() {
             <View style={styles.emptyEvents}>
               <Text style={styles.emptyEventsIcon}>✅</Text>
               <Text style={styles.emptyEventsText}>
-                {t({ en: 'No pending approvals. Agent draft replies will appear here when using "Approval Queue" strategy.', zh: '没有待审核项。使用"审核队列"策略时，Agent 草拟的回复会显示在这里。' })}
+                {t({ en: 'No pending approvals. Agent draft replies will appear here when using "Approval Queue" strategy.', zh: '没有待审核项。使用「审核队列」策略时，Agent 草拟的回复会显示在这里。' })}
               </Text>
             </View>
           ) : (

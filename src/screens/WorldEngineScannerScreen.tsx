@@ -369,7 +369,7 @@ export default function WorldEngineScannerScreen() {
       // friendlier Chinese message + offer Retry vs Back so users
       // aren't stranded after the alert.
       const friendly = rawMsg.toLowerCase().includes('network')
-        ? '网络连接失败,请检查网络后重试。如果持续失败,可能是后端图片上传服务暂时不可用。'
+        ? '网络连接失败,请检查网络后重试。如果一直失败,可能是图片上传暂时用不了。'
         : rawMsg || '网络错误,请检查后重试。';
       Alert.alert(
         '提交失败',
