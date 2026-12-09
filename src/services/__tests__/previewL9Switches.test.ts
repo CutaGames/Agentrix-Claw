@@ -78,8 +78,7 @@ describe('the four L9 switches in the APK build', () => {
         'MEMORY_BROUGHT_IN', 'AGENT_PASS_ISSUE',
         // O-12 (1.5.3, E335): connected apps and automations, both on in production; staging phones reached the sign-in page.
         'COMPOSIO_CONNECT', 'AGENT_AUTOMATIONS',
-        // E45: every ref except the baselines (it says '0' there, so the O-05 filter above sees it now).
-        'MOBILE_FOUR_ZONE_IA',
+        // O-27 (1.5.4): MOBILE_FOUR_ZONE_IA is gone (the four-zone IA is the only navigator).
       ].sort(),
     );
     for (const off of ['STAGING_SWITCH', 'PHONE_DEVICE_KEY', 'CHANNEL_INBOX', 'AGENT_MAILBOX', 'SPEND_APPROVAL_CARD',

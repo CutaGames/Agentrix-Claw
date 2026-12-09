@@ -118,7 +118,7 @@ export function SoulCoreViewScreen() {
       {q.isLoading || !v ? (
         <ActivityIndicator color={c.accent} style={{ marginTop: 24 }} />
       ) : (
-        <SoulCoreContent agentId={agentId as string} v={v} styles={styles} c={c} t={t} did={didQ.data ?? null} vcs={vcQ.data?.items ?? null} verify={verifyQ.data ?? null} onEditLimit={() => navigation.navigate('SovereigntyControlPlane', { agentAccountId: agentId })} />
+        <SoulCoreContent agentId={agentId as string} v={v} styles={styles} c={c} t={t} did={didQ.data ?? null} vcs={vcQ.data?.items ?? null} verify={verifyQ.data ?? null} onEditLimit={() => navigation.navigate('MyWallet')} />
       )}
     </ScrollView>
   );
@@ -182,7 +182,7 @@ function SoulCoreContent({
                   </View>
                 ))}
                 <Text style={styles.roadmapChip}>🔒 {t({ en: 'Chip-enforced cap (Soul Chip L1)', zh: '芯片硬强制（元神芯 L1）' })} · {t({ en: 'roadmap', zh: '路线图' })}</Text>
-                <TouchableOpacity onPress={onEditLimit} style={styles.linkBtn}><Text style={styles.linkBtnText}>{t({ en: 'Edit limits (Authorization Center) →', zh: '改上限（前往授权中枢）→' })}</Text></TouchableOpacity>
+                <TouchableOpacity onPress={onEditLimit} style={styles.linkBtn}><Text style={styles.linkBtnText}>{t({ en: 'Change the limit (Wallet & budget) →', zh: '改上限（前往钱包与预算）→' })}</Text></TouchableOpacity>
               </>
             ) : (
               <TouchableOpacity onPress={onEditLimit}><Text style={styles.linkBtnText}>{t({ en: 'No limit set — set a spending cap →', zh: '尚未设置花钱上限——去设置上限 →' })}</Text></TouchableOpacity>

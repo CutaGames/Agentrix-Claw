@@ -91,7 +91,7 @@ describe('A5 referrals on 需要你', () => {
     expect(opensReferrals({ alertKind: 'twin_lead' })).toBe(false);
     expect(opensReferrals({})).toBe(false);
     const page = read('src/screens/notifications/NotificationCenterScreen.tsx');
-    expect(page).toContain("} else if (INTRODUCTIONS_ENABLED && opensReferrals(row) && isMobileV6FeatureEnabled('mobile.four_zone_ia')) {");
+    expect(page).toContain('} else if (INTRODUCTIONS_ENABLED && opensReferrals(row)) {');
     expect(page).toContain("{ screen: 'Twin', params: { screen: 'TwinReferrals', params: { back }, initial: false } }, { pop: true }");
     expect(page).toContain("referrals: { zh: '点一下去看转介。', en: 'Tap to see your referrals.' },");
   });

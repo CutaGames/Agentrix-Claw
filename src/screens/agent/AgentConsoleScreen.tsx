@@ -14,6 +14,8 @@ import { apiFetch } from '../../services/api';
 import type { AgentStackParamList } from '../../navigation/types';
 import { TokenEnergyBar } from '../../components/TokenEnergyBar';
 import { useSettingsStore, SUPPORTED_MODELS } from '../../stores/settingsStore';
+import { PLATFORM_DEFAULT_MODEL_LABEL } from '../../services/serverModelList';
+import { modelDisplayLabel } from '../../utils/modelDisplayLabel';
 import { SelectEngineModal } from '../../components/SelectEngineModal';
 import { switchInstanceModel } from '../../services/openclaw.service';
 import { useI18n } from '../../stores/i18nStore';
@@ -80,9 +82,13 @@ export function AgentConsoleScreen() {
   const currentEngineId = isLocalOnlyModelId(selectedModelId)
     ? selectedModelId
     : activeInstance?.resolvedModel || selectedModelId;
-  const selectedModelLabel = dynamicModels.find((m) => m.id === currentEngineId)?.label
-    ?? SUPPORTED_MODELS.find((m) => m.id === currentEngineId)?.label
-    ?? currentEngineId;
+  // Names the server's model for this Agent; the phone's own routing default is never shown (m154 fix 2).
+  const shownEngineId = isLocalOnlyModelId(selectedModelId) ? selectedModelId : activeInstance?.resolvedModel || null;
+  const selectedModelLabel = (shownEngineId
+    ? dynamicModels.find((m) => m.id === shownEngineId)?.label
+      ?? SUPPORTED_MODELS.find((m) => m.id === shownEngineId)?.label
+      ?? modelDisplayLabel(shownEngineId, [])
+    : null) || activeInstance?.resolvedModelLabel || t(PLATFORM_DEFAULT_MODEL_LABEL);
 
   const { data: instanceSkillsRaw, refetch, isLoading } = useQuery({
     queryKey: ['instance-skills', activeInstance?.id],
@@ -145,10 +151,10 @@ export function AgentConsoleScreen() {
 
   const handleRestart = async () => {
     if (!activeInstance) return;
-    Alert.alert('Restart Agent', 'Restart your OpenClaw instance?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(t({ en: 'Restart Agent', zh: '重启 Agent' }), t({ en: 'Restart this Agent?', zh: '要重启这个 Agent 吗？' }), [
+      { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
       {
-        text: 'Restart', style: 'destructive', onPress: async () => {
+        text: t({ en: 'Restart', zh: '重启' }), style: 'destructive', onPress: async () => {
           try {
             await restartInstance(activeInstance.id);
             Alert.alert(t({ en: 'Success', zh: '成功' }), t({ en: 'Agent restarting...', zh: '智能体正在重启…' }));
@@ -165,12 +171,12 @@ export function AgentConsoleScreen() {
       <View style={styles.empty}>
         <Text style={styles.emptyIcon}>🤖</Text>
         <Text style={styles.emptyTitle}>{t({ en: 'No Agent Connected', zh: '尚未连接智能体' })}</Text>
-        <Text style={styles.emptySub}>{t({ en: 'Deploy or connect an OpenClaw instance to get started.', zh: '先部署或连接一个 OpenClaw 实例即可开始。' })}</Text>
+        <Text style={styles.emptySub}>{t({ en: 'Deploy or connect an Agent to get started.', zh: '先部署或连接一个 Agent 即可开始。' })}</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={() => navigation.navigate('DeploySelect')}>
           <Text style={styles.primaryBtnText}>🚀 {t({ en: 'Deploy / Connect Agent →', zh: '部署 / 连接智能体 →' })}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border, marginTop: 8 }]} onPress={() => navigation.navigate('OpenClawBind')}>
-          <Text style={[styles.primaryBtnText, { color: colors.textSecondary }]}>{t({ en: 'Connect existing OpenClaw', zh: '连接已有 OpenClaw' })}</Text>
+          <Text style={[styles.primaryBtnText, { color: colors.textSecondary }]}>{t({ en: 'Connect an existing Agent', zh: '连接已有的 Agent' })}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -391,7 +397,7 @@ export function AgentConsoleScreen() {
             {([
               { icon: '📷', label: t({ en: 'Scan QR', zh: '扫一扫' }), route: 'Scan' as const },
               { icon: '📋', label: t({ en: 'Activity Logs', zh: '活动日志' }), route: 'AgentLogs' as const },
-              { icon: '💻', label: t({ en: 'Desktop Control', zh: '桌面控制' }), route: 'DesktopControl' as const },
+              { icon: '💻', label: t({ en: 'Desktop Control', zh: '电脑上' }), route: 'DesktopControl' as const },
               { icon: '⌚', label: t({ en: 'Wearables', zh: '可穿戴设备' }), route: 'WearableHub' as const },
               { icon: '🧠', label: t({ en: 'Memory Hub', zh: '记忆中心' }), route: 'MemoryManagement' as const },
               { icon: '🗃️', label: t({ en: 'Memory Slots', zh: '记忆槽' }), route: 'AgentMemory' as const },

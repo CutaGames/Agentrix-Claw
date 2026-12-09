@@ -5,6 +5,7 @@ import {
   evaluateMobileV6FeatureFlagProvider,
   getMobileV6FeatureFlags,
   isMobileV6FeatureEnabled,
+  isMobileV6FeatureFlagName,
   resetMobileV6FeatureFlags,
   resolveMobileV6FeatureFlags,
 } from '../mobileV6FeatureFlags';
@@ -25,14 +26,12 @@ import { MobileV6QueryFacade } from '../mobileV6Client';
 describe('Mobile V6 feature gates', () => {
   afterEach(() => resetMobileV6FeatureFlags());
 
-  it('defaults every V6 capability off except the four-zone IA (O-05: what users have since 1.3.0)', () => {
+  it('defaults every V6 capability off; no navigator flag is left (O-27: the four-zone IA is the only one)', () => {
     expect(DEFAULT_MOBILE_V6_FEATURE_FLAGS).toEqual({
       'mobile.v6_ia': false,
-      'mobile.agent_first_ia': false,
       'mobile.agent_economy_v1': false,
       'mobile.trust_loop': false,
       'mobile.soul_card_nfc': false,
-      'mobile.four_zone_ia': true,
     });
     expect(Object.isFrozen(DEFAULT_MOBILE_V6_FEATURE_FLAGS)).toBe(true);
   });
@@ -41,7 +40,6 @@ describe('Mobile V6 feature gates', () => {
     expect(resolveMobileV6FeatureFlags({
       local: {
         'mobile.v6_ia': true,
-        'mobile.agent_first_ia': true,
         'mobile.agent_economy_v1': true,
         'mobile.trust_loop': true,
       },
@@ -52,21 +50,18 @@ describe('Mobile V6 feature gates', () => {
       killSwitches: {
         'mobile.v6_ia': true,
         'mobile.agent_economy_v1': true,
-        'mobile.four_zone_ia': true,
       },
     })).toEqual({
       'mobile.v6_ia': false,
-      'mobile.agent_first_ia': true,
       'mobile.agent_economy_v1': false,
       'mobile.trust_loop': false,
       'mobile.soul_card_nfc': true,
-      'mobile.four_zone_ia': false,
     });
   });
-  it('O-05: only an explicit off turns the four-zone IA off', () => {
-    expect(resolveMobileV6FeatureFlags({})['mobile.four_zone_ia']).toBe(true);
-    expect(resolveMobileV6FeatureFlags({ local: { 'mobile.four_zone_ia': undefined } })['mobile.four_zone_ia']).toBe(true);
-    expect(resolveMobileV6FeatureFlags({ local: { 'mobile.four_zone_ia': false } })['mobile.four_zone_ia']).toBe(false);
+  it('O-27: the removed navigator flags are not flag names any more', () => {
+    expect(isMobileV6FeatureFlagName('mobile.four_zone_ia')).toBe(false);
+    expect(isMobileV6FeatureFlagName('mobile.agent_first_ia')).toBe(false);
+    expect(resolveMobileV6FeatureFlags({ local: { 'mobile.agent_first_ia': true } } as any)).not.toHaveProperty('mobile.agent_first_ia');
   });
 
   it('ignores malformed values and fails provider evaluation closed', () => {

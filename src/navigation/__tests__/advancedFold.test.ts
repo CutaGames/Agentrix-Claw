@@ -24,7 +24,7 @@ describe('我的 → 设备', () => {
 describe('我的 → 设置', () => {
   const screen = read('src/screens/me/ClawSettingsScreen.tsx');
   it('the local AI model and wearables are the last group, 高级, closed until tapped; the rows still open their pages', () => {
-    expect(screen).toContain("zh: '高级：本地 AI 模型和可穿戴设备'");
+    expect(screen).toContain("zh: '高级：本机模型和可穿戴设备'");
     expect(screen).toContain('const [advancedOpen, setAdvancedOpen] = useState(false);');
     expect(screen).toMatch(/advancedGroup,\r?\n  \];/);
     expect(screen).not.toContain("title: t({ en: 'AI Engine', zh: 'AI 引擎' })");

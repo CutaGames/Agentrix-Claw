@@ -46,7 +46,7 @@ type Nav = NativeStackNavigationProp<PlazaStackParamList, 'PlazaRoot'>;
 type Segment = 'skills' | 'tasks' | 'pets' | 'resources';
 
 const SEGMENTS: Array<{ key: Segment; label: { en: string; zh: string }; emoji: string }> = [
-  { key: 'skills', label: { en: 'OpenClaw Skills', zh: 'OpenClaw 技能' }, emoji: '⚡' },
+  { key: 'skills', label: { en: 'Skills', zh: '技能' }, emoji: '⚡' },
   { key: 'tasks', label: { en: 'Tasks', zh: '任务' }, emoji: '💼' },
   { key: 'pets', label: { en: 'Pets', zh: '宠物' }, emoji: '🐾' },
   { key: 'resources', label: { en: 'Resources & Goods', zh: '资源与商品' }, emoji: '📦' },

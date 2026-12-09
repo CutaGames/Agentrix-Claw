@@ -2,25 +2,39 @@
  * TwinMandateSection — 分身 → 公开状态 → 代表范围 (Representation Mandate,
  * REQ-backend-033, D16 / 8.3).
  *
- * Reads what the twin may do on the owner's behalf and offers only tightening:
+ * Reads what the twin may do on the owner's behalf and offers tightening:
  * drop one item (action, audience, channel, mode), end within 7 days, or
  * revoke. Each change is confirmed first and the section re-reads the backend
- * afterwards. Granting and widening open the web (preview + recent sign-in).
+ * afterwards. O-16 (1.5.4): widening an active mandate one item at a time (add an
+ * action, an audience, a channel; every published topic; no end date) goes the
+ * web's way: the server's preview says what widens, the owner taps 确认扩大, the
+ * write carries that preview's digest, and a recent sign-in is confirmed with the
+ * phone key where the build has one (otherwise: within 10 minutes of signing in,
+ * or on the web). Granting a first mandate, money and answer modes stay on the web.
  */
 import React from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  TWIN_MANDATE_WIDENED_WORDS,
+  widenOutcomeWords,
   availableTwinMandateNarrowings,
+  availableTwinMandateWidenings,
   describeTwinMandateLimits,
   narrowTwinMandate,
+  previewTwinMandateWidening,
   readTwinMandate,
   revokeTwinMandate,
+  widenTwinMandate,
   type TwinMandateNarrowing,
   type TwinMandateOutcome,
   type TwinMandateRead,
+  type TwinMandateWidenOutcome,
+  type TwinMandateWidenPreview,
+  type TwinMandateWidening,
 } from '../../services/twinMandate';
-import { getTwinWebUrl } from '../../services/webHandoff';
+import { deviceKeyStepUpDeps } from '../../services/deviceKeyStepUpSession';
+import { getTwinStatusWebUrl, getTwinWebUrl } from '../../services/webHandoff';
 import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import type {
@@ -69,6 +83,36 @@ function narrowingText(change: TwinMandateNarrowing, lang: Lang): string {
       return lang === 'zh' ? `不再用${MODE_TEXT[change.mode].zh}` : `No ${MODE_TEXT[change.mode].en.toLowerCase()}`;
     case 'end_within_7d':
       return lang === 'zh' ? '7 天后失效' : 'End in 7 days';
+  }
+}
+
+function wideningText(change: TwinMandateWidening, lang: Lang): string {
+  switch (change.kind) {
+    case 'add_action':
+      return lang === 'zh' ? `加上：${ACTION_TEXT[change.action].zh}` : `Add: ${ACTION_TEXT[change.action].en}`;
+    case 'add_audience':
+      return lang === 'zh' ? `也面向${AUDIENCE_TEXT[change.audience].zh}` : `Also for: ${AUDIENCE_TEXT[change.audience].en}`;
+    case 'add_channel':
+      return lang === 'zh' ? `也用${CHANNEL_TEXT[change.channel].zh}` : `Also on: ${CHANNEL_TEXT[change.channel].en}`;
+    case 'all_topics':
+      return lang === 'zh' ? '话题放宽到全部已公开的' : 'Every published topic';
+    case 'no_end_date':
+      return lang === 'zh' ? '不设到期日（直到撤销）' : 'No end date (until revoked)';
+  }
+}
+
+function wideningKey(change: TwinMandateWidening): string {
+  switch (change.kind) {
+    case 'add_action':
+      return `action-${change.action}`;
+    case 'add_audience':
+      return `audience-${change.audience}`;
+    case 'add_channel':
+      return `channel-${change.channel}`;
+    case 'all_topics':
+      return 'topics-all';
+    case 'no_end_date':
+      return 'no-end';
   }
 }
 
@@ -126,11 +170,48 @@ export function TwinMandateSection({ agentAccountId }: { agentAccountId: string 
     onSuccess: onOutcome,
     onSettled: () => void queryClient.invalidateQueries({ queryKey: key }),
   });
-  const busy = narrow.isPending || revoke.isPending;
-  const openWeb = () => void Linking.openURL(getTwinWebUrl(agentAccountId || null)).catch(() => undefined);
+  // O-16: widening — the server's preview first, then the owner's 确认扩大 (TwinMandateSettings on the web, same steps).
+  const [widenPending, setWidenPending] = React.useState<{ change: TwinMandateWidening; preview: TwinMandateWidenPreview } | null>(null);
+  const [widenNotice, setWidenNotice] = React.useState<{ zh: string; en: string } | null>(null);
+  const widenPreview = useMutation({
+    mutationFn: (change: TwinMandateWidening) =>
+      read.kind === 'ready' && read.mandate
+        ? previewTwinMandateWidening(agentAccountId, read.mandate, change)
+        : Promise.resolve({ kind: 'blocked' as const, reason: 'no_mandate' }),
+    onSuccess: (result, change) => {
+      if (result.kind === 'preview') {
+        setWidenPending({ change, preview: result.preview });
+        return;
+      }
+      setWidenPending(null);
+      setWidenNotice(
+        result.kind === 'not_a_widening'
+          ? { zh: '服务器说这不是放宽，没有改动。', en: 'The server says this does not widen anything; nothing changed.' }
+          : { zh: '没能读到会放宽什么，没有改动。请稍后再试。', en: 'Could not read what this widens; nothing changed. Try again later.' },
+      );
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+  const widen = useMutation({
+    mutationFn: async (preview: TwinMandateWidenPreview): Promise<TwinMandateWidenOutcome> => {
+      const stepUp = await deviceKeyStepUpDeps(t({ en: 'Confirm it is you to widen what your twin may do', zh: '确认是你本人，放宽分身的代表范围' }));
+      return widenTwinMandate(agentAccountId, preview, { stepUp });
+    },
+    onSuccess: (outcome) => {
+      setWidenPending(null);
+      setWidenNotice(widenOutcomeWords(outcome));
+    },
+    onError: () => {
+      setWidenPending(null);
+      setWidenNotice({ zh: '没有改动，请稍后再试。', en: 'Nothing changed. Try again later.' });
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: key }),
+  });
+  const busy = narrow.isPending || revoke.isPending || widenPreview.isPending || widen.isPending;
+  const openWeb = () => void Linking.openURL(getTwinStatusWebUrl(agentAccountId || null) ?? getTwinWebUrl(agentAccountId || null)).catch(() => undefined);
 
   const confirmNarrow = (change: TwinMandateNarrowing) =>
-    Alert.alert(narrowingText(change, lang), t({ en: 'Takes effect now. Widening it again happens on the web.', zh: '立即生效。以后要放宽，得到网页上确认。' }), [
+    Alert.alert(narrowingText(change, lang), t({ en: 'Takes effect now. You can widen it again later after seeing what widens.', zh: '立即生效。以后要放宽，先看一眼会放宽什么，再确认。' }), [
       { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
       { text: t({ en: 'Narrow', zh: '收窄' }), style: 'destructive', onPress: () => narrow.mutate(change) },
     ]);
@@ -147,6 +228,7 @@ export function TwinMandateSection({ agentAccountId }: { agentAccountId: string 
   const mandate = read.kind === 'ready' ? read.mandate : null;
   const active = mandate?.status === 'active';
   const options = mandate && active ? availableTwinMandateNarrowings(mandate) : [];
+  const widenings = mandate && active ? availableTwinMandateWidenings(mandate) : [];
   const limits = mandate ? describeTwinMandateLimits(mandate) : null;
 
   return (
@@ -226,9 +308,75 @@ export function TwinMandateSection({ agentAccountId }: { agentAccountId: string 
           <Text style={styles.revokeText}>{t({ en: 'Revoke mandate', zh: '撤销代表授权' })}</Text>
         </TouchableOpacity>
       ) : null}
+      {widenings.length > 0 && !widenPending ? (
+        <View style={styles.widenBlock} testID="twin-mandate-widen">
+          <Text style={styles.section}>{t({ en: 'Widen', zh: '放宽' })}</Text>
+          <Text style={styles.muted}>
+            {t({ en: 'Pick one; you see exactly what widens before anything changes.', zh: '选一项，先看会放宽什么，你确认之后才生效。' })}
+          </Text>
+          <View style={styles.chips}>
+            {widenings.map((change) => (
+              <TouchableOpacity
+                key={wideningKey(change)}
+                style={styles.chip}
+                onPress={() => {
+                  setWidenNotice(null);
+                  widenPreview.mutate(change);
+                }}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={wideningText(change, lang)}
+                testID={`twin-mandate-widen-${wideningKey(change)}`}
+              >
+                <Text style={styles.chipText}>{wideningText(change, lang)}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      ) : null}
+      {widenPending ? (
+        <View style={styles.confirmBox} testID="twin-mandate-widen-confirm">
+          <Text style={styles.line}>{wideningText(widenPending.change, lang)}</Text>
+          <Text style={styles.muted}>{t({ en: 'This widens what the twin may do for you:', zh: '这会扩大分身能替你做的范围：' })}</Text>
+          {widenPending.preview.widened.map((field) => (
+            <Text key={field} style={styles.muted} testID={`twin-mandate-widened-${field}`}>
+              {`· ${TWIN_MANDATE_WIDENED_WORDS[field] ? t(TWIN_MANDATE_WIDENED_WORDS[field]) : t({ en: 'Other terms', zh: '其他条款' })}`}
+            </Text>
+          ))}
+          <Text style={styles.muted}>
+            {t({
+              en: 'Widening needs a recent sign-in; it takes effect once you confirm, and you can narrow or revoke it at any time.',
+              zh: '扩大范围要你最近登录过；确认之后立刻生效，随时可以收窄或撤销。',
+            })}
+          </Text>
+          <View style={styles.chips}>
+            <TouchableOpacity
+              style={styles.confirmButton}
+              onPress={() => widen.mutate(widenPending.preview)}
+              disabled={busy}
+              accessibilityRole="button"
+              testID="twin-mandate-confirm-widen"
+            >
+              <Text style={styles.confirmText}>{t({ en: 'Confirm widening', zh: '确认扩大' })}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.chip} onPress={() => setWidenPending(null)} disabled={busy} accessibilityRole="button" testID="twin-mandate-widen-cancel">
+              <Text style={styles.chipText}>{t({ en: 'Not now', zh: '先不改' })}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+      {widenNotice ? (
+        <Text style={styles.notice} accessibilityLiveRegion="polite" testID="twin-mandate-widen-notice">
+          {t(widenNotice)}
+        </Text>
+      ) : null}
       {busy ? <ActivityIndicator /> : null}
       <TouchableOpacity onPress={openWeb} accessibilityRole="button" style={styles.linkButton} testID="twin-mandate-open-web">
-        <Text style={styles.linkText}>{t({ en: 'Grant or widen on the web', zh: '到网页上授权或放宽' })}</Text>
+        <Text style={styles.linkText}>
+          {mandate
+            ? t({ en: 'More on the web (collecting money, answer modes)', zh: '到网页上做更多（代收钱、回答方式）' })
+            : t({ en: 'Grant on the web', zh: '到网页上授权' })}
+        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -246,6 +394,11 @@ const makeStyles = (c: Palette) =>
     chipText: { color: c.textPrimary, fontSize: 13, fontWeight: '600' },
     revokeButton: { minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.danger },
     revokeText: { color: c.danger, fontSize: 14, fontWeight: '800' },
+    widenBlock: { gap: 6 },
+    confirmBox: { gap: 6, backgroundColor: c.bgSecondary, borderRadius: 12, padding: 12 },
+    confirmButton: { minHeight: 40, borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: c.primary },
+    confirmText: { color: c.onAccent, fontSize: 14, fontWeight: '800' },
+    notice: { color: c.textPrimary, fontSize: 13, lineHeight: 19, backgroundColor: c.bgSecondary, borderRadius: 10, padding: 8 },
     linkButton: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
     linkText: { color: c.accent, fontSize: 13, fontWeight: '800' },
   });

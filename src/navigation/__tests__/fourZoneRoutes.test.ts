@@ -1,5 +1,5 @@
 /**
- * M1-b (2026-09-27) — four-zone navigator skeleton (flag mobile.four_zone_ia).
+ * M1-b (2026-09-27) — four-zone navigator (the only navigator since 1.5.4, O-27).
  *
  * Pure checks on the route table plus source guards that the navigator files
  * register exactly the names the table uses (RN components cannot render
@@ -27,8 +27,9 @@ const NAV_DIR = path.resolve(__dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(NAV_DIR, rel), 'utf8');
 
 describe('route table', () => {
-  it('is the default since O-05 (1.5.3): a build or bundle that sets nothing gets the four zones', () => {
-    expect(DEFAULT_MOBILE_V6_FEATURE_FLAGS['mobile.four_zone_ia']).toBe(true);
+  it('is the only IA since O-27 (1.5.4): no flag picks a navigator any more', () => {
+    expect(Object.keys(DEFAULT_MOBILE_V6_FEATURE_FLAGS)).not.toContain('mobile.four_zone_ia');
+    expect(Object.keys(DEFAULT_MOBILE_V6_FEATURE_FLAGS)).not.toContain('mobile.agent_first_ia');
   });
 
   it('covers every catalog tab with a screen or the honest notice', () => {
@@ -60,9 +61,10 @@ describe('route table', () => {
   });
 
   it('unbuilt tabs open the notice, never a guessed screen', () => {
-    expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'bookings' })).toEqual({
+    // O-24 (1.5.4) built twin/bookings; twin/services is still not on the phone.
+    expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'services' })).toEqual({
       name: ZONE_UNAVAILABLE_ROUTE,
-      params: { zone: 'twin', tab: 'bookings' },
+      params: { zone: 'twin', tab: 'services' },
     });
     // T7: 收入与回执 is built now.
     expect(resolveFourZoneNavigation({ zone: 'twin', tab: 'income' })).toEqual({
@@ -120,9 +122,10 @@ describe('navigator source guards', () => {
     }
   });
 
-  it('the notice route exists at the root and the flag gates the navigator', () => {
+  it('the notice route exists at the root and Main is always the four-zone navigator (O-27)', () => {
     expect(root).toMatch(new RegExp(`name="${ZONE_UNAVAILABLE_ROUTE}"`));
-    expect(main).toMatch(/isMobileV6FeatureEnabled\('mobile\.four_zone_ia'\)\) return <FourZoneTabNavigator \/>/);
+    expect(main).toMatch(/export function MainTabNavigator\(\) \{\s*return <FourZoneTabNavigator \/>;\s*\}/);
+    expect(main).not.toMatch(/AgentFirstTabNavigator|LegacyMainTabNavigator|WorldStackNavigator|PlazaStackNavigator/);
   });
 
   it('keeps retired and remote-execution screens out of the four-zone IA', () => {

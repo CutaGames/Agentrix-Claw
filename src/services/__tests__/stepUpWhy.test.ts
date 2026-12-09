@@ -92,35 +92,16 @@ describe('the sheet', () => {
     expect(sheet).toContain("{stepUpWebOnlyLines(phase.why ?? 'other', phase.canRegisterPhone === true).map((line) => (");
   });
 
-  it('fix8 N-9: reads the four-zone flag when the sheet opens, not when the file loads', () => {
-    // MainTabNavigator sets the flag snapshot in its body, after all its imports (StepUpSheet among them) have loaded,
-    // so a module-level `= isMobileV6FeatureEnabled(...)` was always the all-off default and 去登记这台手机 never showed.
+  it('fix8 N-9 / O-27: 我的 → 设备 is always registered, so 去登记这台手机 is offered whenever the phone can hold a key', () => {
+    // fix8 N-9: a module-level `= isMobileV6FeatureEnabled(...)` read the all-off default; O-27 (1.5.4) made the four-zone
+    // IA the only one, so the page is always there and no flag is read.
     expect(sheet).not.toMatch(/^(export )?const [A-Za-z_]+ = isMobileV6FeatureEnabled\(/m);
-    expect(sheet).toContain("const registerPhoneRouteBuilt = (): boolean => isMobileV6FeatureEnabled('mobile.four_zone_ia');");
+    expect(sheet).toContain('const registerPhoneRouteBuilt = (): boolean => true;');
     const nav = read('src/navigation/MainTabNavigator.tsx');
     expect(nav).toMatch(/^configureMobileV6FeatureFlagsFromEnvironment\(\);$/m);
     // A binary without the key module cannot register, so it is not offered there.
     const session = read('src/services/deviceKeyStepUpSession.ts');
     expect(session).toContain('export function thisPhoneCanHoldDeviceKey(): boolean {\n  return phoneDeviceKeyNative() !== null;\n}');
-  });
-
-  it('fix8 N-9: the four-zone flag is the default until the environment is read, then follows it', () => {
-    jest.isolateModules(() => {
-      const previous = process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
-      // O-05: the default is on now, so the environment turns it off to show that the read happens.
-      process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '0';
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const flags = require('../mobileV6FeatureFlags') as typeof import('../mobileV6FeatureFlags');
-      try {
-        expect(flags.isMobileV6FeatureEnabled('mobile.four_zone_ia')).toBe(true);
-        flags.configureMobileV6FeatureFlagsFromEnvironment();
-        expect(flags.isMobileV6FeatureEnabled('mobile.four_zone_ia')).toBe(false);
-      } finally {
-        flags.resetMobileV6FeatureFlags();
-        if (previous === undefined) delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
-        else process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = previous;
-      }
-    });
   });
 
   it('registering cancels the action (nothing confirmed) and opens 我的 → 设备; 到网页上确认 and 重新登录 stay', () => {

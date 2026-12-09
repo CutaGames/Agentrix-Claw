@@ -62,8 +62,11 @@ describe('the chat title', () => {
   it('the chat screen uses both, in the bar and in the settings sheet', () => {
     const chat = fs.readFileSync(path.join(ROOT, 'src/screens/agent/AgentChatScreen.tsx'), 'utf8');
     expect(chat).toContain('🤖 {agentTitleName(instanceName, t)}');
-    const label = 'modelDisplayLabel(resolvedModelLabel || effectiveModelId, [availableModels, SUPPORTED_MODELS])';
-    expect(chat.split(label).length - 1).toBe(2);
+    expect(chat.split('{chatBarModelLabel}').length - 1).toBe(2);
+    // m154 fix 2: the bar names the server's model for this Agent, never the phone's routing default.
+    expect(chat).toContain('resolvedModelLabel || chatBarModelId({');
+    expect(chat).toContain(') || t(PLATFORM_DEFAULT_MODEL_LABEL);');
+    expect(chat).not.toContain('modelDisplayLabel(resolvedModelLabel || effectiveModelId');
     expect(chat).not.toContain('?.label || effectiveModelId}');
   });
 });

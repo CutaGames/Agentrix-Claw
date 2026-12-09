@@ -41,7 +41,7 @@ export function ShareCardScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <ShareCardView
           shareUrl={shareUrl}
-          title={title ?? 'Agentrix Claw'}
+          title={title ?? 'Agentrix'}
           subtitle={subtitle}
           headerEmoji={headerEmoji}
           imageUrl={imageUrl}

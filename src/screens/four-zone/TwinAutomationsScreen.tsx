@@ -153,7 +153,7 @@ export function TwinAutomationsScreen() {
         <Text style={styles.muted} testID="twin-automations-empty">
           {t({
             en: 'No automations yet. Say "every day at 8am send my calendar to Telegram" in a chat; the Agent will ask you to confirm first.',
-            zh: '还没有自动化。在对话里说"每天早上 8 点把日程发到 Telegram"，Agent 会先请你确认。',
+            zh: '还没有自动化。在对话里说「每天早上 8 点把日程发到 Telegram」，Agent 会先请你确认。',
           })}
         </Text>
       ) : null}

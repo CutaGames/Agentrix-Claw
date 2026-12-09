@@ -3,7 +3,7 @@
     "name": "Agentrix",
     "slug": "agentrix-mobile",
     "scheme": "agentrix",
-    "version": "1.5.3",
+    "version": "1.5.4",
     "orientation": "portrait",
     "icon": "./Agentrix Logo/agentrix_app_icon_1024.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.agentrix.claw",
-      "buildNumber": "16",
+      "buildNumber": "17",
       "infoPlist": {
         "CFBundleDisplayName": "Agentrix",
         "CFBundleDevelopmentRegion": "zh-Hans",
@@ -61,7 +61,7 @@
       }
     },
     "android": {
-      "versionCode": 16,
+      "versionCode": 17,
       "adaptiveIcon": {
         "foregroundImage": "./Agentrix Logo/agentrix_app_icon_1024.png",
         "backgroundColor": "#000000"
@@ -109,7 +109,7 @@
       "en": "./locales/en.json"
     },
     "newArchEnabled": true,
-    "runtimeVersion": "1.5.3",
+    "runtimeVersion": "1.5.4",
     "updates": {
       "enabled": true,
       "checkAutomatically": "NEVER",
@@ -122,7 +122,8 @@
         {
           "android": {
             "newArchEnabled": true,
-            "ndkVersion": "27.0.12077973"
+            "ndkVersion": "27.0.12077973",
+            "useLegacyPackaging": true
           },
           "ios": {
             "deploymentTarget": "16.0",

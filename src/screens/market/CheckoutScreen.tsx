@@ -466,10 +466,10 @@ export function CheckoutScreen() {
       navigation.navigate('ShareCard', {
         shareUrl: `https://agentrix.top/skill/${skillId}?ref=purchase`,
         title: displayName,
-        userName: 'Agentrix User',
+        userName: language === 'zh' ? 'Agentrix 用户' : 'Agentrix User',
         subtitle: isResource
-          ? (language === 'zh' ? '刚刚在 Agentrix Marketplace 完成购买' : 'Just purchased on Agentrix Marketplace')
-          : (language === 'zh' ? '刚刚在 Agentrix Marketplace 解锁' : 'Just unlocked on Agentrix Marketplace'),
+          ? (language === 'zh' ? '刚刚在 Agentrix 市场完成购买' : 'Just purchased on Agentrix Marketplace')
+          : (language === 'zh' ? '刚刚在 Agentrix 市场解锁' : 'Just unlocked on Agentrix Marketplace'),
         headerEmoji: skill?.icon || (isResource ? '📦' : '⚡'),
         categoryLabel: isResource ? (language === 'zh' ? '资源' : 'RESOURCE') : (language === 'zh' ? '技能' : 'SKILL'),
         priceLabel: skill?.price ? `$${Number(skill.price).toFixed(2)} / ${skill?.priceUnit || 'USD'}` : (language === 'zh' ? '已购买' : 'Paid'),
@@ -486,7 +486,9 @@ export function CheckoutScreen() {
       });
     } catch {
       Share.share({
-        message: `I just purchased "${displayName}" on Agentrix Claw! 🎉\nhttps://agentrix.top/skill/${skillId}`,
+        message: language === 'zh'
+          ? `我刚在 Agentrix 上买了「${displayName}」！🎉\nhttps://agentrix.top/skill/${skillId}`
+          : `I just purchased "${displayName}" on Agentrix! 🎉\nhttps://agentrix.top/skill/${skillId}`,
       });
     }
   }, [language, navigation, skill, skillId, skillName]);

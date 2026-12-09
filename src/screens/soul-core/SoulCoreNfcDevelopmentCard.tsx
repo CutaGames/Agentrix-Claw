@@ -218,7 +218,7 @@ export function SoulCoreNfcDevelopmentCard({ agentId }: { agentId: string }) {
       <Text style={styles.title}>{t({ en: 'Tap your Soul Core card', zh: '贴上你的元神芯' })}</Text>
       <Text style={styles.body}>{t({
         en: 'The app attempts a one-time backend challenge. If unavailable it visibly falls back to local-only validation; neither result proves genuine hardware or grants production SE assurance.',
-        zh: '应用会尝试后端一次性 challenge；不可用时明确降级为仅本地验证。两者都不能独立证明硬件真伪，也不会升级为生产级 SE 保证。',
+        zh: '应用会先请服务器出一道一次性验证题；服务器出不了时只在手机上验证。两者都不能独立证明硬件真伪，也不会升级为生产级 SE 保证。',
       })}</Text>
 
       {stage ? (

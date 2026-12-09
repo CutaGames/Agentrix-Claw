@@ -78,7 +78,7 @@ export function OpenClawSkillsTab() {
       <View style={styles.searchRow}>
         <TextInput
           style={styles.searchInput}
-          placeholder={t({ en: 'Search OpenClaw skills...', zh: '搜索 OpenClaw 技能...' })}
+          placeholder={t({ en: 'Search skills...', zh: '搜索技能…' })}
           placeholderTextColor={colors.textMuted}
           value={search}
           onChangeText={setSearch}
@@ -274,7 +274,7 @@ export function ClawMarketplaceScreen() {
           style={[styles.tabItem, activeTab === 'skills' && styles.tabItemActive]}
           onPress={() => setActiveTab('skills')}
         >
-          <Text style={[styles.tabText, activeTab === 'skills' && styles.tabTextActive]}>{t({ en: 'OpenClaw Skills', zh: 'OpenClaw 技能' })}</Text>
+          <Text style={[styles.tabText, activeTab === 'skills' && styles.tabTextActive]}>{t({ en: 'Skills', zh: '技能' })}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tabItem, activeTab === 'tasks' && styles.tabItemActive]}

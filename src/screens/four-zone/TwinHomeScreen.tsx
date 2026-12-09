@@ -1,5 +1,5 @@
 /**
- * TwinHomeScreen — 分身 zone root (flag `mobile.four_zone_ia`).
+ * TwinHomeScreen — 分身 zone root (four-zone, the only navigator).
  *
  * No twin yet (product doc 1.9 step 1): explain "private first, about 10
  * minutes, confirm each item before anything goes public", with one primary

@@ -36,6 +36,17 @@ export const MY_IMPORT_PROMISES: readonly ImportCopy[] = [
 ];
 
 /**
+ * O-16 (1.5.4): bringing in a file. The web page takes the exported file and shows the same preview and ticks; this app
+ * has no file picker (no `expo-document-picker` in the build, and none is added in 1.5.4), so the page says where files
+ * go instead of a button that cannot open one. Pasted text is brought in right here (MyImportPasteCard).
+ */
+export const MY_IMPORT_FILE_ON_WEB: ImportCopy = {
+  zh: '导出的文件（比如 ChatGPT 导出的压缩包、规则文件）要在网页上选：这个版本的应用还不能从手机里选文件。网页上一样先看预览、勾选，确认后才写入。文字可以直接在上面粘贴带入。',
+  en: 'Exported files (such as a ChatGPT export or a rules file) are picked on the web: this version of the app cannot pick files from the phone yet. The web shows the same preview and ticks, and writes only after you confirm. Text can be pasted in right above.',
+};
+export const MY_IMPORT_FILE_WEB_BUTTON: ImportCopy = { zh: '到网页上选文件带入', en: 'Bring in a file on the web' };
+
+/**
  * fix7 F-13: with the memory center's 「带进来的」 on the phone (EXPO_PUBLIC_MEMORY_BROUGHT_IN=1), one item can be deleted
  * right there, so the last promise says so; without it, as before.
  */

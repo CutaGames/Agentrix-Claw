@@ -22,7 +22,6 @@ import {
   unreadServerNotifications,
   type ServerNotificationPage,
 } from '../../services/serverNotifications';
-import { isMobileV6FeatureEnabled } from '../../services/mobileV6FeatureFlags';
 import { TWIN_HUDDLE_ENABLED } from '../../services/twinHuddle';
 import { TWIN_HUDDLE_SERIES_ENABLED } from '../../services/twinHuddleSeries';
 import { TWIN_HUDDLE_FILL_ENABLED } from '../../services/twinHuddleFill';
@@ -61,7 +60,7 @@ const TAP_HINT = {
 
 /** Where another Agent's request can be decided on this phone: 需要你 (M0) or the passport's requests. */
 function requestsOpen(): boolean {
-  return isMobileV6FeatureEnabled('mobile.four_zone_ia') && (MOBILE_M0_ENABLED || AGENT_COLLABORATION_ENABLED);
+  return MOBILE_M0_ENABLED || AGENT_COLLABORATION_ENABLED;
 }
 
 interface Row {
@@ -187,16 +186,16 @@ export function NotificationCenterScreen() {
     // M-14: only the four-zone 分身 tab has the page; `initial: false` keeps the 分身 home under it. M-21: `back` brings
     // back on the page to 通知; `pop` closes the 通知 sheet instead of opening a second set of tabs over it.
     const back = twinBackFromNotices(rootNavigationState(navigation, navigationRef), route.name);
-    if (opensTwinLeads(row) && isMobileV6FeatureEnabled('mobile.four_zone_ia')) {
+    if (opensTwinLeads(row)) {
       navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinLeads', params: { back }, initial: false } }, { pop: true });
-    } else if (row.opens && TWIN_PAGE_BUILT[row.opens.screen] && isMobileV6FeatureEnabled('mobile.four_zone_ia')) {
+    } else if (row.opens && TWIN_PAGE_BUILT[row.opens.screen]) {
       // M-18: a plan, ask or find notice opens the page it is about, the same way.
       navigation.navigate(
         'Main',
         { screen: 'Twin', params: { screen: row.opens.screen, params: { ...row.opens.params, back }, initial: false } },
         { pop: true },
       );
-    } else if (INTRODUCTIONS_ENABLED && opensReferrals(row) && isMobileV6FeatureEnabled('mobile.four_zone_ia')) {
+    } else if (INTRODUCTIONS_ENABLED && opensReferrals(row)) {
       // A5: a referral notice (one waiting for my approval, a reply, one sent my way) opens 转介.
       navigation.navigate('Main', { screen: 'Twin', params: { screen: 'TwinReferrals', params: { back }, initial: false } }, { pop: true });
     } else if (opensAgentRequest(row) && requestsOpen()) {
@@ -210,9 +209,9 @@ export function NotificationCenterScreen() {
     }
   };
   const hintFor = (row: Row): TranslationDescriptor | null => {
-    if (opensTwinLeads(row) && isMobileV6FeatureEnabled('mobile.four_zone_ia')) return TAP_HINT.leads;
+    if (opensTwinLeads(row)) return TAP_HINT.leads;
     if (opensAgentRequest(row) && requestsOpen()) return TAP_HINT.request;
-    if (INTRODUCTIONS_ENABLED && opensReferrals(row) && isMobileV6FeatureEnabled('mobile.four_zone_ia')) return TAP_HINT.referrals;
+    if (INTRODUCTIONS_ENABLED && opensReferrals(row)) return TAP_HINT.referrals;
     return null;
   };
   const onMarkAll = () => {

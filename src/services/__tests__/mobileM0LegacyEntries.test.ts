@@ -42,7 +42,6 @@ import {
 } from '../mobileM0';
 import { installDefaultIntentHandlers } from '../intents/defaultIntentHandlers';
 import { dispatchIntent } from '../intents/intentBridge';
-import { fetchPetDetailData } from '../petDetail.api';
 import { fetchExternalFacts } from '../../components/onboarding/externalFacts';
 
 const SRC = path.resolve(__dirname, '..', '..');
@@ -144,27 +143,8 @@ describe('语音换皮肤', () => {
   });
 });
 
-describe('伙伴宠物详情的皮肤栏', () => {
-  it('M0: does not ask for skins', async () => {
-    const data = await fetchPetDetailData(true);
-    expect(listSkins).not.toHaveBeenCalled();
-    expect(data.skins).toEqual([]);
-    expect(fetchAxpBalance).toHaveBeenCalledTimes(1);
-  });
-
-  it('other builds: asks as before', async () => {
-    const data = await fetchPetDetailData(false);
-    expect(listSkins).toHaveBeenCalledTimes(1);
-    expect(data.skins.map((s) => s.id)).toEqual(['skin-1']);
-  });
-
-  it('the sheet draws no skin row in M0', () => {
-    const sheet = read('components/companion/PetDetailSheet.tsx');
-    expect(sheet).toContain("const skinsShown = mobileM0KeepsEntry('pet_detail_skins');");
-    expect(sheet).toContain('const skinPills = skinsShown ? skins.slice(0, 3) : [];');
-    expect(sheet).toContain("title={skinsShown ? '🧠 技能 / 皮肤' : '🧠 技能'}");
-  });
-});
+// O-26 (1.5.4): the companion pet sheet (PetDetailSheet, petDetail.api) and the betting cards (LsmCards) are deleted;
+// neither was reachable once the four-zone IA became the only one.
 
 describe('新手引导', () => {
   it('M0: does not ask whether a plot was claimed (v1/aeon)', async () => {
@@ -218,16 +198,4 @@ describe('screens (source guards)', () => {
     expect(plane).not.toMatch(/createOnchainMandate/);
   });
 
-  it('赌球卡片: M0 shows no 下注 and no composer; cash-out stays', () => {
-    const lsm = read('components/lsm/LsmCards.tsx');
-    expect(lsm).toContain("const BET_SHOWN = mobileM0KeepsEntry('lsm_order');");
-    const gate = lsm.indexOf('{BET_SHOWN ? (');
-    const at = lsm.indexOf('onPress={() => setComposerMarket(m)}');
-    expect(gate).toBeGreaterThan(0);
-    expect(at).toBeGreaterThan(gate);
-    expect(at).toBeLessThan(lsm.indexOf(') : null}', gate));
-    expect(lsm).toContain('{BET_SHOWN && composerMarket ? (');
-    expect(lsm.split('setComposerMarket(m)').length - 1).toBe(1);
-    expect(lsm).toContain('onPress={() => onCashOut(o.id)}');
-  });
 });

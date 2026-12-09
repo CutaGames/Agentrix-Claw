@@ -13,7 +13,7 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
 import { getZoneWebUrl } from '../../services/webHandoff';
-import { MY_IMPORT_STEPS, myImportPromises } from '../../services/myImportWords';
+import { MY_IMPORT_FILE_ON_WEB, MY_IMPORT_FILE_WEB_BUTTON, MY_IMPORT_STEPS, myImportPromises } from '../../services/myImportWords';
 import { MyImportPasteCard } from './MyImportPasteCard';
 import { MEMORY_BROUGHT_IN_ENABLED } from '../../services/broughtInMemories';
 
@@ -47,9 +47,13 @@ export function MyImportScreen() {
       </View>
       {/* F-13 (FR-39): paste text and bring it in here; files and other sources stay on the web. */}
       <MyImportPasteCard webUrl={webUrl} />
+      {/* O-16: no file picker in this build; files are picked on the web page, with the same preview and ticks. */}
+      <Text style={styles.detail} testID="my-import-file-note">
+        {t(MY_IMPORT_FILE_ON_WEB)}
+      </Text>
       {webUrl ? (
         <TouchableOpacity style={styles.primary} onPress={() => void Linking.openURL(webUrl).catch(() => undefined)} accessibilityRole="link" testID="my-import-web">
-          <Text style={styles.primaryText}>{t({ en: 'Bring it over on the web', zh: '到网页上带入' })}</Text>
+          <Text style={styles.primaryText}>{t(MY_IMPORT_FILE_WEB_BUTTON)}</Text>
         </TouchableOpacity>
       ) : null}
       <Text style={styles.muted}>{t({ en: 'You may need to sign in again on the web.', zh: '网页那边可能要重新登录。' })}</Text>

@@ -183,19 +183,18 @@ describe('legacy table robustness (all builds)', () => {
 });
 
 describe('wiring (source guards)', () => {
-  it('App.tsx resolves four-zone links through resolveFourZoneLinkState, before v7 and the plain legacy path', () => {
-    const fourZoneIdx = app.indexOf('resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options))');
-    const v7Idx = app.indexOf('isMobileV7RouteCandidate(path)');
-    expect(fourZoneIdx).toBeGreaterThan(-1);
-    expect(v7Idx).toBeGreaterThan(fourZoneIdx);
-  });
-  it('App.tsx never lets the flag-off link parser throw into the url listener', () => {
+  it('App.tsx resolves every link through resolveFourZoneLinkState; there is no v7 or plain legacy path any more (O-27)', () => {
     const block = app.slice(app.indexOf('getStateFromPath: (path: string, options: any) => {'), app.indexOf('  config: {'));
-    const tryIdx = block.indexOf('try {');
-    expect(tryIdx).toBeGreaterThan(-1);
-    expect(block.indexOf('isMobileV7RouteCandidate(path)')).toBeGreaterThan(tryIdx);
-    expect(block.indexOf('defaultGetStateFromPath(normalized, options)')).toBeGreaterThan(tryIdx);
-    expect(block).toMatch(/\} catch \{\s+return undefined;\s+\}/);
+    expect(block).toContain('const state = resolveFourZoneLinkState(path, (legacyPath) => defaultGetStateFromPath(legacyPath, options));');
+    expect(block).not.toContain('isMobileV7RouteCandidate');
+    expect(block).not.toContain('resolveLegacyPath(path)');
+    expect(block).not.toContain('isFourZoneBuild');
+  });
+  it('the old agent-first and onboarding links open the retired notice, never a route that is not registered (O-27)', () => {
+    for (const link of ['agents', 'agents/a-1/soul-core', 'actions', 'actions/new', 'creation', 'creation/feed', 'agent/companion', 'destination-error', 'invitation-gate', 'onboarding/deploy', 'onboarding/social/i-1']) {
+      expect([link, resolveFourZoneLinkState(link, parser)]).toEqual([link, notice('link_retired')]);
+    }
+    expect(app).not.toMatch(/InvitationGate: 'invitation-gate'|DeploySelect: 'onboarding\/deploy'|AgentHome: 'agents'/);
   });
   it('App.tsx logs links and routes only in the Maestro E2E build, without the link text', () => {
     expect(app).toMatch(/\.\.\.\(isMaestroE2E\s+\? \{ filter: \(\) => \{ console\.log\('\[maestro-e2e\] link received'\); return true; \} \}\s+: \{\}\)/);
@@ -229,8 +228,8 @@ describe('resolveFourZoneLinkState (App.tsx getStateFromPath, four-zone build)',
     const throwing = () => {
       throw new URIError('URI malformed');
     };
-    expect(() => resolveFourZoneLinkState('onboarding/social/%E0', throwing)).not.toThrow();
-    expect(resolveFourZoneLinkState('onboarding/social/%E0', throwing)).toEqual(notice('link_unknown'));
+    expect(() => resolveFourZoneLinkState('me/orders/%E0', throwing)).not.toThrow();
+    expect(resolveFourZoneLinkState('me/orders/%E0', throwing)).toEqual(notice('link_unknown'));
   });
   it.each(['%', 'my/%E0%A4%A', '/%zz/%', 'matters/pending?ref=%E0'])('malformed zone-looking link %s does not throw', (p) => {
     expect(() => resolveFourZoneLinkState(p, parser)).not.toThrow();

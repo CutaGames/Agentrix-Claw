@@ -524,7 +524,7 @@ export function twinEveryoneProblemCopy(problem: TwinEveryoneEditProblem): Copy 
     case 'failed':
     default:
       return problem.kind === 'failed' && problem.reason === 'network'
-        ? { zh: '网络不通，没有保存。请检查网络后再试。', en: 'No connection, so nothing was saved. Check the network and try again.' }
+        ? { zh: '连不上服务器，没有保存。请稍后再试。', en: "Can't reach the server, so nothing was saved. Try again in a moment." }
         : GENERIC_FAILURE;
   }
 }

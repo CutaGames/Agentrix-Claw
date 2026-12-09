@@ -150,9 +150,21 @@ export function twinRepresentationMissingWords(missing: readonly TwinRepresentat
 export interface TwinRepresentationGapWords {
   title: Words;
   detail: Words;
-  /** The button that opens 公开状态 on the web. */
+  /** The button: 公开状态 on the web, or (`onPhone`) the phone's 公开状态 page, whose 代表范围 can widen it (O-16). */
   action: Words;
+  onPhone?: boolean;
 }
+
+/** O-16: what the phone's 代表范围 can add itself (TwinMandateSection): no money, no answer modes. */
+export function twinRepresentationWidenableOnPhone(missing: readonly TwinRepresentationMissing[]): boolean {
+  return (
+    missing.length > 0 &&
+    missing.every((item) =>
+      item.field === 'actions' ? item.value !== 'paid_answer' && item.value !== 'deposit' : item.field === 'audiences' || item.field === 'channels' || item.field === 'topics',
+    )
+  );
+}
+const PHONE_PLACE: Words = { zh: '「分身 → 公开状态 → 代表范围」的「放宽」', en: 'Widen under Twin → Visibility → What your twin may do for you' };
 
 const TITLE_WORDS: Readonly<Record<TwinRepresentationUse, Words>> = {
   ask: { zh: '分身现在还不能替你答', en: "Your twin can't answer for you yet" },
@@ -181,11 +193,22 @@ export function twinRepresentationGapWords(use: TwinRepresentationUse, gap: Excl
         action: { zh: '去网页看看', en: 'Open it on the web' },
       };
     }
+    if (twinRepresentationWidenableOnPhone(gap.missing)) {
+      return {
+        title,
+        detail: {
+          zh: `${when.zh}，现在还少：${list.zh}。到${PHONE_PLACE.zh}里一项一项加上，每一项都会先给你看会放宽什么，你点「确认扩大」才生效。`,
+          en: `${when.en}, which still lacks ${list.en}. Add them one at a time at ${PHONE_PLACE.en}; each shows what widens first and changes only when you tap "Confirm widening".`,
+        },
+        action: { zh: '去放宽代表范围', en: 'Widen it' },
+        onPhone: true,
+      };
+    }
     return {
       title,
       detail: {
-        zh: `${when.zh}，现在还少：${list.zh}。手机上只能收窄范围，请到${WEB_PLACE.zh}点「修改范围」，把这几项加上，再点「确认扩大」。`,
-        en: `${when.en}, which still lacks ${list.en}. The phone can only narrow it: at ${WEB_PLACE.en}, tap "Change the scope", add these and tap "Confirm widening".`,
+        zh: `${when.zh}，现在还少：${list.zh}。这几项手机上还加不了，请到${WEB_PLACE.zh}点「修改范围」，把这几项加上，再点「确认扩大」。`,
+        en: `${when.en}, which still lacks ${list.en}. The phone cannot add these yet: at ${WEB_PLACE.en}, tap "Change the scope", add these and tap "Confirm widening".`,
       },
       action: { zh: '去网页修改范围', en: 'Change it on the web' },
     };

@@ -1,7 +1,7 @@
 /**
  * SovereigntyControlPlaneScreen — 授权中枢（Agent 主权 · S1 task 6.2）。
  *
- * 单屏聚合某 agent（主宠绑定的 AgentAccount）的全部授权：权限档 / 支付限额（单/日/月 + 今日剩余）/
+ * 单屏聚合某 agent（主宠绑定的 AgentAccount）的全部授权：权限档 / 花钱上限（O-17：只放一行链接到「我的 → 钱包与预算」）/
  * 能力开关 / 模型 / 音色 / 审计历史。无死开关：`not_enabled` 项不可切换；`client_managed`（唤醒词/语音）
  * 深链设置页。整体受后端 env 门控 `SOVEREIGNTY_CONTROL_PLANE_ENABLED`；关闭时后端 404 → 本屏显示未启用。
  *
@@ -17,7 +17,7 @@ import {
   ActivityIndicator,
   Switch,
   Alert,
-  TextInput,
+  Linking,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -39,6 +39,8 @@ import { fetchOnchainAuthOverview } from '../../services/onchainAuth.api';
 import { activeSovereigntyAccountId, sovereigntyAccountId } from '../../services/sovereigntyAccount';
 import { authorizationAuditText, authorizationAuditTime, currentTierWords } from '../../services/authorizationAuditText';
 import { PERMISSIONS_STOP_COPY, permissionsStopTarget } from '../../services/permissionsStopLink';
+import { SETTLEMENT_LIMIT_READONLY_WORDS, SPEND_LIMIT_ONE_PLACE_WORDS } from '../../services/spendBudget';
+import { getAgentAccountWebUrl } from '../../services/webHandoff';
 import { useAuthStore } from '../../stores/authStore';
 
 const TIER_LABELS: Record<Exclude<TierName, 'custom'>, { en: string; zh: string }> = {
@@ -84,13 +86,6 @@ export function SovereigntyControlPlaneScreen() {
   const paramId = route.params?.agentAccountId;
   const qc = useQueryClient();
   const [busyCap, setBusyCap] = useState<string | null>(null);
-  const [editingLimits, setEditingLimits] = useState(false);
-  const [savingLimits, setSavingLimits] = useState(false);
-  const [limitDraft, setLimitDraft] = useState<{ single: string; daily: string; monthly: string }>({
-    single: '',
-    daily: '',
-    monthly: '',
-  });
 
   // 没传 agentAccountId 时用 App 正在用的 Agent；连它也没有，才问链上授权总览（服务端按 JWT 解析主宠 AgentAccount）。
   // QA-15 ②：那个总览在主宠没绑 Agent 时会新建一个，所以有自己的 Agent 时不去问它。
@@ -152,42 +147,6 @@ export function SovereigntyControlPlaneScreen() {
       }
     },
     [agentAccountId, qc, t],
-  );
-
-  const beginEditLimits = useCallback((v: AuthorizationView) => {
-    setLimitDraft({
-      single: String(v.spendingLimits?.singleTxLimit ?? 0),
-      daily: String(v.spendingLimits?.dailyLimit ?? 0),
-      monthly: String(v.spendingLimits?.monthlyLimit ?? 0),
-    });
-    setEditingLimits(true);
-  }, []);
-
-  const saveLimits = useCallback(
-    async (currency?: string) => {
-      if (!agentAccountId) return;
-      const single = Number(limitDraft.single);
-      const daily = Number(limitDraft.daily);
-      const monthly = Number(limitDraft.monthly);
-      if ([single, daily, monthly].some((n) => !Number.isFinite(n) || n < 0)) {
-        Alert.alert(t({ en: 'Invalid', zh: '无效数值' }), t({ en: 'Limits must be non-negative numbers.', zh: '限额必须为非负数。' }));
-        return;
-      }
-      setSavingLimits(true);
-      try {
-        const v = await patchAuthorizations(agentAccountId, {
-          spendingLimits: { singleTxLimit: single, dailyLimit: daily, monthlyLimit: monthly, currency: currency || 'USDC' },
-        });
-        qc.setQueryData(['authorizations', agentAccountId], v);
-        qc.invalidateQueries({ queryKey: ['authorizations-audit', agentAccountId] });
-        setEditingLimits(false);
-      } catch (e: any) {
-        Alert.alert(t({ en: 'Failed', zh: '保存失败' }), e?.message || '');
-      } finally {
-        setSavingLimits(false);
-      }
-    },
-    [agentAccountId, limitDraft, qc, t],
   );
 
   if (!agentAccountId) {
@@ -269,47 +228,30 @@ export function SovereigntyControlPlaneScreen() {
         })}
       </View>
 
-      {/* 支付限额（可编辑） */}
-      <View style={styles.sectionTitleRow}>
-        <Text style={styles.sectionTitle}>{t({ en: 'Spending Limits', zh: '支付限额' })}</Text>
-        {!editingLimits ? (
-          <TouchableOpacity onPress={() => beginEditLimits(view)}>
-            <Text style={styles.editLink}>✏️ {t({ en: 'Edit', zh: '编辑' })}</Text>
-          </TouchableOpacity>
-        ) : (
-          <View style={{ flexDirection: 'row', gap: 14 }}>
-            <TouchableOpacity onPress={() => setEditingLimits(false)} disabled={savingLimits}>
-              <Text style={styles.cancelLink}>{t({ en: 'Cancel', zh: '取消' })}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => saveLimits(view.spendingLimits?.currency)} disabled={savingLimits}>
-              <Text style={styles.editLink}>{savingLimits ? t({ en: 'Saving…', zh: '保存中…' }) : t({ en: 'Save', zh: '保存' })}</Text>
-            </TouchableOpacity>
-          </View>
-        )}
+      {/* O-17 (1.5.4): one 花钱上限, set only in 我的 → 钱包与预算; this page links there instead of a second set of limits. */}
+      <Text style={styles.sectionTitle}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.title)}</Text>
+      <View style={styles.limitsCard} testID="permissions-spend-limit-link">
+        <Text style={styles.limitLabel}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.body)}</Text>
+        <TouchableOpacity onPress={() => navigation.navigate('MyWallet')} accessibilityRole="button" testID="permissions-open-wallet">
+          <Text style={styles.editLink}>{t(SPEND_LIMIT_ONE_PLACE_WORDS.button)}</Text>
+        </TouchableOpacity>
       </View>
-      <View style={styles.limitsCard}>
-        {editingLimits ? (
-          <>
-            <LimitEditRow label={t({ en: 'Single', zh: '单笔' })} value={limitDraft.single} currency={view.spendingLimits?.currency} onChange={(v) => setLimitDraft((d) => ({ ...d, single: v }))} />
-            <LimitEditRow label={t({ en: 'Daily', zh: '每日' })} value={limitDraft.daily} currency={view.spendingLimits?.currency} onChange={(v) => setLimitDraft((d) => ({ ...d, daily: v }))} />
-            <LimitEditRow label={t({ en: 'Monthly', zh: '每月' })} value={limitDraft.monthly} currency={view.spendingLimits?.currency} onChange={(v) => setLimitDraft((d) => ({ ...d, monthly: v }))} />
-            <Text style={styles.clientManagedHint}>
-              {t({ en: 'Limits are enforced by the on-chain settlement fence.', zh: '限额由链上结算围栏强制执行；测试网稳定币计价，非投资建议。' })}
-            </Text>
-          </>
-        ) : (
-          <>
-            <LimitRow label={t({ en: 'Single', zh: '单笔' })} value={view.spendingLimits?.singleTxLimit} currency={view.spendingLimits?.currency} />
-            <LimitRow label={t({ en: 'Daily', zh: '每日' })} value={view.spendingLimits?.dailyLimit} currency={view.spendingLimits?.currency} />
-            <LimitRow label={t({ en: 'Monthly', zh: '每月' })} value={view.spendingLimits?.monthlyLimit} currency={view.spendingLimits?.currency} />
-            <View style={styles.limitRow}>
-              <Text style={styles.limitLabel}>{t({ en: 'Remaining today', zh: '今日剩余' })}</Text>
-              <Text style={styles.limitValue}>
-                {view.usage.remainingDaily == null ? '—' : `${view.usage.remainingDaily} ${view.spendingLimits?.currency || ''}`}
-              </Text>
-            </View>
-          </>
-        )}
+
+      {/* o16 review MEDIUM-1: the settlement limits still apply on the server, so they stay visible here, read only. */}
+      <Text style={styles.sectionTitle}>{t(SETTLEMENT_LIMIT_READONLY_WORDS.title)}</Text>
+      <View style={styles.limitsCard} testID="permissions-settlement-limits">
+        <LimitRow label={t(SETTLEMENT_LIMIT_READONLY_WORDS.single)} value={view.spendingLimits?.singleTxLimit} currency={view.spendingLimits?.currency} />
+        <LimitRow label={t(SETTLEMENT_LIMIT_READONLY_WORDS.daily)} value={view.spendingLimits?.dailyLimit} currency={view.spendingLimits?.currency} />
+        <LimitRow label={t(SETTLEMENT_LIMIT_READONLY_WORDS.monthly)} value={view.spendingLimits?.monthlyLimit} currency={view.spendingLimits?.currency} />
+        <LimitRow label={t(SETTLEMENT_LIMIT_READONLY_WORDS.remainingToday)} value={view.usage.remainingDaily ?? undefined} currency={view.spendingLimits?.currency} />
+        <Text style={styles.clientManagedHint}>{t(SETTLEMENT_LIMIT_READONLY_WORDS.note)}</Text>
+        <TouchableOpacity
+          onPress={() => void Linking.openURL(getAgentAccountWebUrl()).catch(() => undefined)}
+          accessibilityRole="button"
+          testID="permissions-settlement-limits-web"
+        >
+          <Text style={styles.editLink}>{t(SETTLEMENT_LIMIT_READONLY_WORDS.webButton)}</Text>
+        </TouchableOpacity>
       </View>
 
       {/* 能力开关 */}
@@ -421,35 +363,6 @@ function LimitRow({ label, value, currency }: { label: string; value?: number; c
     <View style={styles.limitRow}>
       <Text style={styles.limitLabel}>{label}</Text>
       <Text style={styles.limitValue}>{value == null ? '—' : `${value} ${currency || ''}`}</Text>
-    </View>
-  );
-}
-
-function LimitEditRow({
-  label,
-  value,
-  currency,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  currency?: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <View style={styles.limitRow}>
-      <Text style={styles.limitLabel}>{label}</Text>
-      <View style={styles.limitInputWrap}>
-        <TextInput
-          style={styles.limitInput}
-          value={value}
-          onChangeText={(txt) => onChange(txt.replace(/[^0-9.]/g, ''))}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={colors.textMuted}
-        />
-        <Text style={styles.limitCurrency}>{currency || 'USDC'}</Text>
-      </View>
     </View>
   );
 }

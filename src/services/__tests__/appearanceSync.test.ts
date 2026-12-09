@@ -247,6 +247,6 @@ describe('wiring (source guards)', () => {
     const runtime = read('src', 'services', 'appearanceSyncRuntime.ts');
     expect(runtime).toMatch(/if \(!isTokenThemed\(\)\) return Promise\.resolve\(null\);/);
     const app = read('App.tsx');
-    expect(app).toMatch(/if \(isFourZoneBuild && isInitialized && isAuthenticated && token\) void syncAppearanceNow\(\);/);
+    expect(app).toMatch(/if \(isInitialized && isAuthenticated && token\) void syncAppearanceNow\(\);/);
   });
 });

@@ -34,7 +34,6 @@ import {
   type StepUpReasonCopyV0,
 } from '../services/stepUp';
 import { navRefNavigate } from '../navigation/navigationRef';
-import { isMobileV6FeatureEnabled } from '../services/mobileV6FeatureFlags';
 import { applyStepUpToken, mobileStepUpClient } from '../services/stepUpSession';
 import { MOBILE_M0_ENABLED } from '../services/mobileM0';
 import { PHONE_DEVICE_KEY_ENABLED } from '../services/phoneDeviceKeyNative';
@@ -44,11 +43,10 @@ import { deviceKeyStepUpDeps, thisPhoneCanHoldDeviceKey, thisPhoneHasDeviceKey }
 /** D16 on the phone: offered only in M0 builds that carry the phone key module. */
 export const DEVICE_KEY_STEP_UP_ON_PHONE = MOBILE_M0_ENABLED && PHONE_DEVICE_KEY_ENABLED;
 /**
- * fix7 F-8: 我的 → 设备 (where the phone registers its key) exists only in four-zone builds.
- * fix8 N-9: read when the sheet opens, not when this file loads. The flag snapshot is set in MainTabNavigator's body, which
- * runs after its imports (and so after this file), so a value taken at load time was always false.
+ * fix7 F-8: 我的 → 设备 (where the phone registers its key) exists only in four-zone builds. O-27 (1.5.4): every build is
+ * four-zone, so the page is always there.
  */
-const registerPhoneRouteBuilt = (): boolean => isMobileV6FeatureEnabled('mobile.four_zone_ia');
+const registerPhoneRouteBuilt = (): boolean => true;
 
 const DEVICE_KEY_PROBLEM: Record<Exclude<DeviceKeyStepUpResult['kind'], 'done' | 'cancelled'>, { zh: string; en: string }> = {
   unavailable: { zh: '这台手机现在不能这样确认，请改用邮箱验证码。', en: 'This phone cannot confirm this way right now; use the e-mail code.' },

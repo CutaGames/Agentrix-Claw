@@ -241,7 +241,7 @@ export const AGENT_WALLET_COPY = {
   balance: { zh: '余额', en: 'Balance' },
   chain: { zh: '链', en: 'Chain' },
   noBalance: { zh: '暂时读不到余额', en: 'Balance not available right now' },
-  limitsBelow: { zh: '花钱的上限在下面的「花费预算」里设：单笔、每天、每月；超过免批准额度的，每一笔都要你批准。', en: 'Set the spending limits in Spending budget below: per payment, per day, per month. Anything above the no-approval amount waits for you.' },
+  limitsBelow: { zh: '花钱的上限在下面的「花钱上限」里设：单笔、每天、每月；超过免批准额度的，每一笔都要你批准。', en: 'Set the spending limits in Spending limit below: per payment, per day, per month. Anything above the no-approval amount waits for you.' },
   savedTitle: { zh: '钱包建好了', en: 'The wallet is ready' },
   savedBody: { zh: '下面是恢复码，只显示这一次。现在就存到安全的地方（比如密码管理器），不要发给任何人。', en: 'Below is the recovery code. It is shown this one time only. Save it somewhere safe now (a password manager, say) and never share it.' },
   saveCode: { zh: '保存恢复码', en: 'Save recovery code' },

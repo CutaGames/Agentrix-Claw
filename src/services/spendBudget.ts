@@ -33,6 +33,36 @@ export function spendBudgetCardEnabled(value: unknown): boolean {
 // Read as a literal member expression so the Expo build inlines it.
 export const SPEND_BUDGET_CARD_ENABLED = spendBudgetCardEnabled(process.env.EXPO_PUBLIC_SPEND_BUDGET_CARD);
 
+/**
+ * O-17 (1.5.4): one 花钱上限 (spend-budgets: per payment, per day, per month, the no-approval amount), set in one place,
+ * 我的 → 钱包与预算 (MyWalletScreen). The passport and 权限与急停 pages show only this line and a link there.
+ */
+export const SPEND_LIMIT_ONE_PLACE_WORDS = {
+  title: { zh: '花钱上限', en: 'Spending limit' },
+  body: {
+    zh: '花钱上限只在「我的 → 钱包与预算」里设：单笔、每天、每月，和不用你批准的额度。',
+    en: 'The spending limit is set in one place, My → Wallet & budget: per payment, per day, per month, and the amount that needs no approval.',
+  },
+  button: { zh: '去钱包与预算', en: 'Open Wallet & budget' },
+} as const;
+/**
+ * o16 review MEDIUM-1: the authorizations' limits (single / daily / monthly, remaining today) are still what on-chain
+ * settlement checks until the backend reads spend-budgets, so 权限与急停 keeps showing them, read only, with the web page
+ * (`/agent-account`) where they are changed. Remove this block once the backend reads spend-budgets.
+ */
+export const SETTLEMENT_LIMIT_READONLY_WORDS = {
+  title: { zh: '链上结算上限（只读）', en: 'On-chain settlement limits (read only)' },
+  note: {
+    zh: '链上结算时还按这一组上限查，这里只能看。花钱上限以「我的 → 钱包与预算」为准；这一组要改，请到网页上改。',
+    en: 'On-chain settlement still checks these limits; they are read only here. Your spending limit is the one in My → Wallet & budget; change these on the web.',
+  },
+  single: { zh: '单笔', en: 'Single' },
+  daily: { zh: '每天', en: 'Daily' },
+  monthly: { zh: '每月', en: 'Monthly' },
+  remainingToday: { zh: '今日剩余', en: 'Remaining today' },
+  webButton: { zh: '到网页上改', en: 'Change on the web' },
+} as const;
+
 // ── Client ─────────────────────────────────────────────────────────────────────────────
 
 export type SpendBudgetFailureV0 =
