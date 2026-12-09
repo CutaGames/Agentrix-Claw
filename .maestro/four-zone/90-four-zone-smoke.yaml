@@ -2,9 +2,8 @@ appId: app.agentrix.claw
 # ─────────────────────────────────────────────────────────────
 # Four-zone IA smoke (M1, D3): 伙伴 / 事项 / 分身 / 我的, reached the way the
 # owner reaches them: tabs and rows, no deep links (those are in 91).
-# Only for builds with EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=1. Kept out of the
-# top-level folder on purpose: CI scans `.maestro/*.yaml` only, and the
-# shipped (flag-off) build has no four-zone tabs. Run it explicitly:
+# Four-zone is the only navigator since 1.5.4 (O-27). Kept out of the
+# top-level folder: CI scans `.maestro/*.yaml` only. Run it explicitly:
 #   maestro test .maestro/four-zone/90-four-zone-smoke.yaml
 # Selectors are checked against src/ by
 # src/navigation/__tests__/maestroSelectors.test.ts.

@@ -35,9 +35,9 @@ describe('the connect-your-computer card guides the sign-in the desktop app real
     );
   });
 
-  it('the first run keeps 「稍后连接」, which the first-run UI flow taps', () => {
+  it('the first run keeps 「稍后连接」', () => {
+    // O-27 (1.5.4): the first-run UI flow that tapped it drove the old tabs and is deleted with them.
     expect(banner).toContain("const CONNECT_LATER = { zh: '稍后连接', en: 'Connect later' };");
-    expect(read('.maestro/61-soul-birth-happy-path.yaml')).toContain('text: "稍后连接.*"');
   });
 
   it('the Chinese texts use Chinese punctuation between Chinese words', () => {

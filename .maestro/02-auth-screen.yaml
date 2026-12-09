@@ -10,7 +10,7 @@ appId: app.agentrix.claw
     timeout: 30000
 
 - assertVisible:
-    text: "Agentrix Claw"
+    text: "Agentrix"
 
 # E84 A / E86: the main buttons depend on what the server serves (GET /api/auth/providers), so only
 # the parts that are always there are asserted: the page, 更多方式 and 先逛逛.

@@ -290,6 +290,12 @@ function job(value: unknown): { jobId: string; state: string; stateVersion: numb
   return { jobId: root.jobId, state: root.state, stateVersion: root.stateVersion };
 }
 
+/** An archive ready to upload (a zip), and how the phone split it when it came from text. */
+export interface BringInArchiveInput {
+  archive: Uint8Array;
+  counts: (Omit<PastedMemories, 'items'> & { kept: number }) | null;
+}
+
 /** T-20 (C-119): the owner has Agents but none picked as primary; the memory needs one. */
 export interface BringInPrimaryChoice {
   /** The owner's active Agents, oldest first. */
@@ -305,6 +311,11 @@ export interface MemoryBringInClient {
   choosePrimary(choice: BringInPrimaryChoice, agentAccountId: string): Promise<void>;
   /** Everything up to the preview. Nothing is written to the Agent. */
   prepare(text: string): Promise<BringInDraft>;
+  /**
+   * O-16 #6 (1.5.4): the same steps for an archive built from a file picked on the phone (memoryBringInFile.ts).
+   * `counts` is the line split when the file was text; `null` for an export archive sent as it is.
+   */
+  prepareArchive(input: BringInArchiveInput): Promise<BringInDraft>;
   /** Writes the ticked memories, then reads the receipt. */
   write(draft: BringInDraft, accepted: readonly string[]): Promise<BringInWritten>;
 }
@@ -338,7 +349,7 @@ export function createMemoryBringInClient(deps: MemoryBringInDeps): MemoryBringI
   const key = (action: string) => ({ 'Idempotency-Key': `phone-bring:${action}:${deps.newKey()}`.slice(0, 160), 'X-Request-Id': `phone-bring:${deps.newKey()}`.slice(0, 80) });
   const jobPath = (jobId: string, rest = '') => `${BRING_IN_PATHS.jobs}/${encodeURIComponent(jobId)}${rest}`;
 
-  return {
+  const client: Omit<MemoryBringInClient, 'write'> = {
     async primaryChoices() {
       const primary = String(PRIMARY_AGENT_SELECTION_SCHEMA_VERSION);
       const resolution = await call('GET', BRING_IN_PATHS.primaryAgent, { schema: primary });
@@ -372,6 +383,17 @@ export function createMemoryBringInClient(deps: MemoryBringInDeps): MemoryBringI
     async prepare(text) {
       const pasted = packPastedMemories(text);
       if (pasted.items.length === 0) throw new BringInError('nothing', 'no_lines');
+      const { items: _pastedItems, ...counts } = pasted;
+      return prepareFrom({ archive: bringInArchive(pasted.items), counts: { ...counts, kept: pasted.items.length } });
+    },
+
+    prepareArchive(input) {
+      return prepareFrom(input);
+    },
+  };
+
+  async function prepareFrom(input: BringInArchiveInput): Promise<BringInDraft> {
+      if (input.archive.length === 0) throw new BringInError('nothing', 'empty_archive');
       const continuity = String(WEB_FIRST_AI_CONTINUITY_SCHEMA_VERSION);
 
       // 1. Which Agent, and is bring-in open.
@@ -395,7 +417,7 @@ export function createMemoryBringInClient(deps: MemoryBringInDeps): MemoryBringI
           body: { schemaVersion: AGENT_PORTABILITY_SCHEMA_VERSION, sourceType: 'generic_archive', itemType: 'preference', targetAgentAccountId: agentAccountId, authorizationEvidenceRef },
         }),
       );
-      const archive = bringInArchive(pasted.items);
+      const archive = input.archive;
       let uploaded: HttpResponseV1;
       try {
         uploaded = await deps.upload({
@@ -458,7 +480,7 @@ export function createMemoryBringInClient(deps: MemoryBringInDeps): MemoryBringI
           : [],
       );
       if (memories.length === 0) throw new BringInError('nothing', 'no_memory_items');
-      const { items: _items, ...counts } = pasted;
+      const counts = input.counts ?? { lines: memories.length, skippedSecrets: 0, clipped: 0, overLimit: 0, kept: memories.length };
       return {
         jobId: current.jobId,
         stateVersion: current.stateVersion,
@@ -469,10 +491,12 @@ export function createMemoryBringInClient(deps: MemoryBringInDeps): MemoryBringI
         planItemIds,
         memories,
         unavailable: Array.isArray(preview.unavailableItems) ? preview.unavailableItems.length : 0,
-        pasted: { ...counts, kept: pasted.items.length },
+        pasted: counts,
       };
-    },
+  }
 
+  return {
+    ...client,
     async write(draft, accepted) {
       const chosen = new Set(accepted.filter((id) => draft.memories.some((memory) => memory.planItemId === id)));
       if (chosen.size === 0) throw new BringInError('nothing', 'nothing_ticked');

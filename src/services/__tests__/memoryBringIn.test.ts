@@ -21,6 +21,17 @@ import {
   utf8,
 } from '../memoryBringIn';
 
+import {
+  BRING_IN_FILE_COPY,
+  BRING_IN_FILE_EXTENSIONS,
+  BRING_IN_FILE_LIMITS,
+  BringInFileError,
+  bringInFileArchive,
+  bringInFileKind,
+  bringInPrepareFailure,
+  pickBringInFile,
+  zipEntryNames,
+} from '../memoryBringInFile';
 const read = (relative: string) => fs.readFileSync(path.join(__dirname, '../../..', relative), 'utf8').replace(/\r\n/g, '\n');
 
 /** Reads back a stored zip the way a reader does: end record → central directory → local headers. */
@@ -349,18 +360,20 @@ describe('the card on 带入与备份', () => {
     expect(card).toContain("const noPrimary = prepare.isError && failureOf(prepare.error) === 'no_agent';");
     expect(card).toContain("queryKey: ['memory-bring-in', 'primary-choices', userId],");
     expect(card).toContain('queryFn: () => mobileMemoryBringInClient().primaryChoices(),');
-    expect(card).toContain('onSuccess: () => prepare.mutate(text),');
+    // O-16 #6: after the pick, the same input again (the pasted text, or the picked file's archive).
+    expect(card).toContain("onSuccess: () => prepare.mutate(lastInput ?? { kind: 'text', text }),");
     expect(card).toContain('testID={`my-import-paste-primary-${agent.agentAccountId}`}');
   });
 
   it('previews first, starts with nothing ticked, writes only the ticked ones, and points to the web for undo', () => {
-    expect(card).toContain('mutationFn: (pasted: string) => mobileMemoryBringInClient().prepare(pasted)');
+    expect(card).toContain("input.kind === 'text' ? mobileMemoryBringInClient().prepare(input.text) : mobileMemoryBringInClient().prepareArchive(input.archive)");
     expect(card).toContain('setTicked(new Set());');
     expect(card).toContain('onPress={() => write.mutate({ draft, accepted: [...ticked] })}');
     expect(card).toContain('disabled={ticked.size === 0 || busy}');
     expect(card).toContain('accessibilityRole="checkbox"');
     expect(card).toContain('{t(BRING_IN_UNDO_COPY)}');
-    expect(card).toContain('t(BRING_IN_FAILURE_COPY[failureOf(prepare.error)])');
+    expect(card).toContain('const prepareFailure = bringInPrepareFailure(prepare.error, lastInput?.kind ?? null);');
+    expect(card).toContain('{t(prepareFailure.words)}');
     expect(card).toContain('t(BRING_IN_FAILURE_COPY[failureOf(write.error)])');
   });
 
@@ -368,5 +381,229 @@ describe('the card on 带入与备份', () => {
     expect(session).toContain("await fetch(input.path, { method: 'POST', headers: { ...installHeaders, ...input.headers }, body: input.bytes as unknown as BodyInit });");
     expect(session).toContain('http: mobileV6HttpTransport,');
     expect(session).toContain('token: () => getApiConfig().token || useAuthStore.getState().token,');
+  });
+});
+
+// ── O-16 #6 (1.5.4): a file picked on the phone ───────────────────────────────────
+
+describe('picking a file on the phone (O-16 #6)', () => {
+  const zipBytes = storedZip([{ name: 'notes/coffee.md', bytes: utf8('# Coffee\nI like it black.') }]);
+  const reader = (files: Record<string, string | Uint8Array>) => ({
+    bytes: jest.fn(async (uri: string) => {
+      const value = files[uri];
+      if (value === undefined) throw new Error('missing');
+      return typeof value === 'string' ? utf8(value) : value;
+    }),
+    text: jest.fn(async (uri: string) => {
+      const value = files[uri];
+      if (value === undefined || typeof value !== 'string') throw new Error('missing');
+      return value;
+    }),
+  });
+  const picker = (result: unknown) => ({ getDocumentAsync: jest.fn(async () => result) });
+
+  it('opens the system picker for any file, one at a time, copied so it can be read; a pick gives name, size and uri', async () => {
+    const module = picker({ canceled: false, assets: [{ name: 'notes.txt', size: 12, uri: 'file:///cache/notes.txt', mimeType: 'text/plain', lastModified: 1 }] });
+    await expect(pickBringInFile(() => module)).resolves.toEqual({ status: 'picked', file: { name: 'notes.txt', size: 12, uri: 'file:///cache/notes.txt' } });
+    expect(module.getDocumentAsync).toHaveBeenCalledWith({ type: '*/*', copyToCacheDirectory: true, multiple: false });
+    // the module's default export works as well
+    await expect(pickBringInFile(() => ({ default: module }))).resolves.toMatchObject({ status: 'picked' });
+  });
+
+  it('cancel is not an error and reads nothing', async () => {
+    await expect(pickBringInFile(() => picker({ canceled: true, assets: null }))).resolves.toEqual({ status: 'canceled' });
+  });
+
+  it('a build without the native module says so instead of crashing; a picker that fails or gives nothing is pick_failed', async () => {
+    await expect(
+      pickBringInFile(() => {
+        throw new Error("Cannot find native module 'ExpoDocumentPicker'");
+      }),
+    ).rejects.toEqual(new BringInFileError('no_picker'));
+    await expect(pickBringInFile(() => ({}))).rejects.toEqual(new BringInFileError('no_picker'));
+    await expect(pickBringInFile(() => undefined)).rejects.toEqual(new BringInFileError('no_picker'));
+    await expect(pickBringInFile(() => ({ getDocumentAsync: async () => { throw new Error('activity'); } }))).rejects.toEqual(new BringInFileError('pick_failed'));
+    await expect(pickBringInFile(() => picker({ canceled: false, assets: [] }))).rejects.toEqual(new BringInFileError('pick_failed'));
+    expect(BRING_IN_FILE_COPY.failure.no_picker.zh).toBe('这个版本还不能在手机上选文件，请到网页上选。');
+  });
+
+  it('the types are the web picker list, by name; anything else, or a .zip that is not a zip, is the wrong type and reads nothing', async () => {
+    const web = read('frontend/components/agent-portability/PreferenceImportBeta.tsx');
+    expect(web).toContain('accept=".zip,.json,.txt,.md,application/zip,application/json,text/plain,text/markdown"');
+    expect(Object.keys(BRING_IN_FILE_EXTENSIONS).sort()).toEqual(['.json', '.md', '.txt', '.zip']);
+    expect(['a.ZIP', 'b.json', 'c.txt', 'd.MD'].map(bringInFileKind)).toEqual(['zip', 'json', 'text', 'text']);
+    for (const name of ['photo.jpg', 'export.pdf', 'noextension', 'archive.zip.exe', '.env']) expect(bringInFileKind(name)).toBeNull();
+    const files = reader({});
+    await expect(bringInFileArchive({ name: 'photo.jpg', size: 10, uri: 'file:///p.jpg' }, files)).rejects.toEqual(new BringInFileError('wrong_type'));
+    expect(files.bytes).not.toHaveBeenCalled();
+    expect(files.text).not.toHaveBeenCalled();
+    await expect(bringInFileArchive({ name: 'fake.zip', size: 4, uri: 'file:///f' }, reader({ 'file:///f': 'text' }))).rejects.toEqual(new BringInFileError('wrong_type'));
+  });
+
+  it('too big is refused before reading when the size is known, and after reading when it was not', async () => {
+    const files = reader({ 'file:///big.zip': zipBytes });
+    await expect(bringInFileArchive({ name: 'big.zip', size: BRING_IN_FILE_LIMITS.zipBytes + 1, uri: 'file:///big.zip' }, files)).rejects.toEqual(new BringInFileError('too_big'));
+    await expect(bringInFileArchive({ name: 'big.txt', size: BRING_IN_FILE_LIMITS.textBytes + 1, uri: 'file:///big.txt' }, files)).rejects.toEqual(new BringInFileError('too_big'));
+    expect(files.bytes).not.toHaveBeenCalled();
+    expect(files.text).not.toHaveBeenCalled();
+    const huge = new Uint8Array(BRING_IN_FILE_LIMITS.zipBytes + 1);
+    huge.set([0x50, 0x4b, 0x03, 0x04]);
+    await expect(bringInFileArchive({ name: 'big.zip', size: null, uri: 'file:///huge' }, reader({ 'file:///huge': huge }))).rejects.toEqual(new BringInFileError('too_big'));
+    await expect(bringInFileArchive({ name: 'big.txt', size: null, uri: 'file:///t' }, reader({ 'file:///t': 'x'.repeat(BRING_IN_FILE_LIMITS.textBytes + 1) }))).rejects.toEqual(
+      new BringInFileError('too_big'),
+    );
+    // the server's own ceiling is higher; the phone stops lower and sends bigger files to the web
+    expect(BRING_IN_FILE_LIMITS.zipBytes).toBeLessThanOrEqual(128 * 1024 * 1024);
+    expect(BRING_IN_FILE_COPY.failure.too_big.zh).toContain('更大的请到网页上选');
+  });
+
+  it('a text file is split like pasted text (secrets dropped); a zip goes up as it is; a generic archive JSON goes in as items.json', async () => {
+    const text = await bringInFileArchive({ name: 'notes.md', size: 40, uri: 'file:///n' }, reader({ 'file:///n': '# heading\n我不吃香菜。\napi_key = abcdef\n我喜欢靠窗的位置。' }));
+    expect(text.counts).toEqual({ lines: 3, skippedSecrets: 1, clipped: 0, overLimit: 0, kept: 2 });
+    expect(JSON.parse(unzip(text.archive)[0].data).items.map((item: { payload: { content: string } }) => item.payload.content)).toEqual(['我不吃香菜。', '我喜欢靠窗的位置。']);
+    const zip = await bringInFileArchive({ name: 'export.zip', size: zipBytes.length, uri: 'file:///z' }, reader({ 'file:///z': zipBytes }));
+    expect(zip).toEqual({ archive: zipBytes, counts: null });
+    const generic = JSON.stringify({ schemaVersion: 'agentrix.generic-archive-items/2', items: [{ itemType: 'memory' }] });
+    const json = await bringInFileArchive({ name: 'agent.json', size: generic.length, uri: 'file:///j' }, reader({ 'file:///j': generic }));
+    expect(unzip(json.archive)).toEqual([{ name: 'items.json', data: generic, crcOk: true, method: 0 }]);
+    expect(json.counts).toBeNull();
+  });
+
+  it('files only the web reads say so: other JSON exports and rules files; an empty text file has nothing to bring; an unreadable file writes nothing', async () => {
+    await expect(bringInFileArchive({ name: 'memories.json', size: 10, uri: 'file:///m' }, reader({ 'file:///m': '[{"content":"x"}]' }))).rejects.toEqual(new BringInFileError('web_only'));
+    await expect(bringInFileArchive({ name: 'broken.json', size: 3, uri: 'file:///b' }, reader({ 'file:///b': '{x' }))).rejects.toEqual(new BringInFileError('web_only'));
+    const rules = reader({ 'file:///r': 'Always answer in Chinese.' });
+    await expect(bringInFileArchive({ name: 'AGENTS.md', size: 10, uri: 'file:///r' }, rules)).rejects.toEqual(new BringInFileError('web_only'));
+    expect(rules.text).not.toHaveBeenCalled();
+    await expect(bringInFileArchive({ name: 'empty.txt', size: 0, uri: 'file:///e' }, reader({ 'file:///e': '\n# only\n' }))).rejects.toEqual(new BringInError('nothing', 'no_lines'));
+    await expect(bringInFileArchive({ name: 'gone.txt', size: 3, uri: 'file:///gone' }, reader({}))).rejects.toEqual(new BringInFileError('unreadable_file'));
+    await expect(bringInFileArchive({ name: 'gone.zip', size: 3, uri: 'file:///gone' }, reader({}))).rejects.toEqual(new BringInFileError('unreadable_file'));
+  });
+
+  it('debt3b MEDIUM-1: an official ChatGPT / Claude export ZIP is not uploaded and goes to the web; a generic archive or other ZIP goes up as it is', async () => {
+    const chatgpt = storedZip([
+      { name: 'conversations.json', bytes: utf8('[]') },
+      { name: 'user.json', bytes: utf8('{}') },
+      { name: 'chat.html', bytes: utf8('<html></html>') },
+    ]);
+    expect(zipEntryNames(chatgpt)).toEqual(['conversations.json', 'user.json', 'chat.html']);
+    const files = reader({ 'file:///c': chatgpt });
+    await expect(bringInFileArchive({ name: 'chatgpt-export.zip', size: chatgpt.length, uri: 'file:///c' }, files)).rejects.toEqual(new BringInFileError('web_only'));
+    const claude = storedZip([{ name: 'data-2026/conversations.json', bytes: utf8('[]') }, { name: 'data-2026/projects.json', bytes: utf8('[]') }]);
+    await expect(bringInFileArchive({ name: 'claude.zip', size: claude.length, uri: 'file:///k' }, reader({ 'file:///k': claude }))).rejects.toEqual(new BringInFileError('web_only'));
+    const memories = storedZip([{ name: 'memories.json', bytes: utf8('[]') }]);
+    await expect(bringInFileArchive({ name: 'm.zip', size: memories.length, uri: 'file:///m' }, reader({ 'file:///m': memories }))).rejects.toEqual(new BringInFileError('web_only'));
+    const rules = storedZip([{ name: 'repo/AGENTS.md', bytes: utf8('Answer in Chinese.') }]);
+    await expect(bringInFileArchive({ name: 'r.zip', size: rules.length, uri: 'file:///r' }, reader({ 'file:///r': rules }))).rejects.toEqual(new BringInFileError('web_only'));
+    // what the web itself packs (items.json at the top) goes up even next to an export file
+    const packed = storedZip([{ name: 'items.json', bytes: utf8('{}') }, { name: 'conversations.json', bytes: utf8('[]') }]);
+    await expect(bringInFileArchive({ name: 'agentrix-archive.zip', size: packed.length, uri: 'file:///p' }, reader({ 'file:///p': packed }))).resolves.toEqual({ archive: packed, counts: null });
+    // a ZIP of notes the server reads itself, and one whose directory cannot be read, go up as they are
+    await expect(bringInFileArchive({ name: 'notes.zip', size: zipBytes.length, uri: 'file:///z' }, reader({ 'file:///z': zipBytes }))).resolves.toEqual({ archive: zipBytes, counts: null });
+    const broken = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    expect(zipEntryNames(broken)).toBeNull();
+    await expect(bringInFileArchive({ name: 'b.zip', size: broken.length, uri: 'file:///b' }, reader({ 'file:///b': broken }))).resolves.toEqual({ archive: broken, counts: null });
+  });
+
+  it('debt3b MEDIUM-1: the server finding nothing in a picked file says to use the web and offers it; pasted text keeps the paste rules', () => {
+    for (const code of ['no_supported_items', 'no_memory_items']) {
+      expect(bringInPrepareFailure(new BringInError('nothing', code), 'file')).toEqual({ words: BRING_IN_FILE_COPY.failure.web_only, offerWeb: true });
+      expect(bringInPrepareFailure(new BringInError('nothing', code), 'text')).toEqual({ words: BRING_IN_FAILURE_COPY.nothing, offerWeb: false });
+    }
+    expect(bringInPrepareFailure(new BringInError('rejected', 'x'), 'file')).toEqual({ words: BRING_IN_FAILURE_COPY.rejected, offerWeb: false });
+    expect(bringInPrepareFailure(new Error('boom'), 'file')).toEqual({ words: BRING_IN_FAILURE_COPY.unavailable, offerWeb: false });
+    expect(bringInPrepareFailure(new BringInError('nothing', 'x'), null).offerWeb).toBe(false);
+    const card = read('src/screens/four-zone/MyImportPasteCard.tsx');
+    expect(card).toContain('{prepareFailure.offerWeb && props.webUrl ? (');
+    expect(card).toContain('testID="my-import-file-checked-web"');
+  });
+
+  it('debt3b LOW-1: the picked copy is discarded after reading, whether it worked or not', async () => {
+    for (const [file, content] of [
+      [{ name: 'notes.txt', size: 10, uri: 'file:///ok' }, '我不吃香菜。'],
+      [{ name: 'photo.jpg', size: 10, uri: 'file:///ok' }, 'x'],
+      [{ name: 'big.txt', size: BRING_IN_FILE_LIMITS.textBytes + 1, uri: 'file:///ok' }, 'x'],
+      [{ name: 'gone.txt', size: 3, uri: 'file:///missing' }, 'x'],
+    ] as const) {
+      const discard = jest.fn(async () => undefined);
+      await bringInFileArchive(file, { ...reader({ 'file:///ok': content }), discard }).catch(() => undefined);
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(discard).toHaveBeenCalledWith(file.uri);
+    }
+    // a copy that cannot be removed does not change the answer
+    const failing = { ...reader({ 'file:///ok': '我不吃香菜。' }), discard: jest.fn(async () => { throw new Error('busy'); }) };
+    await expect(bringInFileArchive({ name: 'notes.txt', size: 10, uri: 'file:///ok' }, failing)).resolves.toMatchObject({ counts: { kept: 1 } });
+  });
+
+  it('debt3b LOW-2: an unknown size is asked of the file before reading; text is measured in UTF-8 bytes', async () => {
+    const files = { ...reader({ 'file:///big': zipBytes }), size: jest.fn(async () => BRING_IN_FILE_LIMITS.zipBytes + 1) };
+    await expect(bringInFileArchive({ name: 'big.zip', size: null, uri: 'file:///big' }, files)).rejects.toEqual(new BringInFileError('too_big'));
+    expect(files.size).toHaveBeenCalledWith('file:///big');
+    expect(files.bytes).not.toHaveBeenCalled();
+    // the picker's size wins; the file is not asked again
+    const known = { ...reader({ 'file:///n': '我不吃香菜。' }), size: jest.fn(async () => 1) };
+    await bringInFileArchive({ name: 'n.txt', size: 18, uri: 'file:///n' }, known);
+    expect(known.size).not.toHaveBeenCalled();
+    // Chinese text under the limit in characters but over it in bytes (three bytes a character)
+    const chinese = '中'.repeat(Math.floor(BRING_IN_FILE_LIMITS.textBytes / 3) + 1);
+    expect(chinese.length).toBeLessThan(BRING_IN_FILE_LIMITS.textBytes);
+    await expect(bringInFileArchive({ name: 'zh.txt', size: null, uri: 'file:///zh' }, reader({ 'file:///zh': chinese }))).rejects.toEqual(new BringInFileError('too_big'));
+  });
+
+  it('the picked file goes through the same flow: same upload headers, preview first, nothing written before the ticks', async () => {
+    const { api, seen, upload } = server();
+    const draft = await api.prepareArchive({ archive: zipBytes, counts: null });
+    expect(upload.mock.calls[0][0].bytes).toBe(zipBytes);
+    expect(upload.mock.calls[0][0].headers).toMatchObject({ 'Content-Type': 'application/octet-stream', 'X-Archive-Media-Type': 'application/zip' });
+    expect(seen.map(short).pop()).toBe('POST /v1/agent-portability/import-jobs/:id/preview');
+    expect(seen.some((req) => /decision|commit/.test(req.path))).toBe(false);
+    expect(draft.pasted).toEqual({ lines: 3, skippedSecrets: 0, clipped: 0, overLimit: 0, kept: 3 });
+    expect(draft.memories).toHaveLength(3);
+  });
+
+  it('an upload that fails says so and goes no further; an empty archive is not sent', async () => {
+    const failing = server();
+    failing.upload.mockImplementationOnce(async () => ({ status: 500, headers: {}, body: { code: 'boom' } }) as never);
+    await expect(failing.api.prepareArchive({ archive: zipBytes, counts: null })).rejects.toEqual(new BringInError('unavailable', 'boom'));
+    expect(failing.upload).toHaveBeenCalledTimes(1);
+    expect(failing.seen.map(short).pop()).toBe('POST /v1/agent-portability/import-jobs');
+    expect(failing.seen.some((req) => /scan|preview|decision|commit/.test(req.path))).toBe(false);
+    const tooBigForServer = server();
+    tooBigForServer.upload.mockImplementationOnce(async () => ({ status: 413, headers: {}, body: { code: 'archive_limit_exceeded' } }) as never);
+    await expect(tooBigForServer.api.prepareArchive({ archive: zipBytes, counts: null })).rejects.toMatchObject({ failure: 'unavailable', code: 'archive_limit_exceeded' });
+    const offline = server();
+    offline.upload.mockImplementationOnce(async () => {
+      throw new Error('network');
+    });
+    await expect(offline.api.prepareArchive({ archive: zipBytes, counts: null })).rejects.toEqual(new BringInError('unavailable', 'upload'));
+    const empty = server();
+    await expect(empty.api.prepareArchive({ archive: new Uint8Array(0), counts: null })).rejects.toEqual(new BringInError('nothing', 'empty_archive'));
+    expect(empty.seen).toHaveLength(0);
+  });
+
+  it('the picker module is loaded only at the tap, nothing logs the file, and the words are plain Chinese', () => {
+    const card = read('src/screens/four-zone/MyImportPasteCard.tsx');
+    const session = read('src/services/memoryBringInSession.ts');
+    const file = read('src/services/memoryBringInFile.ts');
+    // no top-level import of the native module anywhere in the app: only a require inside the tap's function
+    for (const source of [card, session, file, read('src/services/memoryBringInFileReader.ts'), read('src/screens/four-zone/MyImportScreen.tsx')]) {
+      expect(source).not.toMatch(/import[^;]*from 'expo-document-picker'/);
+      expect(source).not.toMatch(/console\.(log|info|warn|error|debug)/);
+    }
+    expect(session).toContain("return pickBringInFile(() => require('expo-document-picker'));");
+    expect(card).toContain('const picked = await pickBringInFileOnPhone();');
+    expect(card).toContain("if (picked.status === 'canceled') return null;");
+    expect(card).toContain("if (archive) prepare.mutate({ kind: 'file', archive });");
+    expect(card).toContain('testID="my-import-file-pick"');
+    // the preview and the ticks are the paste card's own: one write button, only after ticking
+    expect(card.match(/write\.mutate\(/g)).toHaveLength(1);
+    const words = [BRING_IN_FILE_COPY.pick, BRING_IN_FILE_COPY.hint, BRING_IN_FILE_COPY.picking, ...Object.values(BRING_IN_FILE_COPY.failure)];
+    for (const copy of words) {
+      expect(copy.zh).toMatch(/[\u4e00-\u9fff]/);
+      // debt3b LOW-3: no file extensions in the Chinese words; the product names and Agent are the only Latin letters
+      expect(copy.zh).not.toMatch(/\.(zip|json|txt|md)\b/);
+      expect(copy.zh.replace(/ChatGPT|Claude|Agent/g, '')).not.toMatch(/[A-Za-z]/);
+      expect(copy.en).not.toMatch(/[\u4e00-\u9fff]/);
+    }
   });
 });

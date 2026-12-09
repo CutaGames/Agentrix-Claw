@@ -24,46 +24,57 @@ describe('O-05: the build default is the four-zone IA with M0', () => {
     for (const v of ['0', 'false']) expect(onUnlessSwitchedOff(v)).toBe(false);
   });
 
-  it('with no EXPO_PUBLIC_* switch at all, the navigator flag and M0 are on', () => {
-    const saved = { four: process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA, m0: process.env.EXPO_PUBLIC_MOBILE_M0 };
-    delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
+  it('with no EXPO_PUBLIC_* switch at all, M0 is on; only an explicit 0 turns it off', () => {
+    const saved = { m0: process.env.EXPO_PUBLIC_MOBILE_M0 };
     delete process.env.EXPO_PUBLIC_MOBILE_M0;
     try {
       jest.isolateModules(() => {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const flags = require('../mobileV6FeatureFlags') as typeof import('../mobileV6FeatureFlags');
-        expect(flags.configureMobileV6FeatureFlagsFromEnvironment()['mobile.four_zone_ia']).toBe(true);
-        flags.resetMobileV6FeatureFlags();
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
         expect((require('../mobileM0') as typeof import('../mobileM0')).MOBILE_M0_ENABLED).toBe(true);
       });
-      process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '0';
       process.env.EXPO_PUBLIC_MOBILE_M0 = '0';
       jest.isolateModules(() => {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const flags = require('../mobileV6FeatureFlags') as typeof import('../mobileV6FeatureFlags');
-        expect(flags.configureMobileV6FeatureFlagsFromEnvironment()['mobile.four_zone_ia']).toBe(false);
-        flags.resetMobileV6FeatureFlags();
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         expect((require('../mobileM0') as typeof import('../mobileM0')).MOBILE_M0_ENABLED).toBe(false);
       });
     } finally {
-      if (saved.four === undefined) delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
-      else process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = saved.four;
       if (saved.m0 === undefined) delete process.env.EXPO_PUBLIC_MOBILE_M0;
       else process.env.EXPO_PUBLIC_MOBILE_M0 = saved.m0;
     }
   });
 
-  it('App.tsx and the theme read the four-zone switch the same way as the navigator', () => {
-    expect(read('App.tsx')).toContain('const isFourZoneBuild = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);');
-    expect(read('src/theme/colors.ts')).toContain('const tokenThemed = onUnlessSwitchedOff(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA);');
+  it('O-27 (1.5.4): no switch can bring the old navigators back, whatever a build or bundle sets', () => {
+    const saved = { four: process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA, first: process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA };
+    process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = '0';
+    process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA = '1';
+    try {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const flags = require('../mobileV6FeatureFlags') as typeof import('../mobileV6FeatureFlags');
+        const snapshot = flags.configureMobileV6FeatureFlagsFromEnvironment();
+        expect(snapshot).not.toHaveProperty('mobile.four_zone_ia');
+        expect(snapshot).not.toHaveProperty('mobile.agent_first_ia');
+        flags.resetMobileV6FeatureFlags();
+      });
+    } finally {
+      if (saved.four === undefined) delete process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA;
+      else process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA = saved.four;
+      if (saved.first === undefined) delete process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA;
+      else process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA = saved.first;
+    }
+    for (const file of ['App.tsx', 'src/theme/colors.ts', 'src/navigation/MainTabNavigator.tsx', 'src/services/mobileV6FeatureFlags.ts']) {
+      expect([file, read(file).includes('EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA')]).toEqual([file, false]);
+      expect([file, read(file).includes('EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA')]).toEqual([file, false]);
+    }
     expect(read('src/services/mobileM0.ts')).toContain('export const MOBILE_M0_ENABLED = mobileM0Enabled(process.env.EXPO_PUBLIC_MOBILE_M0);');
   });
 
-  it('CI never leaves the four-zone IA or M0 empty: baselines say 0 for both, every ref outside the film says 0 for M0', () => {
+  it('CI never leaves M0 empty (every ref outside the film says 0) and sets no navigator switch (O-27)', () => {
     const yml = read('.github/workflows/build-apk.yml');
-    expect(yml).toMatch(/^ {6}EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA: \$\{\{ !startsWith\(github\.ref_name, 'build\/mobile-baseline-'\) && '1' \|\| '0' \}\}\r?$/m);
+    expect(yml).not.toMatch(/^\s+EXPO_PUBLIC_MOBILE_(FOUR_ZONE|AGENT_FIRST)_IA:/m);
+    expect(yml).not.toMatch(/^\s+MOBILE_FOUR_ZONE_IA:/m);
+    expect(yml).not.toContain('Four-zone IA version guard');
+    expect(yml).toContain('mapfile -t ALL_FLOWS < <(find .maestro/four-zone -maxdepth 1');
     expect(yml).toMatch(/^ {6}EXPO_PUBLIC_MOBILE_M0: \$\{\{ \(startsWith\(github\.ref_name, 'build\/mobile-four-zone-staging-'\) \|\| startsWith\(github\.ref_name, 'build\/mobile-release-film-'\)\) && '1' \|\| '0' \}\}\r?$/m);
   });
 });
@@ -96,13 +107,31 @@ describe('O-05: no OTA bundle until a CI job publishes it with the release-film 
     expect(mockUpdates.reloadAsync).not.toHaveBeenCalled();
   });
 
-  it('no script or workflow publishes an OTA', () => {
+  it('no script or workflow publishes an OTA except the manual, guarded mobile-ota.yml (O-05 ②, 1.5.4)', () => {
+    const publishes = /eas(-cli)?(@[\w.^~-]+)?\s+update|expo\s+publish/;
     const pkg = JSON.parse(read('package.json'));
-    for (const script of Object.values<string>(pkg.scripts ?? {})) expect(script).not.toMatch(/eas(-cli)?\s+update|expo\s+publish/);
+    for (const script of Object.values<string>(pkg.scripts ?? {})) expect(script).not.toMatch(publishes);
     const dir = path.join(ROOT, '.github', 'workflows');
     for (const name of fs.readdirSync(dir)) {
       const text = fs.readFileSync(path.join(dir, name), 'utf8').split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
-      expect([name, /eas(-cli)?\s+update|expo\s+publish/.test(text)]).toEqual([name, false]);
+      expect([name, publishes.test(text)]).toEqual([name, name === 'mobile-ota.yml']);
     }
+    // That workflow only starts by hand and runs the guard before it exports and again before it publishes.
+    const ota = read('.github/workflows/mobile-ota.yml');
+    expect(ota).toMatch(/^on:\n {2}workflow_dispatch:\n/m);
+    expect(ota.match(/node ops\/mobile-ota\/ota-guard\.mjs /g)?.length).toBe(2);
+  });
+
+  // The self-test builds throwaway git repositories. The server gate's container has no git (coord 12-09, gate
+  // 57bf23e6-20261209T0137Z: ENOENT spawnSync git), so there this one test is skipped and says so; with git it always runs.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const gitOnPath = (require('child_process') as typeof import('child_process')).spawnSync('git', ['--version']).status === 0;
+  if (!gitOnPath) console.warn('o05BuildDefaults: no git on PATH, the OTA guard self-test is skipped here');
+  (gitOnPath ? it : it.skip)('the OTA guard self-test passes (refuses 1.5.1, 1.5.2, older runtimes, switch, native and app.json changes)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { spawnSync } = require('child_process') as typeof import('child_process');
+    const run = spawnSync(process.execPath, [path.join(ROOT, 'ops', 'mobile-ota', 'ota-guard.selftest.mjs')], { cwd: ROOT, encoding: 'utf8' });
+    expect([run.status, run.stderr.slice(0, 2000)]).toEqual([0, '']);
+    expect(run.stdout).toMatch(/ota-guard selftest: \d+ passed/);
   });
 });

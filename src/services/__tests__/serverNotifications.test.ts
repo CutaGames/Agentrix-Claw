@@ -165,7 +165,7 @@ describe('通知 page (M-09)', () => {
   it('a 新留言 row is marked read and opens the contacts Visitors left where the four-zone 分身 tab exists (M-14)', () => {
     expect(page).toMatch(/if \(!row\.read\) \{\n\s+if \(fromServer\) markRead\.mutate\(row\.id\);\n\s+else markLocalRead\(row\.id\);\n\s+\}/);
     expect(page).toMatch(
-      /if \(opensTwinLeads\(row\) && isMobileV6FeatureEnabled\('mobile\.four_zone_ia'\)\) \{\n\s+navigation\.navigate\('Main', \{ screen: 'Twin', params: \{ screen: 'TwinLeads', params: \{ back \}, initial: false \} \}, \{ pop: true \}\);/,
+      /if \(opensTwinLeads\(row\)\) \{\n\s+navigation\.navigate\('Main', \{ screen: 'Twin', params: \{ screen: 'TwinLeads', params: \{ back \}, initial: false \} \}, \{ pop: true \}\);/,
     );
   });
 

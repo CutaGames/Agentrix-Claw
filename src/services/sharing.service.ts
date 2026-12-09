@@ -55,19 +55,19 @@ export function buildShareText(
 
     case 'agent_result':
       return isChinese
-        ? `我的 AI Agent「${opts.agentName ?? 'Agent'}」刚帮我完成了一个任务！ ✨\n\n用 Agentrix-Claw 免费试试 → ${url}`
-        : `My AI Agent "${opts.agentName ?? 'Agent'}" just completed an amazing task! ✨\n\nTry Agentrix-Claw for free → ${url}`;
+        ? `我的 AI Agent「${opts.agentName ?? 'Agent'}」刚帮我完成了一个任务！ ✨\n\n用 Agentrix 免费试试 → ${url}`
+        : `My AI Agent "${opts.agentName ?? 'Agent'}" just completed an amazing task! ✨\n\nTry Agentrix for free → ${url}`;
 
     case 'skill':
       return isChinese
-        ? `推荐这个 OpenClaw 技能：「${opts.skillName ?? 'Skill'}」 🔧\n\n一键安装 → ${url}`
-        : `Check out this OpenClaw skill: "${opts.skillName ?? 'Skill'}" 🔧\n\nOne-tap install → ${url}`;
+        ? `推荐这个 Agentrix 技能：「${opts.skillName ?? '技能'}」 🔧\n\n一键安装 → ${url}`
+        : `Check out this Agentrix skill: "${opts.skillName ?? 'Skill'}" 🔧\n\nOne-tap install → ${url}`;
 
     case 'invite':
     default:
       return isChinese
-        ? `加入 Agentrix-Claw，30 秒免费拥有你的 AI Agent！ 🚀\n\n${url}`
-        : `Join Agentrix-Claw and get your own AI Agent in 30 seconds, for free! 🚀\n\n${url}`;
+        ? `加入 Agentrix，30 秒免费拥有你的 AI Agent！ 🚀\n\n${url}`
+        : `Join Agentrix and get your own AI Agent in 30 seconds, for free! 🚀\n\n${url}`;
   }
 }
 

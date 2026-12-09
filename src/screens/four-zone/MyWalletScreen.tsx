@@ -20,8 +20,8 @@ import { useI18n } from '../../stores/i18nStore';
 import { useThemedStyles, type Palette } from '../../theme/useTheme';
 
 export const MY_WALLET_COPY = {
-  noAgent: { zh: '先选一个 Agent，再看它的钱包和花费预算。', en: 'Pick an Agent first to see its wallet and spending budget.' },
-  notOnPhone: { zh: '钱包和花费预算现在在网页上管理。', en: 'The wallet and spending budget are managed on the web for now.' },
+  noAgent: { zh: '先选一个 Agent，再看它的钱包和花钱上限。', en: 'Pick an Agent first to see its wallet and spending limit.' },
+  notOnPhone: { zh: '钱包和花钱上限现在在网页上管理。', en: 'The wallet and spending limit are managed on the web for now.' },
 } as const;
 
 export function MyWalletScreen() {

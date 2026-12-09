@@ -48,6 +48,11 @@ describe('O-14: developer wording on the phone', () => {
     expect(compareDeveloperWordCounts(counts, baseline)).toEqual({ over: [], under: [] });
   });
 
+  it('m154 fix 9: the phone baseline is empty (38 lines in 9 files were fixed), so any new one fails', () => {
+    const baseline = JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8')) as DeveloperWordBaselineV1;
+    expect(baseline.files).toEqual({});
+  });
+
   it('the shared check finds what it should and skips comments and keys', () => {
     expect(developerWordLiterals("const a = t({ zh: '正在核对权威映射', en: 'x' });").map((h) => h.text)).toEqual(['正在核对权威映射']);
     expect(developerWordLiterals("// 权威读取\n/* canonical owner */\nconst k = 'canonical';")).toEqual([]);

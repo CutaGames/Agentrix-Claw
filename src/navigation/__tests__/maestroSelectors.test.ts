@@ -1,13 +1,14 @@
 /**
  * M1 Maestro guard (2026-09-27, I-006 / REQ-mobile-014).
  *
- * CI (`build-apk.yml`) runs every top-level `.maestro/*.yaml` except 01–04
- * on the built APK; one stale selector turns the whole UI job red. This test
+ * CI (`build-apk.yml`) runs the `.maestro/four-zone/*.yaml` flows on the
+ * built APK; one stale selector turns the whole UI job red. This test
  * catches that before CI: every *blocking* `id:` selector (tapOn,
  * assertVisible, extendedWaitUntil, scrollUntilVisible, not optional, not
  * inside a conditional runFlow) must exist as a testID in `src/` or App.tsx.
- * Flows for retired or removed surfaces live in `.maestro/legacy/`, which CI
- * does not scan.
+ * O-27 (1.5.4): the flows for the old tabs, the agent-first baseline and the
+ * retired surfaces (`.maestro/legacy/`) are deleted; the top level keeps only
+ * the sign-in shell flows 01–04.
  */
 import { describe, it, expect } from '@jest/globals';
 import * as fs from 'fs';
@@ -107,8 +108,11 @@ const FOUR_ZONE_FLOWS = loadFlows(path.join(MAESTRO_DIR, 'four-zone'), 'four-zon
 
 describe('Maestro flows (top level, run by CI)', () => {
   it('parses every flow and finds selectors to check', () => {
-    expect(FLOWS.length).toBeGreaterThan(20);
-    expect(FLOWS.reduce((sum, flow) => sum + flow.ids.length, 0)).toBeGreaterThan(20);
+    // O-27 (1.5.4): the top-level flows drove the old 世界 / 召唤 / 集市 / 我 tabs (and the agent-first baseline), which are
+    // gone; only the sign-in shell flows 01–04 stay there. CI runs the four-zone flows.
+    expect(FLOWS.map((flow) => flow.name).filter((name) => !/^0[1-4]-/.test(name))).toEqual([]);
+    expect(FOUR_ZONE_FLOWS.length).toBeGreaterThanOrEqual(2);
+    expect(FOUR_ZONE_FLOWS.reduce((sum, flow) => sum + flow.ids.length, 0)).toBeGreaterThan(20);
     expect(exactIds.size).toBeGreaterThan(100);
   });
 
@@ -172,5 +176,19 @@ describe('Maestro flows (top level, run by CI)', () => {
       flow.selectors.some((selector) => retired.test(String(selector.id ?? '')) || retired.test(String(selector.text ?? ''))),
     ).map((flow) => flow.name);
     expect(offenders).toEqual([]);
+  });
+
+  it('O-27 review L3: scripts name only flows that exist, and nothing says four-zone needs a switch', () => {
+    for (const rel of ['scripts/public-build/sync-maestro-to-claw.mjs', 'scripts/test/run-v4-e2e-full.ps1']) {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      const named = [...text.matchAll(/\.maestro\/[\w./-]+\.yaml/g)].map((m) => m[0]);
+      expect([rel, named.filter((flow) => !fs.existsSync(path.join(ROOT, flow)))]).toEqual([rel, []]);
+    }
+    const files = [
+      ...['src/navigation/four-zone', 'src/screens/four-zone'].flatMap((dir) => listSource(path.join(ROOT, dir))),
+      ...fs.readdirSync(path.join(MAESTRO_DIR, 'four-zone')).map((name) => path.join(MAESTRO_DIR, 'four-zone', name)),
+    ];
+    const stale = files.filter((file) => /mobile\.four_zone_ia|EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA/.test(fs.readFileSync(file, 'utf8')));
+    expect(stale.map((file) => path.relative(ROOT, file))).toEqual([]);
   });
 });

@@ -3,6 +3,8 @@
  * back to the old start card whenever the server has no everyone flow.
  */
 import { describe, it, expect } from '@jest/globals';
+import * as fs from 'fs';
+import * as path from 'path';
 import type { HttpRequestV1, HttpResponseV1, HttpTransportV1 } from '../../../shared/client/transport';
 import { createTwinEveryone, fetchTwinEveryoneHome, getTwinEveryoneWebUrl, readTwinEveryoneHome } from '../twinEveryone';
 
@@ -96,7 +98,43 @@ describe('twinEveryone', () => {
     expect(await createTwinEveryone(null, 'key-3', { ...base, transport: transport({ 'POST /v1/me/twin': 'throw' }) })).toEqual({ kind: 'error', reason: 'network' });
   });
 
-  it('opens the Web home for everything else', () => {
-    expect(getTwinEveryoneWebUrl('https://www.agentrix.top/')).toBe('https://www.agentrix.top/console/twin');
+  it('opens the Web home for everything else: the four-zone 分身名片 page through the shared zone link (O-09)', () => {
+    expect(getTwinEveryoneWebUrl('https://www.agentrix.top/')).toBe('https://www.agentrix.top/go/twin/card');
+  });
+
+  it('O-09: the page exists on the web and shows the same one-tap home the old /console/twin did', () => {
+    const root = path.resolve(__dirname, '..', '..', '..');
+    const web = (rel: string) => fs.readFileSync(path.join(root, 'frontend', rel), 'utf8');
+    // /go/<zone>/<tab> is a page, and twin/card goes to /agents/<home Agent>/twin
+    expect(fs.existsSync(path.join(root, 'frontend', 'pages', 'go', '[...path].tsx'))).toBe(true);
+    expect(web('lib/navigation/nav-catalog.ts')).toContain('card: { suffix: "/twin" },');
+    expect(web('pages/agents/[agentId]/twin/index.tsx')).toContain('return <TwinWorkspace />;');
+    expect(web('components/digital-twin/TwinWorkspace.tsx')).toContain('<TwinEveryoneHome agentAccountId={context.agent.id} />');
+    expect(web('pages/console/twin.tsx')).toContain('TwinEveryoneHome');
+  });
+
+  it('O-09: no phone page links the old /console/twin; the /console links left have no four-zone page on the web yet', () => {
+    const root = path.resolve(__dirname, '..', '..', '..');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (!['__tests__', '__mocks__'].includes(entry.name)) walk(p);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) files.push(p);
+      }
+    };
+    walk(path.join(root, 'src'));
+    const links = new Set<string>();
+    for (const file of files) {
+      const code = fs.readFileSync(file, 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+      for (const match of code.matchAll(/[`'"](?:https:\/\/agentrix\.top)?\/console\/([a-z/-]+)/g)) links.add(match[1].replace(/\/$/, ''));
+    }
+    // 我的东西 (machine economy, moves with it, O-09) and the invite code on the old profile page.
+    expect([...links].sort()).toEqual(['assets', 'assets/listings', 'settings/profile']);
+    for (const page of ['pages/console/assets/[assetRef].tsx', 'pages/console/assets/listings/[listingRef].tsx', 'pages/console/settings/profile.tsx']) {
+      expect([page, fs.existsSync(path.join(root, 'frontend', page))]).toEqual([page, true]);
+    }
+    expect(fs.existsSync(path.join(root, 'frontend', 'pages', 'agents', '[agentId]', 'assets'))).toBe(false);
   });
 });

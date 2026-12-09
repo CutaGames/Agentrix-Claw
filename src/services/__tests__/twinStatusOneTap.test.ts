@@ -30,7 +30,8 @@ describe('公开状态 says where a one-tap twin publishes its card', () => {
     const privateCopy = screen.slice(screen.indexOf('private: {'), screen.indexOf('public: {'));
     expect(privateCopy).toMatch(/: cardOnPhone\s*\? pick\(\s*lang,\s*'只有你能和分身对话。公开在「公开名片」里做/);
     expect(privateCopy).toContain("'只有你能和分身对话。公开要在网页上完成，每一项都要你确认。'");
-    expect(screen).toMatch(/\{cardOnPhone\s*\? t\(\{[\s\S]{0,400}名片也能在「公开名片」里公开。恢复和放宽代表范围要在网页上预览并确认。/);
-    expect(screen).toContain('手机上只能收紧：停止分身、撤回公开、收窄或撤销代表范围。公开、恢复和放宽要在网页上预览并确认。');
+    // O-16 (1.5.4): widening the mandate is on the phone now (TwinMandateSection), so neither line sends it to the web.
+    expect(screen).toMatch(/\{cardOnPhone\s*\? t\(\{[\s\S]{0,400}名片也能在「公开名片」里公开。恢复分身要在网页上预览并确认。/);
+    expect(screen).toContain('手机上能停止分身、撤回公开、收窄、放宽或撤销代表范围。公开和恢复要在网页上预览并确认。');
   });
 });

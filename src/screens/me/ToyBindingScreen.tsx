@@ -147,7 +147,7 @@ export function ToyBindingScreen() {
   const handleUnpair = (device: PairedDevice) => {
     Alert.alert(
       t({ en: 'Unpair Device', zh: '解除配对' }),
-      t({ en: `Unpair "${device.name}"?`, zh: `确定解除 "${device.name}" 的配对？` }),
+      t({ en: `Unpair "${device.name}"?`, zh: `确定解除 「${device.name}」 的配对？` }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
         {
@@ -283,7 +283,7 @@ export function ToyBindingScreen() {
             renderItem={({ item: device }) => (
               <Pressable style={styles.deviceRow} onPress={() => handleSelectDevice(device)}>
                 <Text style={styles.deviceIcon}>
-                  {device.type === 'claw' ? '🦀' : device.type === 'agx' ? '🤖' : '📟'}
+                  {device.type === 'claw' ? '🦾' : device.type === 'agx' ? '🤖' : '📟'}
                 </Text>
                 <View style={styles.deviceInfo}>
                   <Text style={styles.deviceName}>{device.name}</Text>
@@ -328,7 +328,7 @@ export function ToyBindingScreen() {
           <View key={device.id} style={styles.pairedCard}>
             <View style={styles.pairedHeader}>
               <Text style={styles.pairedIcon}>
-                {device.type === 'claw' ? '🦀' : '🤖'}
+                {device.type === 'claw' ? '🦾' : '🤖'}
               </Text>
               <View style={styles.pairedInfo}>
                 <Text style={styles.pairedName}>{device.name}</Text>

@@ -153,10 +153,12 @@ describe('waiting for an answer the model pool cannot give', () => {
 
   it('the chat skips the second try only then, and 「...」 becomes a sentence after 15 seconds with no word', () => {
     const source = fs.readFileSync(path.join(__dirname, '../../screens/agent/AgentChatScreen.tsx'), 'utf8');
+    // O-33: the message bubble lives in chat/MessageBubble.tsx.
+    const bubble = fs.readFileSync(path.join(__dirname, '../../screens/agent/chat/MessageBubble.tsx'), 'utf8');
     expect(source).toMatch(/proxyFailureMessage = chatFailureText\(err, language\);\s*modelUnavailable = chatModelUnavailable\(err\);/);
     expect(source).toMatch(/if \(!streamSucceeded && !modelUnavailable\) \{\s*if \(instanceId\) \{\s*try \{\s*const proxyResult = await sendAgentMessage\(/);
-    expect(source).toContain("const bubbleText = buildDisplayMessageText(shownContent) || (item.streaming ? (waitingLong ? t(CHAT_STILL_WAITING_TEXT) : '...') : '');");
-    expect(source).toContain('const waitingForFirstWord = !isUser && !!item.streaming && !item.content;');
+    expect(bubble).toContain("const bubbleText = buildDisplayMessageText(shownContent) || (item.streaming ? (waitingLong ? t(CHAT_STILL_WAITING_TEXT) : '...') : '');");
+    expect(bubble).toContain('const waitingForFirstWord = !isUser && !!item.streaming && !item.content;');
     expect(CHAT_STILL_WAITING_AFTER_MS).toBe(15_000);
     expect(CHAT_STILL_WAITING_TEXT.zh).toBe('还在等回答，可能要多等一会儿。');
   });
@@ -203,8 +205,10 @@ describe('readablePlanText', () => {
 
   it('the chat bubble and 「播放」 both go through it, for finished assistant answers only', () => {
     const source = fs.readFileSync(path.join(__dirname, '../../screens/agent/AgentChatScreen.tsx'), 'utf8');
-    expect(source).toMatch(/const shownContent = isUser \|\| item\.streaming \? item\.content : readablePlanText\(item\.content \|\| '', language\);/);
-    expect(source).toMatch(/const bubbleText = buildDisplayMessageText\(shownContent\)/);
+    // O-33: the bubble is chat/MessageBubble.tsx; 「播放」 (handleSpeakMessage) stays in the screen.
+    const bubble = fs.readFileSync(path.join(__dirname, '../../screens/agent/chat/MessageBubble.tsx'), 'utf8');
+    expect(bubble).toMatch(/const shownContent = isUser \|\| item\.streaming \? item\.content : readablePlanText\(item\.content \|\| '', language\);/);
+    expect(bubble).toMatch(/const bubbleText = buildDisplayMessageText\(shownContent\)/);
     expect(source).toMatch(/const text = buildDisplayMessageText\(readablePlanText\(message\.content \|\| '', language\)\);/);
   });
 });

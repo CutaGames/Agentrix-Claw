@@ -42,7 +42,8 @@ describe('App.tsx', () => {
   const app = read('App.tsx');
 
   it('a denied permission goes through afterPushPermissionDenied before giving up', () => {
-    expect(app).toContain("    if (finalStatus === 'denied') afterPushPermissionDenied();\n    if (finalStatus !== 'granted') return null;\n");
+    // m154 fix 8: giving up also records why, so 设置 → 通知 can say the phone gets no pushes.
+    expect(app).toContain("    if (finalStatus === 'denied') afterPushPermissionDenied();\n    if (finalStatus !== 'granted') {\n      recordPushFailed('permission_denied');\n      return null;\n    }\n");
   });
 
   it('which turns the switch off, keeps the card away and offers the phone settings', () => {

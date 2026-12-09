@@ -4,8 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import Constants from 'expo-constants';
 import { STAGING_SWITCH_BUILD } from '../../config/stagingMode';
 import { StagingSwitchModal } from '../../components/StagingSwitchModal';
-import { colors, getAppearance, getThemeMode, isTokenThemed, setThemeMode, type ThemeMode } from '../../theme/colors';
-import { changeAppearance } from '../../services/appearanceSyncRuntime';
+import { colors } from '../../theme/colors';
 import { useColors, useThemedStyles, type Palette } from '../../theme/useTheme';
 import { useAuthStore } from '../../stores/authStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -35,6 +34,7 @@ import {
 import { isAnalyticsOptedIn, setOptIn as setAnalyticsOptIn } from '../../services/analytics.service';
 import { appUpdateOffer, readAppVersion, type AppUpdateOfferV1 } from '../../services/appVersionCheck';
 import { GLOBAL_PTT_SCROLL_INSET } from '../../services/pushToTalk';
+import { PushStatusNotice } from '../../components/PushStatusNotice';
 
 export function ClawSettingsScreen() {
   const navigation = useNavigation();
@@ -48,10 +48,9 @@ export function ClawSettingsScreen() {
   const resetWakeWordConfig = useSettingsStore((s) => s.resetWakeWordConfig);
   const { language, setLanguage, t } = useI18n();
   const [telemetryOptIn, setTelemetryOptIn] = useState(isAnalyticsOptedIn());
-  const [themeMode, setThemeModeState] = useState<ThemeMode>(getThemeMode());
   // Preview builds only (EXPO_PUBLIC_STAGING_SWITCH=1, I-046): a long press on 应用版本 opens "连接 staging".
   const [stagingSwitchOpen, setStagingSwitchOpen] = useState(false);
-  // C-121 F1 item 7: the 高级 fold (local AI model, wearables) starts closed.
+  // C-121 F1 item 7: the 高级 fold (local AI model; wearables moved to 我的 → 设备 in O-22) starts closed.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const appVersion: string = ((Constants.expoConfig?.version ?? (Constants as any).manifest?.version) || '') as string;
   // REQ-mobile-089: a newer APK on the download page (GET /app/version); unreadable = just the version.
@@ -189,7 +188,7 @@ export function ClawSettingsScreen() {
         t({ en: 'Allow floating ball over other apps', zh: '允许悬浮球显示在其他应用之上' }),
         t({
           en: 'Agentrix needs overlay permission so the floating ball stays visible on the home screen and above other apps. Tap OK to open the system setting.',
-          zh: '需要"显示在其他应用之上"权限，这样悬浮球才能在桌面和其他应用上显示。点确定打开系统设置授权。',
+          zh: '需要「显示在其他应用之上」权限，这样悬浮球才能在桌面和其他应用上显示。点确定打开系统设置授权。',
         }),
         [
           { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
@@ -330,13 +329,14 @@ export function ClawSettingsScreen() {
   // C-121 F1 item 7 (inventory 3.2 item 5): the local AI model and wearables are in neither the film nor L9. They stay,
   // folded under 高级 at the bottom (closed until tapped) instead of being the first group on the page.
   const advancedGroup = {
-    title: t({ en: 'Advanced: local AI model and wearables', zh: '高级：本地 AI 模型和可穿戴设备' }),
+    // O-22: watches and wearables have one entry, 我的 → 设备 → 高级 (MyDevicesScreen); this fold keeps the local model.
+    title: t({ en: 'Advanced: local AI model', zh: '高级：本机模型' }),
     advanced: true,
     items: [
         {
           id: 'local-ai',
           icon: '🧠',
-          label: t({ en: 'Local AI Model', zh: '本地 AI 模型' }),
+          label: t({ en: 'Local AI Model', zh: '本机模型' }),
           value: localAiStatus === 'ready'
             ? t({ en: 'Ready', zh: '已就绪' })
             : localAiStatus === 'downloading'
@@ -345,12 +345,6 @@ export function ClawSettingsScreen() {
             ? t({ en: 'Runtime blocked', zh: '运行时阻断' })
             : t({ en: 'Not downloaded', zh: '未下载' }),
         },
-        {
-          id: 'wearable-devices',
-          icon: '🕶️',
-          label: t({ en: 'Wearable Devices', zh: '可穿戴设备' }),
-          value: '',
-        },
       ],
   };
   const settingGroups: Array<{ title: string; technical?: boolean; advanced?: boolean; items: Array<{ id: string; icon: string; label: string; value: string }> }> = [
@@ -358,14 +352,14 @@ export function ClawSettingsScreen() {
       title: t({ en: 'Agent', zh: '智能体' }),
       items: [
         { id: 'notify', icon: '🔔', label: t({ en: 'Notifications', zh: '通知' }), value: notificationsEnabled ? t({ en: 'On', zh: '开启' }) : t({ en: 'Off', zh: '关闭' }) },
-        { id: 'theme', icon: '🎨', label: t({ en: 'Theme', zh: '主题' }), value: themeMode === 'light' ? t({ en: 'Light', zh: '浅色' }) : t({ en: 'Dark', zh: '深色' }) },
+        { id: 'theme', icon: '🎨', label: t({ en: 'Appearance', zh: '外观' }), value: '' },
       ],
     },
     {
       title: t({ en: 'Developer', zh: '开发者' }),
       technical: true,
       items: [
-        { id: 'api', icon: '🤖', label: t({ en: 'AI Providers & Subscriptions', zh: 'AI 厂商与订阅' }), value: '' },
+        { id: 'api', icon: '🤖', label: t({ en: 'AI Providers & Subscriptions', zh: 'AI 账号与密钥' }), value: '' },
         { id: 'logs', icon: '📋', label: t({ en: 'Debug Logs', zh: '调试日志' }), value: diagnosticsCount > 0 ? `${diagnosticsCount}` : '' },
       ],
     },
@@ -673,47 +667,13 @@ export function ClawSettingsScreen() {
                     navigation.navigate('LocalAiModel' as never);
                     return;
                   }
-                  if (item.id === 'wearable-devices') {
-                    navigation.navigate('WearableHub' as never);
-                    return;
-                  }
                   if (item.id === 'notify') {
                     toggleNotifications(!notificationsEnabled);
                     return;
                   }
                   if (item.id === 'theme') {
-                    const next: ThemeMode = themeMode === 'light' ? 'dark' : 'light';
-                    // Four-zone builds: the same path as 我的 → 外观, so the choice is recorded and synced
-                    // (setThemeMode alone stored it unrecorded, and the next sync put the server's value back).
-                    if (isTokenThemed()) changeAppearance({ ...getAppearance(), mode: next });
-                    else setThemeMode(next);
-                    setThemeModeState(next);
-                    Alert.alert(
-                      t({ en: 'Theme switched', zh: '主题已切换' }),
-                      t({
-                        en: `Switched to ${next === 'light' ? 'Light' : 'Dark'}. Applied live on themed screens; a few legacy screens repaint fully after a reload.`,
-                        zh: `已切换为${next === 'light' ? '浅色' : '深色'}主题。已适配的页面实时生效;个别旧页面重启后完整刷新。`,
-                      }),
-                      [
-                        { text: t({ en: 'OK', zh: '好' }), style: 'cancel' },
-                        {
-                          text: t({ en: 'Reload now', zh: '立即重启' }),
-                          onPress: () => {
-                            (async () => {
-                              try {
-                                const Updates = require('expo-updates');
-                                if (Updates?.reloadAsync) { await Updates.reloadAsync(); return; }
-                              } catch { /* not available */ }
-                              try {
-                                const { DevSettings } = require('react-native');
-                                if (DevSettings?.reload) { DevSettings.reload(); return; }
-                              } catch { /* not available */ }
-                              Alert.alert(t({ en: 'Please restart the app', zh: '请手动重启 App' }), t({ en: 'Close and reopen Agentrix to apply the theme.', zh: '关闭并重新打开 Agentrix 即可应用新主题。' }));
-                            })();
-                          },
-                        },
-                      ],
-                    );
+                    // O-22: appearance is set in one place, 我的 → 外观 (light, dark, follow the system, the accent).
+                    navigation.navigate('Appearance' as never);
                     return;
                   }
                   if (item.id === 'api') {
@@ -824,6 +784,7 @@ export function ClawSettingsScreen() {
               </TouchableOpacity>
             ))}
           </View>
+          {group.items.some((item) => item.id === 'notify') && notificationsEnabled ? <PushStatusNotice /> : null}
         </View>
       ))}
 

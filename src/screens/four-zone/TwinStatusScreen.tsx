@@ -10,8 +10,8 @@
  *   re-reads the status instead of assuming the result.
  * - Publishing and resuming open access again, so they open the Web twin
  *   workspace (`getTwinWebUrl`), where the exact preview and confirmation live.
- *   A one-tap twin (E116) publishes its card on 公开名片 instead, as on the twin home: on the phone where the phone
- *   key is on (`TWIN_EVERYONE_PUBLISH_ON_PHONE`); otherwise that page links to the one-tap twin's own web page.
+ *   A one-tap twin (E116) publishes its card on 公开名片 instead, as on the twin home: on the phone in every four-zone
+ *   build (`TWIN_EVERYONE_PUBLISH_ON_PHONE`, O-16); otherwise that page links to the one-tap twin's own web page.
  * - M0 builds with the phone key (D16, owner 10-07): after 撤回公开 the twin can be put back with the same topics from
  *   here: the screen shows what goes public, and face / fingerprint + the device key confirm it (twinRepublish.ts).
  */
@@ -235,7 +235,7 @@ export function TwinStatusScreen() {
       t({ en: 'Stop the twin now?', zh: '立即停止分身？' }),
       t({
         en: 'It stops answering anyone and sends nothing. The public page shows "paused". Resuming happens on the web.',
-        zh: '停止后它不再回答任何人，也不发摘要；公开页显示"已暂停"。恢复要在网页上完成。',
+        zh: '停止后它不再回答任何人，也不发摘要；公开页显示「已暂停」。恢复要在网页上完成。',
       }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
@@ -247,7 +247,7 @@ export function TwinStatusScreen() {
       t({ en: 'Take the twin off the public page?', zh: '撤回公开？' }),
       t({
         en: 'Visitors can no longer ask it; the page shows "paused". It stays available to you in private.',
-        zh: '访客不能再向它提问，公开页显示"已暂停"；你自己仍然可以私下使用。',
+        zh: '访客不能再向它提问，公开页显示「已暂停」；你自己仍然可以私下使用。',
       }),
       [
         { text: t({ en: 'Cancel', zh: '取消' }), style: 'cancel' },
@@ -376,7 +376,7 @@ export function TwinStatusScreen() {
               </View>
             ))}
           </View>
-          {/* REQ-backend-033: narrow or revoke the Representation Mandate; granting stays on the web. */}
+          {/* REQ-backend-033: narrow, widen (O-16, preview + confirm) or revoke the Representation Mandate; granting stays on the web. */}
           <TwinMandateSection agentAccountId={agentAccountId} />
         </>
       ) : null}
@@ -401,12 +401,12 @@ export function TwinStatusScreen() {
       <Text style={styles.helper}>
         {cardOnPhone
           ? t({
-              en: 'On the phone you can stop the twin, take it off the public page, narrow or revoke what it may do for you, and publish its card from "Public card". Resuming and widening what it may do need the web preview and confirmation.',
-              zh: '手机上能停止分身、撤回公开、收窄或撤销代表范围，名片也能在「公开名片」里公开。恢复和放宽代表范围要在网页上预览并确认。',
+              en: 'On the phone you can stop the twin, take it off the public page, narrow, widen or revoke what it may do for you, and publish its card from "Public card". Resuming the twin needs the web preview and confirmation.',
+              zh: '手机上能停止分身、撤回公开、收窄、放宽或撤销代表范围，名片也能在「公开名片」里公开。恢复分身要在网页上预览并确认。',
             })
           : t({
-              en: 'On the phone you can only narrow: stop the twin, take it off the public page, or narrow or revoke what it may do for you. Publishing, resuming and widening need the web preview and confirmation.',
-              zh: '手机上只能收紧：停止分身、撤回公开、收窄或撤销代表范围。公开、恢复和放宽要在网页上预览并确认。',
+              en: 'On the phone you can stop the twin, take it off the public page, and narrow, widen or revoke what it may do for you. Publishing and resuming need the web preview and confirmation.',
+              zh: '手机上能停止分身、撤回公开、收窄、放宽或撤销代表范围。公开和恢复要在网页上预览并确认。',
             })}
       </Text>
     </ScrollView>

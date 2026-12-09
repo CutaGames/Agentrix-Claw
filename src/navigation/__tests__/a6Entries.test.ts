@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { FOUR_ZONE_STACK_SCREENS, fourZoneTarget, resolveFourZoneNavigation } from '../four-zone/fourZoneRoutes';
 import { WEB_SERVED_PHONE_PAGE_TABS, WEB_SERVED_UNBUILT_TABS, getZoneWebUrl } from '../../services/webHandoff';
-import { MY_IMPORT_PROMISES, MY_IMPORT_STEPS } from '../../services/myImportWords';
+import { MY_IMPORT_FILE_ON_WEB, MY_IMPORT_FILE_WEB_BUTTON, MY_IMPORT_PROMISES, MY_IMPORT_STEPS } from '../../services/myImportWords';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -88,5 +88,22 @@ describe('the pages hand off to the web and write nothing', () => {
       expect(copy.zh.length).toBeGreaterThan(0);
       expect(copy.en.length).toBeGreaterThan(0);
     }
+  });
+});
+describe('O-16: bringing in a file', () => {
+  const importScreen = read('src/screens/four-zone/MyImportScreen.tsx');
+  it('O-16 #6: files are picked on the phone in the card; the web button stays for files the phone cannot read', () => {
+    // The picker is a dependency (Expo SDK 54's version) and only the card's tap loads it (memoryBringIn.test.ts).
+    const pkg = JSON.parse(read('package.json')) as { dependencies?: Record<string, string> };
+    expect(pkg.dependencies?.['expo-document-picker']).toBe('~14.0.8');
+    expect(importScreen).not.toMatch(/DocumentPicker|getDocumentAsync/);
+    expect(read('src/screens/four-zone/MyImportPasteCard.tsx')).toContain('testID="my-import-file-pick"');
+    expect(importScreen).toContain('{t(MY_IMPORT_FILE_ON_WEB)}');
+    expect(importScreen).toContain('{t(MY_IMPORT_FILE_WEB_BUTTON)}');
+    expect(importScreen.indexOf('<MyImportPasteCard webUrl={webUrl} />')).toBeLessThan(importScreen.indexOf('testID="my-import-file-note"'));
+    expect(importScreen.indexOf('testID="my-import-file-note"')).toBeLessThan(importScreen.indexOf('testID="my-import-web"'));
+    expect(MY_IMPORT_FILE_ON_WEB.zh).toContain('先看预览、勾选，确认后才写入');
+    expect(MY_IMPORT_FILE_ON_WEB.zh).not.toContain('还不能从手机里选文件');
+    expect(MY_IMPORT_FILE_WEB_BUTTON.zh).toBe('到网页上选文件带入');
   });
 });

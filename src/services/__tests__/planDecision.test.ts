@@ -24,7 +24,9 @@ describe('the switch', () => {
     expect(planDecisionEnabled('1')).toBe(true);
     for (const value of [undefined, '', '0', 'true']) expect(planDecisionEnabled(value)).toBe(false);
     const screen = read('src/screens/agent/AgentChatScreen.tsx');
-    expect(screen).toMatch(/\{MOBILE_PLAN_DECISION_ENABLED && item\.id === latestPlanMessageId \? \(\s*<PlanDecisionCard/);
+    // O-33: the card is drawn in chat/MessageCards.tsx; the screen hands it the latest plan's id.
+    expect(screen).toContain('latestPlanMessageId={latestPlanMessageId}');
+    expect(read('src/screens/agent/chat/MessageCards.tsx')).toMatch(/\{MOBILE_PLAN_DECISION_ENABLED && item\.id === latestPlanMessageId \? \(\s*<PlanDecisionCard/);
     expect(screen).toMatch(/if \(!MOBILE_PLAN_DECISION_ENABLED\) return null;\s*return latestPlanMessageIdOf\(messages\);/);
     expect(read('.github/workflows/build-apk.yml')).toContain("EXPO_PUBLIC_MOBILE_PLAN_DECISION: ${{ startsWith(github.ref_name, 'build/mobile-four-zone-staging-') && '1' || '' }}");
   });

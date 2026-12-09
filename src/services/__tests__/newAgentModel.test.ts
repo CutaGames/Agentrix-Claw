@@ -170,8 +170,11 @@ describe('each way of making an Agent asks once the Agent is added', () => {
 
   it('the chat page names and sends the model the instance holds, and follows it when it changes', () => {
     const chat = read('src/screens/agent/AgentChatScreen.tsx');
-    expect(chat).toContain('        : activeInstance?.resolvedModelLabel || null,\n');
-    expect(chat).toContain('    activeInstance?.resolvedModelLabel,\n    isLocalModelSelected,\n');
+    // O-33: the effect that names the model and follows it moved to chat/useChatModelList.ts, which the screen calls.
+    const modelList = read('src/screens/agent/chat/useChatModelList.ts');
+    expect(chat).toContain('  useChatModelList({\n');
+    expect(modelList).toContain('        : activeInstance?.resolvedModelLabel || null,\n');
+    expect(modelList).toContain('    activeInstance?.resolvedModelLabel,\n    isLocalModelSelected,\n');
     expect(chat).toContain(': (userPickedModelId || agentPreferredModel || activeInstance?.resolvedModel || selectedModelId);');
   });
 });

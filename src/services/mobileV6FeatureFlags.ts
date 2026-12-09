@@ -1,14 +1,12 @@
+import { switchedOn } from './buildSwitchDefaults';
+
 export const MOBILE_V6_FEATURE_FLAG_NAMES = [
   'mobile.v6_ia',
-  'mobile.agent_first_ia',
   'mobile.agent_economy_v1',
   'mobile.trust_loop',
   'mobile.soul_card_nfc',
-  /**
-   * M1: 伙伴 / 事项 / 分身 / 我的 four-zone IA (D3). Formal builds ship it since 1.3.0 (E45); since O-05 (1.5.3) it is
-   * also the default, so only a build that says EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA=0 (the baseline fixtures) is without it.
-   */
-  'mobile.four_zone_ia',
+  // O-27 (1.5.4): 'mobile.four_zone_ia' and 'mobile.agent_first_ia' are gone. The four-zone IA (伙伴 / 事项 / 分身 / 我的)
+  // is the only navigator; no build switch picks another one.
 ] as const;
 
 export type MobileV6FeatureFlagName = (typeof MOBILE_V6_FEATURE_FLAG_NAMES)[number];
@@ -36,12 +34,9 @@ export type MobileV6FeatureFlagProvider = (
 
 export const DEFAULT_MOBILE_V6_FEATURE_FLAGS: MobileV6FeatureFlagSnapshot = Object.freeze({
   'mobile.v6_ia': false,
-  'mobile.agent_first_ia': false,
   'mobile.agent_economy_v1': false,
   'mobile.trust_loop': false,
   'mobile.soul_card_nfc': false,
-  // O-05: on by default (buildSwitchDefaults.ts); a kill switch or an explicit '0' still turns it off.
-  'mobile.four_zone_ia': true,
 });
 
 const FLAG_NAME_SET: ReadonlySet<string> = new Set(MOBILE_V6_FEATURE_FLAG_NAMES);
@@ -86,9 +81,8 @@ export function resolveMobileV6FeatureFlags(
 
 /**
  * Evaluate an external provider fail-safe. Provider exceptions or malformed
- * output resolve to the build default (every flag off except the four-zone
- * IA, O-05); callers must never infer an enabled flag from a failed remote
- * lookup.
+ * output resolve to the build default (every flag off); callers must never
+ * infer an enabled flag from a failed remote lookup.
  */
 export function evaluateMobileV6FeatureFlagProvider(
   provider: MobileV6FeatureFlagProvider | undefined,
@@ -122,27 +116,19 @@ export function isMobileV6FeatureEnabled(flag: MobileV6FeatureFlagName): boolean
   return currentSnapshot[flag] === true;
 }
 
-function envBoolean(value: string | undefined): boolean | undefined {
-  if (value === 'true' || value === '1') return true;
-  if (value === 'false' || value === '0') return false;
-  return undefined;
-}
-
 /**
- * Read Expo build-time flags. A missing or malformed value keeps the default:
- * off for every flag except the four-zone IA, which only an explicit '0' or
- * 'false' turns off (O-05). Remote rollout code may still call
- * `configureMobileV6FeatureFlags` later.
+ * Read Expo build-time flags with the registry reading (O-29, buildSwitchDefaults.ts): every flag is on only for
+ * exactly '1'. Before 1.5.4 they also took 'true'; no build ever set 'true' (mobileSwitchRegistry.test.ts checks the CI
+ * values), so every build reads as before. O-27 (1.5.4): there is no navigator flag any more. Remote rollout code may
+ * still call `configureMobileV6FeatureFlags` later.
  */
 export function configureMobileV6FeatureFlagsFromEnvironment(): MobileV6FeatureFlagSnapshot {
   return configureMobileV6FeatureFlags({
     local: {
-      'mobile.v6_ia': envBoolean(process.env.EXPO_PUBLIC_MOBILE_V6_IA),
-      'mobile.agent_first_ia': envBoolean(process.env.EXPO_PUBLIC_MOBILE_AGENT_FIRST_IA),
-      'mobile.agent_economy_v1': envBoolean(process.env.EXPO_PUBLIC_MOBILE_AGENT_ECONOMY_V1),
-      'mobile.trust_loop': envBoolean(process.env.EXPO_PUBLIC_MOBILE_TRUST_LOOP),
-      'mobile.soul_card_nfc': envBoolean(process.env.EXPO_PUBLIC_MOBILE_SOUL_CARD_NFC),
-      'mobile.four_zone_ia': envBoolean(process.env.EXPO_PUBLIC_MOBILE_FOUR_ZONE_IA),
+      'mobile.v6_ia': switchedOn(process.env.EXPO_PUBLIC_MOBILE_V6_IA),
+      'mobile.agent_economy_v1': switchedOn(process.env.EXPO_PUBLIC_MOBILE_AGENT_ECONOMY_V1),
+      'mobile.trust_loop': switchedOn(process.env.EXPO_PUBLIC_MOBILE_TRUST_LOOP),
+      'mobile.soul_card_nfc': switchedOn(process.env.EXPO_PUBLIC_MOBILE_SOUL_CARD_NFC),
     },
   });
 }

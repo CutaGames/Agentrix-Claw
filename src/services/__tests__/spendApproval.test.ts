@@ -284,7 +284,9 @@ describe('wiring (static)', () => {
   });
 
   it('the chat attaches the card only behind the flag, deduped by approvalRef', () => {
-    const src = read('screens/agent/AgentChatScreen.tsx');
+    // O-33: the chat reads card events in chat/messageCardEvents.ts (called first by handleStructuredStreamEvent).
+    expect(read('screens/agent/AgentChatScreen.tsx')).toContain('if (applyCardStreamEvent(event, setMessages)) return;');
+    const src = read('screens/agent/chat/messageCardEvents.ts');
     expect(src).toMatch(/SPEND_APPROVAL_CARD_ENABLED \? spendApprovalFromStreamEvent\(event\) : null/);
     expect(src).toMatch(/existing\.some\(\(a\) => a\.approvalRef === entry\.approvalRef\)/);
   });

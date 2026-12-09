@@ -19,6 +19,9 @@ describe('M-1: the chat input bar follows the keyboard down again', () => {
     expect(chat).toContain("import { ChatKeyboardShell } from '../../components/ChatKeyboardShell';");
     expect(chat).toContain('<ChatKeyboardShell testID="agent-chat-screen" style={styles.container}>');
     expect(chat).toContain('</ChatKeyboardShell>');
+    // O-33: none of the chat's parts in src/screens/agent/chat/ brings it back either.
+    const chatDir = path.join(ROOT, 'src/screens/agent/chat');
+    for (const f of fs.readdirSync(chatDir)) expect([f, read(`src/screens/agent/chat/${f}`).includes('KeyboardAvoidingView')]).toEqual([f, false]);
     expect(chat).not.toContain('KeyboardAvoidingView');
   });
 
@@ -58,8 +61,11 @@ describe('M-1: the chat input bar follows the keyboard down again', () => {
 
   // C-89 #7 (iOS): after sending, the keyboard stayed over the tab bar and dragging the messages did not close it.
   it('dragging the messages closes the keyboard', () => {
-    expect(chat).toContain('keyboardDismissMode="on-drag"');
-    expect(chat).toContain('keyboardShouldPersistTaps="handled"');
+    // O-33: the message list is chat/ChatMessageList.tsx, which the chat screen renders.
+    const list = read('src/screens/agent/chat/ChatMessageList.tsx');
+    expect(chat).toContain('<ChatMessageList');
+    expect(list).toContain('keyboardDismissMode="on-drag"');
+    expect(list).toContain('keyboardShouldPersistTaps="handled"');
   });
 
   it('a page without a list to scroll can use the shared hook', () => {

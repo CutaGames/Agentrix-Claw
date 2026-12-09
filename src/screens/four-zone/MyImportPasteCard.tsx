@@ -3,6 +3,8 @@
  * about you, look at the preview, tick what goes in, write. The server flow and the rules are the web's
  * (services/memoryBringIn.ts). Nothing is written before the owner ticks and confirms; nothing is ticked at first.
  * Undo is on the web's 带入与备份 page; this card says so and opens it.
+ * O-16 #6 (1.5.4): or pick an exported file on the phone (services/memoryBringInFile.ts): it becomes the same archive and
+ * gets the same check, preview and ticks. The picker's native module is loaded only at the tap.
  */
 import React, { useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -15,14 +17,26 @@ import {
   BRING_IN_UNDO_COPY,
   BringInError,
   bringInPastedWords,
+  type BringInArchiveInput,
   type BringInDraft,
 } from '../../services/memoryBringIn';
-import { mobileMemoryBringInClient } from '../../services/memoryBringInSession';
+import { mobileMemoryBringInClient, phoneBringInFileReader, pickBringInFileOnPhone } from '../../services/memoryBringInSession';
+import { BRING_IN_FILE_COPY, BringInFileError, bringInFileArchive, bringInPrepareFailure } from '../../services/memoryBringInFile';
+import { MY_IMPORT_FILE_WEB_BUTTON } from '../../services/myImportWords';
 import { BRING_IN_POOL_COPY, allowImportedForPlatformModels, readContextRouting } from '../../services/contextRouting';
 import type { ContextRoutingSettingsV1 } from '../../../shared/types/context-data-class';
 import { useSignedInUserId } from './referralQueries';
 
 const failureOf = (error: unknown) => (error instanceof BringInError ? error.failure : 'unavailable');
+/** A failure before the upload: the file's own (type, size, no picker …) or the paste rules' 「没有能带进来的内容」. */
+const fileFailureCopy = (error: unknown) =>
+  error instanceof BringInFileError
+    ? BRING_IN_FILE_COPY.failure[error.failure]
+    : error instanceof BringInError
+      ? BRING_IN_FAILURE_COPY[error.failure]
+      : BRING_IN_FILE_COPY.failure.unreadable_file;
+
+type PrepareInput = { kind: 'text'; text: string } | { kind: 'file'; archive: BringInArchiveInput };
 
 export function MyImportPasteCard(props: { webUrl: string | null }) {
   const { t } = useI18n();
@@ -30,11 +44,28 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
   const [text, setText] = useState('');
   const [draft, setDraft] = useState<BringInDraft | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  // O-16 #6: a file picked on the phone becomes the same archive; the last input is kept so picking a primary Agent
+  // (below) runs the same preview again.
+  const [lastInput, setLastInput] = useState<PrepareInput | null>(null);
   const prepare = useMutation({
-    mutationFn: (pasted: string) => mobileMemoryBringInClient().prepare(pasted),
+    mutationFn: (input: PrepareInput) =>
+      input.kind === 'text' ? mobileMemoryBringInClient().prepare(input.text) : mobileMemoryBringInClient().prepareArchive(input.archive),
+    onMutate: (input) => setLastInput(input),
     onSuccess: (made) => {
       setDraft(made);
       setTicked(new Set());
+    },
+  });
+  // Pick (the picker module loads here, at the tap), check type and size, read, build the archive; then the preview.
+  const pickFile = useMutation({
+    mutationFn: async (): Promise<BringInArchiveInput | null> => {
+      const picked = await pickBringInFileOnPhone();
+      if (picked.status === 'canceled') return null;
+      return bringInFileArchive(picked.file, phoneBringInFileReader);
+    },
+    onMutate: () => prepare.reset(),
+    onSuccess: (archive) => {
+      if (archive) prepare.mutate({ kind: 'file', archive });
     },
   });
   const write = useMutation({
@@ -56,7 +87,7 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
       if (!choices.data) throw new BringInError('unreadable', 'primary_choice');
       return mobileMemoryBringInClient().choosePrimary(choices.data, agentAccountId);
     },
-    onSuccess: () => prepare.mutate(text),
+    onSuccess: () => prepare.mutate(lastInput ?? { kind: 'text', text }),
   });
   const picking = noPrimary && !!choices.data && choices.data.agents.length > 0;
   // C-120 (owner 12-02): what was brought in is private, so the platform's own models do not get it unless the owner allows
@@ -69,7 +100,9 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
     staleTime: 0,
   });
   const allow = useMutation({ mutationFn: (current: ContextRoutingSettingsV1) => allowImportedForPlatformModels(current) });
-  const busy = prepare.isPending || write.isPending || pick.isPending;
+  const busy = prepare.isPending || write.isPending || pick.isPending || pickFile.isPending;
+  // A picked file the server finds nothing in gets the web's words and button, not the paste rules (debt3b MEDIUM-1).
+  const prepareFailure = bringInPrepareFailure(prepare.error, lastInput?.kind ?? null);
   const toggle = (planItemId: string): void => {
     setTicked((current) => {
       const next = new Set(current);
@@ -84,7 +117,9 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
     prepare.reset();
     write.reset();
     pick.reset();
+    pickFile.reset();
     allow.reset();
+    setLastInput(null);
   };
   const openWeb = (): void => {
     if (props.webUrl) void Linking.openURL(props.webUrl).catch(() => undefined);
@@ -192,7 +227,7 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
       />
       <TouchableOpacity
         style={[styles.primary, !text.trim() || busy ? styles.disabled : null]}
-        onPress={() => prepare.mutate(text)}
+        onPress={() => prepare.mutate({ kind: 'text', text })}
         disabled={!text.trim() || busy}
         accessibilityRole="button"
         testID="my-import-paste-preview-button"
@@ -200,6 +235,24 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
         {prepare.isPending ? <ActivityIndicator /> : <Text style={styles.primaryText}>{t({ zh: '看预览', en: 'Preview' })}</Text>}
       </TouchableOpacity>
       {prepare.isPending ? <Text style={styles.muted}>{t({ zh: '正在做安全检查，最多要两分钟。', en: 'Running the safety check; this can take up to two minutes.' })}</Text> : null}
+      {/* O-16 #6: or pick an exported file on the phone; it goes through the same check, preview and ticks. */}
+      <Text style={styles.muted} testID="my-import-file-hint">{t(BRING_IN_FILE_COPY.hint)}</Text>
+      <TouchableOpacity
+        style={[styles.button, busy ? styles.disabled : null]}
+        onPress={() => pickFile.mutate()}
+        disabled={busy}
+        accessibilityRole="button"
+        testID="my-import-file-pick"
+      >
+        {pickFile.isPending ? <ActivityIndicator /> : <Text style={styles.buttonText}>{t(BRING_IN_FILE_COPY.pick)}</Text>}
+      </TouchableOpacity>
+      {pickFile.isPending ? <Text style={styles.muted}>{t(BRING_IN_FILE_COPY.picking)}</Text> : null}
+      {pickFile.isError ? <Text style={styles.error} testID="my-import-file-error">{t(fileFailureCopy(pickFile.error))}</Text> : null}
+      {pickFile.isError && pickFile.error instanceof BringInFileError && pickFile.error.failure !== 'wrong_type' && props.webUrl ? (
+        <TouchableOpacity style={styles.button} onPress={openWeb} accessibilityRole="link" testID="my-import-file-web">
+          <Text style={styles.buttonText}>{t(MY_IMPORT_FILE_WEB_BUTTON)}</Text>
+        </TouchableOpacity>
+      ) : null}
       {picking && choices.data ? (
         <View style={styles.choice} testID="my-import-paste-primary">
           <Text style={styles.heading}>{t(BRING_IN_PRIMARY_COPY.heading)}</Text>
@@ -219,7 +272,14 @@ export function MyImportPasteCard(props: { webUrl: string | null }) {
           {pick.isError ? <Text style={styles.error} testID="my-import-paste-primary-error">{t(BRING_IN_FAILURE_COPY[failureOf(pick.error)])}</Text> : null}
         </View>
       ) : prepare.isError && !(noPrimary && choices.isPending) ? (
-        <Text style={styles.error} testID="my-import-paste-error">{t(BRING_IN_FAILURE_COPY[failureOf(prepare.error)])}</Text>
+        <>
+          <Text style={styles.error} testID="my-import-paste-error">{t(prepareFailure.words)}</Text>
+          {prepareFailure.offerWeb && props.webUrl ? (
+            <TouchableOpacity style={styles.button} onPress={openWeb} accessibilityRole="link" testID="my-import-file-checked-web">
+              <Text style={styles.buttonText}>{t(MY_IMPORT_FILE_WEB_BUTTON)}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </>
       ) : null}
     </View>
   );

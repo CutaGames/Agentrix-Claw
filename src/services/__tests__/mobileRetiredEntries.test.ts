@@ -109,8 +109,9 @@ describe('D22 retired betting entries — source guard', () => {
   it('scans a real source tree including App.tsx', () => {
     expect(FILES.length).toBeGreaterThan(100);
     expect(FILES.some((file) => file.rel === 'App.tsx')).toBe(true);
+    // O-26 (1.5.4): the retired screens and components are deleted; only lsm.api stays (aggregated market reads it).
     for (const mod of RETIRED_MODULES) {
-      expect(FILES.some((file) => moduleOf(file.rel) === mod)).toBe(true);
+      expect([mod, FILES.some((file) => moduleOf(file.rel) === mod)]).toEqual([mod, mod === 'src/services/lsm.api']);
     }
   });
 
@@ -154,8 +155,10 @@ describe('D22 retired betting entries — source guard', () => {
     expect(market.text).not.toMatch(/'predictions'/);
     const claw = FILES.find((file) => file.rel === 'src/screens/market/ClawMarketplaceScreen.tsx')!;
     expect(claw.text).not.toMatch(/'lsm'/);
-    const chat = FILES.find((file) => file.rel === 'src/screens/agent/AgentChatScreen.tsx')!;
-    expect(chat.text).not.toMatch(/detectLsmIntent|LsmCards|lsmApi|lsmToolResultToCard|return 'prediction'/);
+    // O-33: the chat screen is AgentChatScreen.tsx plus the files in src/screens/agent/chat/.
+    const chat = FILES.filter((file) => file.rel === 'src/screens/agent/AgentChatScreen.tsx' || file.rel.startsWith('src/screens/agent/chat/'));
+    expect(chat.length).toBeGreaterThan(1);
+    for (const file of chat) expect(file.text).not.toMatch(/detectLsmIntent|LsmCards|lsmApi|lsmToolResultToCard|return 'prediction'/);
   });
 
   it('no client names an AXP fiat product (outside comments)', () => {

@@ -10,7 +10,7 @@ appId: app.agentrix.claw
     timeout: 30000
 
 - assertVisible:
-    text: "Agentrix Claw"
+    text: "Agentrix"
 
 - assertVisible:
     text: "Google"
