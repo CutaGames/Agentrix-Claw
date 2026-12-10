@@ -279,10 +279,32 @@ jobs:
               print(f"[patched] Added !! to {n} occurrence(s) in {filepath}")
           PYEOF
 
+      # Push (FCM, 1.5.4): the Firebase app config of app.agentrix.claw comes from the repository secret GOOGLE_SERVICES_JSON
+      # (the downloaded google-services.json, pasted as is; never committed, see .gitignore). app.json android.googleServicesFile
+      # points at it, so expo prebuild copies it into android/app and applies the google-services Gradle plugin. Without it the
+      # phone cannot get a push token ("Default FirebaseApp is not initialized"), so the job stops instead of building a package
+      # that silently has no push.
+      - name: Firebase config for push (FCM)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::repository secret GOOGLE_SERVICES_JSON is not set (the Firebase config for push)"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          node -e "const g=require('./google-services.json');const p=(g.client||[]).map((c)=>c.client_info&&c.client_info.android_client_info&&c.client_info.android_client_info.package_name);if(!p.includes('app.agentrix.claw')){console.error('[ci] google-services.json has no client for app.agentrix.claw');process.exit(1)}console.log('[ci] FCM config: project '+g.project_info.project_id+', package app.agentrix.claw')"
+
       - name: Expo prebuild
         run: npx expo prebuild --platform android --no-install
         env:
           CI: '1'
+
+      - name: Verify the FCM config is in the Android project
+        run: |
+          test -s android/app/google-services.json || { echo "::error::android/app/google-services.json missing after prebuild"; exit 1; }
+          grep -q 'com.google.gms.google-services' android/app/build.gradle || { echo "::error::google-services Gradle plugin not applied"; exit 1; }
+          echo '[ci] FCM: android/app/google-services.json present, google-services plugin applied'
 
       - name: Verify generated Android config
         run: |
