@@ -141,7 +141,8 @@ describe('Maestro flows (top level, run by CI)', () => {
       }
       return out;
     };
-    const write = /^(twin-stop-now|twin-unpublish|twin-mandate-(narrow|revoke)|twin-passport-(revoke|hide|shorten)|twin-order-deliver|twin-card-share|matters-approve|matters-reject|sync-continuity-watch-button)/;
+    // E362 B1: the share page's 发链接 / 发图片 / 存到相册 send or save, so a smoke run does not tap them either.
+    const write = /^(twin-stop-now|twin-unpublish|twin-mandate-(narrow|revoke)|twin-passport-(revoke|hide|shorten)|twin-order-deliver|twin-card-share|twin-share-(link|picture|save)|matters-approve|matters-reject|sync-continuity-watch-button)/;
     const offenders = FOUR_ZONE_FLOWS.flatMap((flow) => {
       const docs = yaml.loadAll(fs.readFileSync(path.join(MAESTRO_DIR, flow.name), 'utf8'));
       return taps(docs.find((doc) => Array.isArray(doc))).filter((id) => write.test(id)).map((id) => `${flow.name}: ${id}`);

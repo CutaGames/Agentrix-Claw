@@ -40,6 +40,7 @@ import { AGENT_AUTOMATIONS_ENABLED } from '../../services/agentAutomations';
 import { TwinVoiceScreen } from '../../screens/four-zone/TwinVoiceScreen';
 import { TWIN_VOICE_ENABLED } from '../../services/twinVoice';
 import { TwinQrScreen, type TwinQrParams } from '../../screens/four-zone/TwinQrScreen';
+import { TwinShareScreen, type TwinShareParams } from '../../screens/four-zone/TwinShareScreen';
 import { TwinAnswersScreen } from '../../screens/four-zone/TwinAnswersScreen';
 import { BuyerOrdersScreen } from '../../screens/four-zone/BuyerOrdersScreen';
 import { TwinEveryoneEditScreen } from '../../screens/four-zone/TwinEveryoneEditScreen';
@@ -149,6 +150,7 @@ type TwinStackParamList = {
   TwinPeers: undefined;
   TwinPrechatSettings: undefined;
   TwinQr: TwinQrParams;
+  TwinShare: TwinShareParams;
   TwinAnswers: undefined;
   BuyerOrders: { ref?: string } | undefined;
 };
@@ -328,6 +330,8 @@ function TwinNavigator() {
         <TwinStack.Screen name="TwinPrechatSettings" component={TwinPrechatSettingsScreen} options={{ title: t({ en: 'Twins talk first', zh: '分身先聊' }) }} />
       ) : null}
       {MOBILE_M0_ENABLED || CARD_EXCHANGE_ENABLED ? <TwinStack.Screen name="TwinQr" component={TwinQrScreen} options={{ headerShown: false, presentation: 'fullScreenModal' }} /> : null}
+      {/* E362 B1: the twin card's 分享 (发链接, 发图片, 存到相册), full screen like the QR page; in every build. */}
+      <TwinStack.Screen name="TwinShare" component={TwinShareScreen} options={{ headerShown: false, presentation: 'fullScreenModal' }} />
       {/* M0: the answers visitors meet and the card's services, edited natively. */}
       {MOBILE_M0_ENABLED ? <TwinStack.Screen name="TwinAnswers" component={TwinAnswersScreen} options={{ title: t({ en: 'Answers and services', zh: '问答与服务' }) }} /> : null}
       {/* M1: the orders the owner placed, read only, next to the ones the twin took. */}

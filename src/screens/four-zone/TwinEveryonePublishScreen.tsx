@@ -18,7 +18,7 @@
  * A licensed-trade card (five identity lines, agency review) is published on the Web for now.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Linking, Share, Text, TextInput, View } from 'react-native';
+import { Alert, Keyboard, Linking, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
@@ -55,7 +55,6 @@ import {
   twinEveryonePublicCounts,
   twinEveryonePublishStep,
   twinEveryoneShareLink,
-  twinEveryoneShareMessage,
   type TwinEveryonePublishStep,
 } from '../../services/twinEveryonePages';
 import { TwinEveryoneButton, TwinEveryoneCheck, TwinEveryoneFrame, TwinEveryoneNoticeLine, useTwinEveryonePage, type TwinEveryonePage } from './TwinEveryoneParts';
@@ -96,21 +95,29 @@ function openTwinWeb() {
 
 function PublishBody({ page, twin }: BodyProps) {
   const step = twinEveryonePublishStep(twin, TWIN_EVERYONE_PUBLISH_ON_PHONE);
+  // E362 B3: right after the card goes public on this page, it asks the owner to send it to a first friend.
+  const [justPublished, setJustPublished] = useState(false);
   return (
     <>
       {/* Publishing and taking back swap the two views below, so what they said is shown above both. */}
       <TwinEveryoneNoticeLine page={page} section="card" />
-      {step === 'published' ? <PublishedCard page={page} twin={twin} /> : <PrivateCard page={page} twin={twin} step={step} />}
+      {step === 'published' ? (
+        <PublishedCard page={page} twin={twin} firstFriend={justPublished} onFirstFriend={() => setJustPublished(false)} />
+      ) : (
+        <PrivateCard page={page} twin={twin} step={step} onPublished={() => setJustPublished(true)} />
+      )}
     </>
   );
 }
 
-function PublishedCard({ page, twin }: BodyProps) {
-  const { t, lang, styles, busy } = page;
+function PublishedCard({ page, twin, firstFriend, onFirstFriend }: BodyProps & { firstFriend: boolean; onFirstFriend: () => void }) {
+  const { t, styles, busy } = page;
   const navigation = useNavigation<any>();
   const card = twin.publicCard;
   const name = (card.displayName ?? twinEveryoneOwnerName(twin.displayName)).trim();
   const link = twinEveryoneShareLink(twin);
+  // E362 B1: 发链接 / 发图片 / 存到相册 (TwinShareScreen, which reads the public card again before it draws anything).
+  const openShare = () => navigation.navigate('TwinShare', { agentAccountId: twin.agentAccountId, shareRoute: card.shareRoute });
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -151,6 +158,23 @@ function PublishedCard({ page, twin }: BodyProps) {
     );
   return (
     <View style={styles.card} testID="twin-everyone-card-published">
+      {firstFriend && link ? (
+        // E362 B3: the moment it went public here; gone once used or when the page closes.
+        <View style={styles.preview} testID="twin-everyone-card-first-friend">
+          <Text style={styles.cardTitle}>{t({ zh: '发给第一个朋友', en: 'Send it to your first friend' })}</Text>
+          <Text style={styles.muted}>{t({ zh: '朋友打开就能问你的 Plopi，不用装 App。', en: 'They can ask your Plopi as soon as they open it, with no app to install.' })}</Text>
+          <TwinEveryoneButton
+            styles={styles}
+            kind="primary"
+            label={t({ zh: '发给第一个朋友', en: 'Send to a friend' })}
+            onPress={() => {
+              onFirstFriend();
+              openShare();
+            }}
+            testID="twin-everyone-card-first-friend-share"
+          />
+        </View>
+      ) : null}
       <Text style={styles.body}>
         {name
           ? t({
@@ -175,13 +199,13 @@ function PublishedCard({ page, twin }: BodyProps) {
               onPress={() => void copy()}
               testID="twin-everyone-card-copy"
             />
+            <TwinEveryoneButton styles={styles} label={t({ zh: '分享', en: 'Share' })} onPress={openShare} testID="twin-everyone-card-share" />
             <TwinEveryoneButton
               styles={styles}
-              label={t({ zh: '分享', en: 'Share' })}
-              onPress={() => void Share.share({ message: twinEveryoneShareMessage(name, lang, link.shared) }).catch(() => undefined)}
-              testID="twin-everyone-card-share"
+              label={t({ zh: '二维码', en: 'QR code' })}
+              onPress={() => navigation.navigate('TwinQr', { link: link.qr, name, agentAccountId: twin.agentAccountId })}
+              testID="twin-everyone-card-qr"
             />
-            <TwinEveryoneButton styles={styles} label={t({ zh: '二维码', en: 'QR code' })} onPress={() => navigation.navigate('TwinQr', { link: link.qr, name })} testID="twin-everyone-card-qr" />
           </View>
         </>
       ) : (
@@ -197,7 +221,7 @@ function PublishedCard({ page, twin }: BodyProps) {
   );
 }
 
-function PrivateCard({ page, twin, step }: BodyProps & { step: Exclude<TwinEveryonePublishStep, 'published'> }) {
+function PrivateCard({ page, twin, step, onPublished }: BodyProps & { step: Exclude<TwinEveryonePublishStep, 'published'>; onPublished: () => void }) {
   const { t, styles } = page;
   const navigation = useNavigation<any>();
   const card = twin.publicCard;
@@ -245,12 +269,12 @@ function PrivateCard({ page, twin, step }: BodyProps & { step: Exclude<TwinEvery
           </>
         ) : null}
       </View>
-      {step === 'form' ? <PublishForm page={page} twin={twin} /> : null}
+      {step === 'form' ? <PublishForm page={page} twin={twin} onPublished={onPublished} /> : null}
     </>
   );
 }
 
-function PublishForm({ page, twin }: BodyProps) {
+function PublishForm({ page, twin, onPublished }: BodyProps & { onPublished: () => void }) {
   const { t, lang, styles, busy, placeholderColor } = page;
   const navigation = useNavigation<any>();
   const card = twin.publicCard;
@@ -325,7 +349,9 @@ function PublishForm({ page, twin }: BodyProps) {
         setPreview(null);
         page.queryClient.setQueryData(TWIN_EVERYONE_QUERY_KEY, twinEveryoneHomeRead(published.home));
         refreshTwinViews(page);
-        page.say('card', 'ok', { zh: '名片公开了。把链接发给别人，他们就能问你的分身。', en: 'Your card is public. Share the link and people can ask your twin.' });
+        // E362 B3: the published card then opens with 「发给第一个朋友」 on top.
+        onPublished();
+        page.say('card', 'ok', { zh: '名片公开了。发给第一个朋友，请对方先问问你的 Plopi。', en: 'Your card is public. Send it to your first friend and let them ask your Plopi.' });
         return;
       case 'changed':
         void page.read.refetch();

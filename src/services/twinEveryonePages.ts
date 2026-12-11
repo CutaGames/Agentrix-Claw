@@ -170,8 +170,9 @@ export function twinEveryoneBlockedAction(blockedBy: string | null | undefined):
 }
 
 /**
- * The public page of a published card, and the same link as it is handed out from the phone: copied or shared
- * (`via=twin_card&ch=mobile`) and as a QR code (`ch=qr`).
+ * The public page of a published card, and the same link as it is handed out from the phone: copied
+ * (`via=twin_card&ch=mobile`) and as a QR code (`ch=qr`). 分享 opens the twin home's share page (TwinShareScreen, E362 B1),
+ * which builds its own links from the public card it reads (twinPoster.ts) and sends twinCardShareMessage's words.
  */
 export function twinEveryoneShareLink(
   twin: Pick<DigitalTwinEveryoneTwinViewV1, 'agentAccountId' | 'publicCard'>,
@@ -180,15 +181,6 @@ export function twinEveryoneShareLink(
   if (twin.publicCard.state !== 'published') return null;
   const page = twinCardShareUrl(twin.agentAccountId, { shareRoute: twin.publicCard.shareRoute, baseUrl });
   return page ? { page, shared: twinCardAttributedLink(page, 'mobile'), qr: twinCardAttributedLink(page, 'qr') } : null;
-}
-
-/** Share-sheet text: whose twin it is, what it does, and the link. Nothing private. */
-export function twinEveryoneShareMessage(displayName: string | null | undefined, lang: Lang, url: string): string {
-  const name = cleanLine(displayName);
-  if (lang === 'zh') {
-    return [`${name ? zhNameV1(name, { leading: false }) : '我'}的 AI 分身`, '可以直接问它。它只说本人说过的，不知道的会转给本人。', url].join('\n');
-  }
-  return [name ? `${name}’s AI twin` : 'My AI twin', 'Ask it anything. It only says what the person told it and hands the rest to them.', url].join('\n');
 }
 
 /** Articles, services, prices and bookings are set up in the professional settings, on the Web. */

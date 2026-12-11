@@ -13,6 +13,7 @@ import { DIGITAL_TWIN_AI_DISCLOSURE_V1 } from '../../../shared/types/digital-twi
 import { readShareAttributionQueryV0 } from '../../../shared/types/share-attribution';
 import { APP_URL } from '../../config/env';
 import {
+  TWIN_SHARE_LINES,
   canShareTwinCard,
   fetchTwinOverview,
   fetchTwinPublicCard,
@@ -23,6 +24,7 @@ import {
   twinCardShareUrl,
   twinProjectionPath,
   type MobileTwinPublicCard,
+  type TwinShareLineId,
 } from '../twinCard';
 
 const AGENT = '75e5c531-4c1e-4d6a-9b0a-3f2e1d0c9b8a';
@@ -263,12 +265,29 @@ describe('share', () => {
     expect(canShareTwinCard(card(), 'AGT-1')).toBe(false);
   });
 
-  it('the message says it is an AI twin, lists at most three topics and ends with the link', () => {
-    const url = twinCardShareUrl(AGENT) as string;
-    const zh = twinCardShareMessage(card(), 'zh', url);
-    expect(zh).toBe(`Lin的 AI 分身\n可以问：brand design、pricing、workshops\n回答都标注为 AI 分身，不替本人承诺价格、合同或退款。\n${url}`);
-    const en = twinCardShareMessage(card({ topics: [] }), 'en', url);
-    expect(en.split('\n')).toEqual(["Lin's AI twin", 'Every answer is labelled as an AI twin and never commits to prices, contracts or refunds.', url]);
+  it('the six share lines are the owner\'s, word for word, in his numbering, line 1 first (E361 ④)', () => {
+    expect(TWIN_SHARE_LINES).toEqual([
+      { id: 1, zh: '约饭、找人、回消息，让 Plopi 先去。' },
+      { id: 4, zh: '想找个靠谱的人，让 Plopi 先问一圈。' },
+      { id: 5, zh: '客户来问，让 Plopi 先接待。' },
+      { id: 7, zh: '接不了的活，让 Plopi 转给信得过的人。' },
+      { id: 10, zh: '主权 Agent：归你，不归平台。' },
+      { id: 13, zh: 'Agent 经济，从你的分身开始。' },
+    ]);
+  });
+
+  it('E362 ②: the message is the picked line (line 1 when none), that it is my AI twin, and the link on its own line', () => {
+    const url = twinCardAttributedLink(twinCardShareUrl(AGENT) as string, 'mobile');
+    expect(twinCardShareMessage('zh', url)).toBe(`约饭、找人、回消息，让 Plopi 先去。这是我的 AI 分身，有事先问它，它答不了的会转给我。\n${url}`);
+    expect(twinCardShareMessage('zh', url, 10)).toBe(`主权 Agent：归你，不归平台。这是我的 AI 分身，有事先问它，它答不了的会转给我。\n${url}`);
+    for (const line of TWIN_SHARE_LINES) {
+      expect(twinCardShareMessage('zh', url, line.id).split('\n')).toEqual([`${line.zh}这是我的 AI 分身，有事先问它，它答不了的会转给我。`, url]);
+    }
+    // A pick that is not one of the six (one saved by an older build, say) falls back to line 1.
+    expect(twinCardShareMessage('zh', url, 2 as TwinShareLineId)).toBe(twinCardShareMessage('zh', url, 1));
+    // The lines have no English, so an English phone sends the sentence and the link only, whatever was picked.
+    expect(twinCardShareMessage('en', url, 4).split('\n')).toEqual(['This is my AI twin. Ask it first; anything it cannot answer, it passes on to me.', url]);
+    expect(twinCardShareMessage('en', url)).toBe(twinCardShareMessage('en', url, 13));
   });
 });
 
@@ -283,12 +302,13 @@ describe('source guards (D16)', () => {
   it('the screen shares only the canonical URL behind canShareTwinCard, and never publishes', () => {
     expect(screen).toMatch(/canShareTwinCard\(card, agentAccountId\) \? twinCardShareUrl\(agentAccountId, \{ shareRoute \}\) : null/);
     expect(screen).toMatch(/status\.data\.data\.shareRoute/);
-    // REQ-mobile-022 part 1: the share sheet hands out ch=mobile, the QR code ch=qr, both on that canonical URL.
-    expect(screen).toMatch(/const shareLink = shareUrl \? twinCardAttributedLink\(shareUrl, 'mobile'\) : null/);
+    // REQ-mobile-022 part 1: the QR code here hands out ch=qr on that canonical URL.
     expect(screen).toMatch(/const qrLink = shareUrl \? twinCardAttributedLink\(shareUrl, 'qr'\) : null/);
-    expect(screen).toMatch(/Share\.share\(\{ message: twinCardShareMessage\(card, lang, shareLink\) \}\)/);
     expect(screen).toMatch(/<QRCode value=\{qrLink\}/);
     expect(screen).not.toMatch(/<QRCode value=\{shareUrl\}/);
+    // E362 B1: 分享 opens the share page (发链接 ch=mobile, the picture's QR code ch=poster), only while the card is shareable.
+    expect(screen).toMatch(/const share = useCallback\(\(\) => \{\s*if \(!shareUrl\) return;\s*navigation\.navigate\('TwinShare', \{ agentAccountId, shareRoute \}\);/);
+    expect(screen).not.toMatch(/Share\.share\(/);
     expect(screen).not.toMatch(/tightenTwin|publish\(|getAgentPassportShareUrl|\?c=/);
   });
 });
@@ -298,15 +318,18 @@ describe('share attribution on the link (REQ-mobile-022, share-attribution.ts pa
     const url = twinCardShareUrl(AGENT, { baseUrl: 'https://www.agentrix.top' }) as string;
     expect(twinCardAttributedLink(url, 'mobile')).toBe(`${url}?via=twin_card&ch=mobile`);
     expect(twinCardAttributedLink(url, 'qr')).toBe(`${url}?via=twin_card&ch=qr`);
+    expect(twinCardAttributedLink(url, 'poster')).toBe(`${url}?via=twin_card&ch=poster`);
     expect(twinCardAttributedLink(`${url}?g=1#x`, 'qr')).toBe(`${url}?g=1&via=twin_card&ch=qr#x`);
     // An old pair is replaced, never doubled.
     expect(twinCardAttributedLink(`${url}?via=passport_card&ch=web`, 'mobile')).toBe(`${url}?via=twin_card&ch=mobile`);
   });
 
   it('what the web reads back is exactly that pair; nothing else rides on the link', () => {
-    const link = twinCardAttributedLink(twinCardShareUrl(AGENT) as string, 'qr');
-    const query = Object.fromEntries(link.slice(link.indexOf('?') + 1).split('&').map((pair) => pair.split('=')));
-    expect(readShareAttributionQueryV0(query)).toEqual({ via: 'twin_card', ch: 'qr' });
-    expect(Object.keys(query).sort()).toEqual(['ch', 'via']);
+    for (const channel of ['qr', 'poster'] as const) {
+      const link = twinCardAttributedLink(twinCardShareUrl(AGENT) as string, channel);
+      const query = Object.fromEntries(link.slice(link.indexOf('?') + 1).split('&').map((pair) => pair.split('=')));
+      expect(readShareAttributionQueryV0(query)).toEqual({ via: 'twin_card', ch: channel });
+      expect(Object.keys(query).sort()).toEqual(['ch', 'via']);
+    }
   });
 });

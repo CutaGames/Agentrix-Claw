@@ -514,9 +514,10 @@ export function formatResaleSgdV1(amountMinor: number): string {
   return cents === 0 ? `S$${whole}` : `S$${whole}.${cents < 10 ? `0${cents}` : cents}`;
 }
 const DRAFT_TITLE_MAX: Record<ResalePlatformV1, number> = { carousell: 80, facebook: 100 };
+/** Our names: Agentrix, Yowo and Plopi (the twin's name since E361; E362 S1). */
 function scrubDraftText(text: string): string {
   return text
-    .replace(/agentrix|yowo/gi, '')
+    .replace(/agentrix|yowo|plopi/gi, '')
     .replace(/@/g, '')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
