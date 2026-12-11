@@ -3,7 +3,7 @@
     "name": "Agentrix",
     "slug": "agentrix-mobile",
     "scheme": "agentrix",
-    "version": "1.5.5",
+    "version": "1.5.6",
     "orientation": "portrait",
     "icon": "./Agentrix Logo/agentrix_app_icon_1024.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.agentrix.claw",
-      "buildNumber": "18",
+      "buildNumber": "19",
       "infoPlist": {
         "CFBundleDisplayName": "Agentrix",
         "CFBundleDevelopmentRegion": "zh-Hans",
@@ -50,7 +50,7 @@
         "NSCameraUsageDescription": "Agentrix uses the camera to scan QR codes from the desktop app, the web or an Agent.",
         "NSBluetoothAlwaysUsageDescription": "Agentrix uses Bluetooth to scan and connect to nearby wearable devices.",
         "NSMicrophoneUsageDescription": "Agentrix uses the microphone for voice commands to your AI agent.",
-        "NSPhotoLibraryAddUsageDescription": "Agentrix saves share cards to your photo library.",
+        "NSPhotoLibraryAddUsageDescription": "When you tap save, Agentrix adds the share picture to your photos. It does not look at your photos.",
         "NSPhotoLibraryUsageDescription": "Agentrix reads the photo library to select images.",
         "NSHealthShareUsageDescription": "Agentrix reads heart rate, blood oxygen and HRV to keep your AI pet's emotions accurate and to power wrist-tap signing.",
         "NSHealthUpdateUsageDescription": "Agentrix never writes back to Apple Health.",
@@ -61,7 +61,7 @@
       }
     },
     "android": {
-      "versionCode": 18,
+      "versionCode": 19,
       "adaptiveIcon": {
         "foregroundImage": "./Agentrix Logo/agentrix_app_icon_1024.png",
         "backgroundColor": "#000000"
@@ -110,7 +110,7 @@
       "en": "./locales/en.json"
     },
     "newArchEnabled": true,
-    "runtimeVersion": "1.5.5",
+    "runtimeVersion": "1.5.6",
     "updates": {
       "enabled": true,
       "checkAutomatically": "NEVER",
@@ -142,6 +142,12 @@
       ],
       "expo-updates",
       "expo-image-picker",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": []
+        }
+      ],
       [
         "expo-speech-recognition",
         {

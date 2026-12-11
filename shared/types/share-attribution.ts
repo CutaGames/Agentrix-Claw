@@ -3,6 +3,9 @@
  *
  * 第 1 部分（现在就能用）：分享链接上的来源参数。
  * - 只有两个参数 `via`、`ch`，取值是下面两个封闭枚举；不带用户 id，不带自由文本。
+ * - `ch`：`mobile` 手机分享面板发出的链接，`web` 网页复制或展示的链接，`desktop` 电脑端，`qr` 二维码，
+ *   `poster` 手机上一键出的分享图上的二维码（E362 B1；存进相册、发到群里再被扫的也是它）。
+ *   `poster` 的计数要迁移 2360 放宽 `share_attribution_daily` 的 CHECK 以后才能落库。
  * - 来源名片是谁，取自路由 `/share/agent/<账户 UUID 或外部编号>`，**不从查询串读**。
  * - 旧的账户 id 链接 308 跳到外部编号时，查询串原样带上（`agent-public-entry.ts`），参数不会丢。
  * - 读的一方遇到未知值，整对参数丢弃，不原样记录。
@@ -21,7 +24,7 @@
  */
 export const SHARE_ATTRIBUTION_VIA_V0 = ['twin_card', 'passport_card'] as const;
 export type ShareAttributionViaV0 = (typeof SHARE_ATTRIBUTION_VIA_V0)[number];
-export const SHARE_ATTRIBUTION_CHANNELS_V0 = ['mobile', 'web', 'desktop', 'qr'] as const;
+export const SHARE_ATTRIBUTION_CHANNELS_V0 = ['mobile', 'web', 'desktop', 'qr', 'poster'] as const;
 export type ShareAttributionChannelV0 = (typeof SHARE_ATTRIBUTION_CHANNELS_V0)[number];
 export interface ShareAttributionParamsV0 {
   via: ShareAttributionViaV0;
