@@ -189,11 +189,11 @@ export function twinCardShareUrl(
 
 /**
  * The link as it is handed out (REQ-mobile-022, `share-attribution.ts` part 1): the canonical page plus
- * `via=twin_card` and `ch=mobile` (share sheet) or `ch=qr` (the QR code). Only these two closed values; no
- * user id, no free text. The page itself is still `twinCardShareUrl`'s; claiming a sign-up is the web's
- * (E101), the phone records nothing.
+ * `via=twin_card` and `ch=mobile` (share sheet), `ch=qr` (the QR code) or `ch=poster` (the QR code on the share
+ * picture, E362 B1). Only these closed values; no user id, no free text. The page itself is still
+ * `twinCardShareUrl`'s; claiming a sign-up is the web's (E101), the phone records nothing.
  */
-export function twinCardAttributedLink(shareUrl: string, channel: 'mobile' | 'qr'): string {
+export function twinCardAttributedLink(shareUrl: string, channel: 'mobile' | 'qr' | 'poster'): string {
   return withShareAttributionV0(shareUrl, { via: 'twin_card', ch: channel });
 }
 
@@ -202,16 +202,34 @@ export function canShareTwinCard(card: MobileTwinPublicCard | null | undefined, 
   return !!card && card.state === 'available' && twinCardSharePath(agentAccountId) !== null;
 }
 
-/** Share-sheet text: who it is, that it is an AI twin, and the link. No private content. */
-export function twinCardShareMessage(card: MobileTwinPublicCard, lang: 'zh' | 'en', url: string): string {
-  const name = card.creatorName || (lang === 'zh' ? '我' : 'me');
-  const topics = card.topics.slice(0, 3).join(lang === 'zh' ? '、' : ', ');
-  if (lang === 'zh') {
-    return [`${name}的 AI 分身`, topics ? `可以问：${topics}` : null, '回答都标注为 AI 分身，不替本人承诺价格、合同或退款。', url]
-      .filter(Boolean)
-      .join('\n');
-  }
-  return [`${name}'s AI twin`, topics ? `Ask about: ${topics}` : null, 'Every answer is labelled as an AI twin and never commits to prices, contracts or refunds.', url]
-    .filter(Boolean)
-    .join('\n');
+/**
+ * The six lines the owner kept for sharing (E361 ④, share-templates-spec section 1), word for word, under the numbers
+ * he picked them by, in the order they are offered. Line 1 is the default. Chinese only: they have no English yet.
+ */
+export const TWIN_SHARE_LINES = [
+  { id: 1, zh: '约饭、找人、回消息，让 Plopi 先去。' },
+  { id: 4, zh: '想找个靠谱的人，让 Plopi 先问一圈。' },
+  { id: 5, zh: '客户来问，让 Plopi 先接待。' },
+  { id: 7, zh: '接不了的活，让 Plopi 转给信得过的人。' },
+  { id: 10, zh: '主权 Agent：归你，不归平台。' },
+  { id: 13, zh: 'Agent 经济，从你的分身开始。' },
+] as const;
+export type TwinShareLineId = (typeof TWIN_SHARE_LINES)[number]['id'];
+
+/** What follows the line: it is my AI twin, ask it first, and what it cannot answer comes to me (E362 ②). */
+const TWIN_SHARE_EXPLAINER = {
+  zh: '这是我的 AI 分身，有事先问它，它答不了的会转给我。',
+  en: 'This is my AI twin. Ask it first; anything it cannot answer, it passes on to me.',
+} as const;
+
+/**
+ * Share-sheet text, the same from the twin home and from the card page (E362 ②): the line the owner picked (line 1
+ * when none was picked; the share picture passes its pick as `line`), the sentence above, and the link on a line of
+ * its own. In English only the sentence and the link, since the lines have no English. Nothing from the card rides on
+ * it: no name, no topics.
+ */
+export function twinCardShareMessage(lang: 'zh' | 'en', url: string, line: TwinShareLineId = 1): string {
+  if (lang === 'en') return `${TWIN_SHARE_EXPLAINER.en}\n${url}`;
+  const lead = (TWIN_SHARE_LINES.find((item) => item.id === line) ?? TWIN_SHARE_LINES[0]).zh;
+  return `${lead}${TWIN_SHARE_EXPLAINER.zh}\n${url}`;
 }

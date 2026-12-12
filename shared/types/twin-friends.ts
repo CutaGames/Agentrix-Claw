@@ -201,9 +201,9 @@ export const TWIN_FRIEND_LINK_RULE_COPY_V1: TwinFriendWordsV1 = {
   en: 'The link works for 7 days, for one person. Once they open it, sign in and agree, you are friends.',
 };
 
-/** 转发出去的那句话。 */
+/** 转发出去的那句话。分身叫 Plopi（E362 ②）。 */
 export function twinFriendShareWordsV1(url: string): TwinFriendWordsV1 {
-  return { zh: `我在用 Agentrix，点开这个链接加我为朋友：${url}`, en: `I'm on Agentrix. Open this link to add me as a friend: ${url}` };
+  return { zh: `我在用 Plopi，点开这个链接加我为朋友：${url}`, en: `I'm on Plopi. Open this link to add me as a friend: ${url}` };
 }
 
 export const TWIN_FRIEND_STATE_COPY_V1: Readonly<Record<Exclude<TwinFriendInviteStateV1, 'open'>, TwinFriendWordsV1>> = {

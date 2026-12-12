@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
-import ViewShot, { CaptureOptions } from 'react-native-view-shot';
+import ViewShot, { CaptureOptions, captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
 import { useI18n } from '../stores/i18nStore';
@@ -57,6 +57,22 @@ export interface ShareCardProps {
   onShare?: () => void;
 }
 
+/**
+ * The two steps every share picture goes through, kept with the card that first did them; E362 B1 / B2 use them for
+ * the twin's share picture and the QR page. Draw a view into a temporary file: null when there is no view to draw.
+ */
+export async function captureShareCardImage(view: React.Component | View | null | undefined, options: CaptureOptions): Promise<string | null> {
+  if (!view) return null;
+  return captureRef(view, options);
+}
+
+/** Hand a picture file to the system share sheet; false when this phone has none for files (the caller falls back). */
+export async function shareCardImage(uri: string, options: Sharing.SharingOptions): Promise<boolean> {
+  if (!(await Sharing.isAvailableAsync())) return false;
+  await Sharing.shareAsync(uri, options);
+  return true;
+}
+
 /** O-13 (m154 fix 6): a shared card names the brand Agentrix only, with no retired product name or crab emoji. */
 export const SHARE_CARD_DEFAULT_TITLE = 'Agentrix';
 export const SHARE_CARD_DEFAULT_SUBTITLE = Object.freeze({ zh: '你的 AI Agent', en: 'Your AI Agent' });
@@ -100,10 +116,9 @@ export function ShareCardView({
       onShare?.();
 
       const canShare = await Sharing.isAvailableAsync();
-      if (canShare && viewShotRef.current) {
-        const opts: CaptureOptions = { format: 'png', quality: 1, result: 'tmpfile' };
-        const uri: string = await (viewShotRef.current as any).capture(opts);
-        await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: t({ en: 'Share Poster', zh: '分享海报' }) });
+      const uri = canShare ? await captureShareCardImage(viewShotRef.current, { format: 'png', quality: 1, result: 'tmpfile' }) : null;
+      if (uri) {
+        await shareCardImage(uri, { mimeType: 'image/png', dialogTitle: t({ en: 'Share Poster', zh: '分享海报' }) });
       } else {
         // Fallback: text share
         await Share.share({ message: `${title}\n${subtitle}\n${shareUrl}`, url: shareUrl });

@@ -13,7 +13,7 @@
  * has them (DT-G2); nothing is invented here.
  */
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, RefreshControl, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'react-native-qrcode-svg';
@@ -26,10 +26,12 @@ import {
   fetchTwinOverview,
   fetchTwinPublicCard,
   twinCardAttributedLink,
-  twinCardShareMessage,
   twinCardShareUrl,
   type MobileTwinPublicCard,
 } from '../../services/twinCard';
+import { TWIN_SHARE_WORDS } from '../../services/twinPoster';
+import { TWIN_CARD_ECHO_QUERY_KEY } from '../../services/twinCardEcho';
+import { TwinShareEcho } from './TwinShareEcho';
 import { fetchTwinReviewQueue } from '../../services/twinReviewQueue';
 import { fetchTwinStatus, isSafeTwinAgentId, type TwinVisibility } from '../../services/twinStatus';
 import { TwinCreationProgress } from './TwinCreationProgress';
@@ -180,6 +182,8 @@ export function TwinHomeScreen() {
     void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-everyone'] }, { cancelRefetch: false });
     void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-leads'] }, { cancelRefetch: false });
     if (canRead) void queryClient.invalidateQueries({ queryKey: ['four-zone', 'twin-review', agentAccountId] }, { cancelRefetch: false });
+    // E362 B4: the numbers under 「分享我的 Plopi」 move when visitors open or ask, so they are read again too.
+    void queryClient.invalidateQueries({ queryKey: TWIN_CARD_ECHO_QUERY_KEY }, { cancelRefetch: false });
   }, [agentAccountId, canRead, queryClient, signedIn]);
   useFocusEffect(
     useCallback(() => {
@@ -200,6 +204,7 @@ export function TwinHomeScreen() {
         ...(isSafeTwinAgentId(twinLeads.agentId) ? [twinLeads.read.refetch()] : []),
         ...(canRead ? [overview.refetch()] : []),
         ...(canRead && hasTwin ? [status.refetch(), review.refetch(), publicCard.refetch()] : []),
+        queryClient.invalidateQueries({ queryKey: TWIN_CARD_ECHO_QUERY_KEY }),
       ]);
     } finally {
       setPulling(false);
@@ -219,13 +224,13 @@ export function TwinHomeScreen() {
   // T6: the server's shareRoute (external id) once the status is read; the UUID page until then.
   const shareRoute = status.data?.kind === 'ready' ? status.data.data.shareRoute : null;
   const shareUrl = canShareTwinCard(card, agentAccountId) ? twinCardShareUrl(agentAccountId, { shareRoute }) : null;
-  // REQ-mobile-022 part 1: where the visitor came from (share sheet or QR code), nothing about who.
-  const shareLink = shareUrl ? twinCardAttributedLink(shareUrl, 'mobile') : null;
+  // REQ-mobile-022 part 1: where the visitor came from (here the QR code), nothing about who.
   const qrLink = shareUrl ? twinCardAttributedLink(shareUrl, 'qr') : null;
+  // E362 B1: 分享 opens 发链接 / 发图片 / 存到相册; that page reads the public card again before it draws anything.
   const share = useCallback(() => {
-    if (!card || !shareLink) return;
-    void Share.share({ message: twinCardShareMessage(card, lang, shareLink) }).catch(() => undefined);
-  }, [card, lang, shareLink]);
+    if (!shareUrl) return;
+    navigation.navigate('TwinShare', { agentAccountId, shareRoute });
+  }, [agentAccountId, navigation, shareRoute, shareUrl]);
 
   const entryRows = (
     <>
@@ -469,6 +474,16 @@ export function TwinHomeScreen() {
             </TouchableOpacity>
           ) : null}
         </View>
+        {/* E362 B3: once a visitor can open the card, sharing it is the first thing on the page. */}
+        {shareUrl ? (
+          <>
+            <TouchableOpacity style={styles.primary} onPress={share} accessibilityRole="button" accessibilityLabel={t(TWIN_SHARE_WORDS.title)} testID="twin-home-share">
+              <Text style={styles.primaryText}>{t(TWIN_SHARE_WORDS.title)}</Text>
+            </TouchableOpacity>
+            {/* E362 B4: what the shared card brought, only when the server has the numbers for this owner. */}
+            <TwinShareEcho agentAccountId={agentAccountId} />
+          </>
+        ) : null}
         {everyoneTwin && twinEveryoneNothingAdded(everyoneTwin) ? (
           // C-29 item 7: right after the one tap, the page first says it is made and what to do next.
           <View style={styles.startCard} testID="twin-home-just-made">
@@ -565,7 +580,7 @@ export function TwinHomeScreen() {
                   {MOBILE_M0_ENABLED ? (
                     <TouchableOpacity
                       style={styles.primary}
-                      onPress={() => navigation.navigate('TwinQr', { link: qrLink, name: card.creatorName })}
+                      onPress={() => navigation.navigate('TwinQr', { link: qrLink, name: card.creatorName, agentAccountId })}
                       accessibilityRole="button"
                       testID="twin-card-show-qr"
                     >
@@ -575,15 +590,7 @@ export function TwinHomeScreen() {
                   <View style={styles.qr} accessible accessibilityLabel={t({ en: 'QR code for your twin card', zh: '分身名片二维码' })} testID="twin-card-qr">
                     <QRCode value={qrLink} size={152} />
                   </View>
-                  <TouchableOpacity
-                    style={styles.primary}
-                    onPress={share}
-                    accessibilityRole="button"
-                    accessibilityLabel={t({ en: 'Share twin card', zh: '分享分身名片' })}
-                    testID="twin-card-share"
-                  >
-                    <Text style={styles.primaryText}>{t({ en: 'Share twin card', zh: '分享分身名片' })}</Text>
-                  </TouchableOpacity>
+                  {/* E362 B3: 分享 moved to the top of the page (testID twin-home-share). */}
                 </>
               ) : null}
               {card.state !== 'available' && card.state !== 'paused' ? (
@@ -662,6 +669,22 @@ export function TwinHomeScreen() {
         <Text style={styles.title} accessibilityRole="header">
           {t({ en: 'Your twin', zh: '分身' })}
         </Text>
+        {/* E362 B3: a public one-tap card is shared from the top of the page here too; the share page checks it again. */}
+        {everyoneTwin && everyoneTwin.publicCard.state === 'published' ? (
+          <>
+            <TouchableOpacity
+              style={styles.primary}
+              onPress={() => navigation.navigate('TwinShare', { agentAccountId: everyoneTwin.agentAccountId, shareRoute: everyoneTwin.publicCard.shareRoute })}
+              accessibilityRole="button"
+              accessibilityLabel={t(TWIN_SHARE_WORDS.title)}
+              testID="twin-everyone-share"
+            >
+              <Text style={styles.primaryText}>{t(TWIN_SHARE_WORDS.title)}</Text>
+            </TouchableOpacity>
+            {/* E362 B4: the same numbers for that card. */}
+            <TwinShareEcho agentAccountId={everyoneTwin.agentAccountId} />
+          </>
+        ) : null}
         <View style={styles.startCard} testID="twin-everyone-start-card">
           <Text style={styles.startTitle}>
             {made ? t({ en: 'Your twin is ready', zh: '你的分身已经做好了' }) : t({ en: 'Make your twin', zh: '做一个你的分身' })}

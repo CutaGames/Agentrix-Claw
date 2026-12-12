@@ -43,7 +43,6 @@ import {
   twinEveryonePublishStep,
   twinEveryoneReviewToAnswer,
   twinEveryoneShareLink,
-  twinEveryoneShareMessage,
   twinEveryoneTeachPrefill,
   twinEveryoneTitle,
 } from '../twinEveryonePages';
@@ -431,13 +430,12 @@ describe('公开: the link of a published card', () => {
     expect(qr.searchParams.get('via')).toBe('twin_card');
   });
 
-  it('writes a share message with whose twin it is, what it does and the link', () => {
-    const url = `${WEB}/share/agent/${AGENT}?via=twin_card&ch=mobile`;
-    expect(twinEveryoneShareMessage('小林', 'zh', url).split('\n')).toEqual(['小林的 AI 分身', '可以直接问它。它只说本人说过的，不知道的会转给本人。', url]);
-    expect(twinEveryoneShareMessage('Lin', 'zh', url).split('\n')[0]).toBe('Lin 的 AI 分身');
-    expect(twinEveryoneShareMessage(null, 'zh', url).split('\n')[0]).toBe('我的 AI 分身');
-    expect(twinEveryoneShareMessage('Lin', 'en', url).split('\n')).toEqual(['Lin’s AI twin', 'Ask it anything. It only says what the person told it and hands the rest to them.', url]);
-    expect(twinEveryoneShareMessage('  ', 'en', url).split('\n')[0]).toBe('My AI twin');
+  it('E362 ② / B1: 分享 opens the twin home\'s share page for this card, which sends the words of the one builder in twinCard.ts', () => {
+    expect(publishScreen).toContain("const openShare = () => navigation.navigate('TwinShare', { agentAccountId: twin.agentAccountId, shareRoute: card.shareRoute });");
+    expect(publishScreen).toContain("<TwinEveryoneButton styles={styles} label={t({ zh: '分享', en: 'Share' })} onPress={openShare} testID=\"twin-everyone-card-share\" />");
+    expect(publishScreen).not.toMatch(/Share\.share\(|twinCardShareMessage/);
+    expect(read(`${SCREENS}/TwinShareScreen.tsx`)).toContain('Share.share({ message: twinCardShareMessage(lang, poster.shareLink, line) })');
+    expect(read('src/services/twinEveryonePages.ts')).not.toMatch(/ShareMessage\(|的 AI 分身|AI twin/);
   });
 
   it('opens the professional settings on the Web', () => {
